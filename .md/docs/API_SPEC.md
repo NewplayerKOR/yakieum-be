@@ -1,0 +1,873 @@
+# 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
+
+- **문서 버전**: v1.0.0
+- **작성일**: 2026-11-09
+- **관련 작업 ID**: `TASK-P02-PM-01`
+- **참조 도메인 명세**: [SRS.md](SRS.md)
+- **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
+
+---
+
+## 1. 공통 API 규격 (Common Conventions)
+
+### 1.1 요청 및 헤더 규격
+- **Content-Type**: `application/json; charset=UTF-8`
+- **인증 헤더 (Authentication)**:
+  - 인증이 필요한 모든 엔드포인트는 HTTP 요청 헤더에 Access Token을 포함한다:
+    ```http
+    Authorization: Bearer <accessToken>
+    ```
+  - Refresh Token은 로그인/재발급 시 `HttpOnly; Path=/api/v1/auth; SameSite=Lax` 속성(운영 환경에서는 `Secure` 추가)을 가진 `refresh_token` 쿠키로 전달한다.
+- **날짜 및 시간 포맷 (ISO-8601)**:
+  - 날짜(`LocalDate`): `"2026-11-09"` (`YYYY-MM-DD`)
+  - 시각(`LocalTime`): `"08:00:00"` 또는 요청 시 `"08:00"` 허용 (`HH:mm:ss` / `HH:mm`)
+  - 일시(`OffsetDateTime`): `"2026-11-09T08:00:00+09:00"`
+
+### 1.2 공통 응답 래퍼 (`ApiResponse<T>`)
+
+모든 API 응답은 성공/실패 여부와 관계없이 아래의 단일 JSON 구조를 반환한다.
+
+#### 성공 응답 예시 (`200 OK` / `201 Created`)
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "요청을 성공적으로 처리했습니다.",
+  "data": {
+    "id": 1
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+- 반환할 데이터가 없는 경우(예: 로그아웃, 삭제) `"data": null`을 반환한다.
+
+#### 페이지네이션 응답 래퍼 (`PageResponse<T>`)
+목록 페이징 조회 시 `data` 내부에 다음 구조를 사용한다:
+```json
+{
+  "content": [ ... ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 125,
+  "totalPages": 7,
+  "hasNext": true
+}
+```
+
+#### 실패 응답 예시 (`4xx` / `5xx`)
+```json
+{
+  "success": false,
+  "code": "COMMON_INVALID_INPUT",
+  "message": "입력값이 올바르지 않습니다.",
+  "errors": [
+    {
+      "field": "dosageAmount",
+      "value": "-1",
+      "reason": "1회 복용량은 0보다 커야 합니다."
+    }
+  ],
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+### 1.3 표준 에러 코드 카탈로그 (`ErrorCode`)
+
+| 도메인 | 에러 코드 (`code`) | HTTP 상태 | 기본 메시지 | 발생 조건 |
+|---|---|---|---|---|
+| **공통** | `COMMON_INVALID_INPUT` | `400 Bad Request` | 입력값이 올바르지 않습니다. | `@Valid` 검증 실패, 파라미터 누락/형식 오류 |
+| **공통** | `COMMON_METHOD_NOT_ALLOWED` | `405 Method Not Allowed` | 지원하지 않는 HTTP 메서드입니다. | 잘못된 HTTP Method 호출 |
+| **공통** | `COMMON_INTERNAL_ERROR` | `500 Internal Server Error` | 서버 내부 오류가 발생했습니다. | 예기치 않은 런타임 예외 |
+| **인증/회원** | `AUTH_UNAUTHORIZED` | `401 Unauthorized` | 인증이 필요하거나 토큰이 만료되었습니다. | Access Token 누락, 만료, 서명 불일치 |
+| **인증/회원** | `AUTH_INVALID_CREDENTIALS` | `401 Unauthorized` | 이메일 또는 비밀번호가 일치하지 않습니다. | 로그인 실패 |
+| **인증/회원** | `AUTH_REFRESH_TOKEN_EXPIRED` | `401 Unauthorized` | 리프레시 토큰이 만료되었거나 유효하지 않습니다. | 쿠키 누락, Redis 미존재 또는 만료 |
+| **인증/회원** | `AUTH_OAUTH2_EXCHANGE_FAILED` | `400 Bad Request` | 소셜 로그인 인증 정보 교환에 실패했습니다. | 유효하지 않은 OAuth2 인가 코드 |
+| **인증/회원** | `USER_EMAIL_DUPLICATED` | `409 Conflict` | 이미 가입된 이메일입니다. | 회원가입 시 이메일 중복 |
+| **인증/회원** | `USER_NOT_FOUND` | `404 Not Found` | 사용자를 찾을 수 없습니다. | 대상 회원 미존재 |
+| **프로필/공유** | `PROFILE_NOT_FOUND` | `404 Not Found` | 프로필을 찾을 수 없습니다. | 대상 `profileId` 미존재 |
+| **프로필/공유** | `PROFILE_ACCESS_DENIED` | `403 Forbidden` | 해당 프로필에 대한 접근 권한이 없습니다. | 무권한 사용자 접근 또는 `VIEWER`의 쓰기 요청 |
+| **프로필/공유** | `PROFILE_OWNER_ONLY` | `403 Forbidden` | 프로필 소유자만 수행할 수 있는 작업입니다. | 비소유자의 프로필 삭제/초대코드 발급 시도 |
+| **프로필/공유** | `PROFILE_SELF_DELETE_FORBIDDEN` | `400 Bad Request` | 기본 본인(SELF) 프로필은 삭제할 수 없습니다. | `relationship == SELF` 기본 프로필 삭제 시도 |
+| **프로필/공유** | `SHARE_INVITE_INVALID` | `400 Bad Request` | 유효하지 않거나 만료된 초대 코드입니다. | 초대 코드 미존재, 만료(`inviteExpiresAt`), 취소됨 |
+| **프로필/공유** | `SHARE_ALREADY_MEMBER` | `409 Conflict` | 이미 해당 프로필을 공유받고 있거나 소유자입니다. | 소유자 본인 수락 또는 중복 수락 시도 |
+| **공공데이터** | `DRUG_NOT_FOUND` | `404 Not Found` | 의약품 정보를 찾을 수 없습니다. | 해당 `itemSeq` 미존재 |
+| **공공데이터** | `DRUG_EXTERNAL_API_ERROR` | `502 Bad Gateway` | 외부 의약품 공공데이터 서버 연동에 실패했습니다. | 식약처 OpenAPI 타임아웃 또는 장애 |
+| **복용약물** | `MEDICATION_NOT_FOUND` | `404 Not Found` | 복용 약물 정보를 찾을 수 없습니다. | 해당 프로필 내 `medicationId` 미존재 |
+| **스케줄** | `SCHEDULE_NOT_FOUND` | `404 Not Found` | 복약 스케줄을 찾을 수 없습니다. | 해당 프로필 내 `scheduleId` 미존재 |
+| **스케줄** | `SCHEDULE_INVALID_CONFIG` | `400 Bad Request` | 스케줄 설정값이 유형과 맞지 않습니다. | `TIME_SLOT`에 `timeSlot` 누락, `INTERVAL_HOURS`에 `intervalHours` 누락 등 |
+| **복약기록** | `INTAKE_LOG_NOT_FOUND` | `404 Not Found` | 복약 기록을 찾을 수 없습니다. | 해당 프로필 내 `logId` 미존재 |
+| **복약기록** | `INTAKE_SNOOZE_LIMIT_EXCEEDED` | `400 Bad Request` | 다시 알림(Snooze) 최대 횟수(3회)를 초과했습니다. | `snoozeCount >= 3` 상태에서 추가 Snooze 요청 |
+| **복약기록** | `INTAKE_INVALID_STATUS_TRANSITION` | `400 Bad Request` | 현재 상태에서 요청한 상태로 변경할 수 없습니다. | 이미 `TAKEN`인 로그에 Snooze 요청 등 |
+
+---
+
+## 2. 엔드포인트 요약표 (Endpoint Summary Table)
+
+| 분류 | Method | URI | 권한 | 설명 |
+|---|---|---|---|---|
+| **System** | `GET` | `/api/health` | Public | 서버 상태 및 헬스체크 |
+| **Auth** | `POST` | `/api/v1/auth/signup` | Public | 이메일 회원가입 및 기본 `SELF` 프로필 생성 |
+| **Auth** | `POST` | `/api/v1/auth/login` | Public | 이메일 로그인 (Access Token + Refresh 쿠키 발급) |
+| **Auth** | `POST` | `/api/v1/auth/oauth2/{provider}` | Public | 카카오/구글 OAuth2 인가 코드 교환 로그인 |
+| **Auth** | `POST` | `/api/v1/auth/refresh` | Public(Cookie) | Refresh Token 쿠키 기반 토큰 재발급 |
+| **Auth** | `POST` | `/api/v1/auth/logout` | Authenticated | 로그아웃 및 Refresh Token 폐기 |
+| **User** | `GET` | `/api/v1/users/me` | Authenticated | 내 계정 정보 조회 |
+| **User** | `PATCH` | `/api/v1/users/me` | Authenticated | 내 계정 정보 및 전체 알림 설정 수정 |
+| **Profile** | `POST` | `/api/v1/profiles` | Authenticated | 복용 대상자(부모님, 자녀 등) 프로필 추가 생성 |
+| **Profile** | `GET` | `/api/v1/profiles` | Authenticated | 내 소유 프로필 및 공유받은 프로필 목록 조회 |
+| **Profile** | `GET` | `/api/v1/profiles/{profileId}` | `VIEWER` 이상 | 프로필 상세 정보 및 슬롯 시각 조회 |
+| **Profile** | `PATCH` | `/api/v1/profiles/{profileId}` | `EDITOR` 이상 | 프로필 기본 정보, 슬롯 시각, 미복용 기준 시간 수정 |
+| **Profile** | `DELETE` | `/api/v1/profiles/{profileId}` | `OWNER` 전용 | 프로필 삭제 (기본 `SELF` 프로필 제외) |
+| **Share** | `POST` | `/api/v1/profiles/{profileId}/shares/invite` | `OWNER` 전용 | 보호자 공유 초대 코드 발급 |
+| **Share** | `POST` | `/api/v1/profiles/shares/accept` | Authenticated | 초대 코드로 프로필 공유 수락 |
+| **Share** | `GET` | `/api/v1/profiles/{profileId}/shares` | `VIEWER` 이상 | 프로필 공유 보호자 목록 조회 |
+| **Share** | `PATCH` | `/api/v1/profiles/{profileId}/shares/{shareId}` | `OWNER` / 본인 | 공유 권한(`CAREGIVER_EDITOR`/`VIEWER`) 및 알림 설정 변경 |
+| **Share** | `DELETE` | `/api/v1/profiles/{profileId}/shares/{shareId}` | `OWNER` / 본인 | 공유 권한 회수(소유자) 또는 공유 나가기(공유자) |
+| **Drug** | `GET` | `/api/v1/drugs/search` | Authenticated | 식약처 e약은요 의약품 검색 및 로컬 캐싱 |
+| **Drug** | `GET` | `/api/v1/drugs/{itemSeq}` | Authenticated | 의약품 상세 조회 (프로필 기준 맞춤형 `warnings` 포함 가능) |
+| **Medication** | `POST` | `/api/v1/profiles/{profileId}/medications` | `EDITOR` 이상 | 프로필별 복용 약물 등록 (공공데이터 연동 또는 수기) |
+| **Medication** | `GET` | `/api/v1/profiles/{profileId}/medications` | `VIEWER` 이상 | 프로필별 복용 약물 목록 조회 (`warnings` 포함) |
+| **Medication** | `GET` | `/api/v1/profiles/{profileId}/medications/{medicationId}` | `VIEWER` 이상 | 복용 약물 상세 및 주의사항 조회 |
+| **Medication** | `PATCH` | `/api/v1/profiles/{profileId}/medications/{medicationId}` | `EDITOR` 이상 | 복용 약물 정보, 잔여 수량, 활성 여부 수정 |
+| **Medication** | `DELETE` | `/api/v1/profiles/{profileId}/medications/{medicationId}` | `EDITOR` 이상 | 복용 약물 비활성화/삭제 |
+| **Schedule** | `POST` | `/api/v1/profiles/{profileId}/schedules` | `EDITOR` 이상 | 하이브리드 복약 스케줄 등록 |
+| **Schedule** | `GET` | `/api/v1/profiles/{profileId}/schedules` | `VIEWER` 이상 | 프로필별 복약 스케줄 목록 조회 |
+| **Schedule** | `PATCH` | `/api/v1/profiles/{profileId}/schedules/{scheduleId}` | `EDITOR` 이상 | 복약 스케줄 수정 |
+| **Schedule** | `DELETE` | `/api/v1/profiles/{profileId}/schedules/{scheduleId}` | `EDITOR` 이상 | 복약 스케줄 비활성화/삭제 |
+| **IntakeLog** | `GET` | `/api/v1/profiles/{profileId}/intake-logs` | `VIEWER` 이상 | 일자별 복약 체크리스트 조회 (On-Demand 보정 생성 포함) |
+| **IntakeLog** | `PATCH` | `/api/v1/profiles/{profileId}/intake-logs/{logId}/status` | `EDITOR` 이상 | 복약 상태 변경(`TAKEN`/`SKIPPED`/`PENDING`) 및 수량 차감·복원 |
+| **IntakeLog** | `POST` | `/api/v1/profiles/{profileId}/intake-logs/{logId}/snooze` | `EDITOR` 이상 | 다시 알림(Snooze: 10분/30분, 최대 3회) 설정 |
+| **Statistics** | `GET` | `/api/v1/profiles/{profileId}/intake-logs/calendar` | `VIEWER` 이상 | 월간 복약 캘린더 일자별 달성 현황 요약 조회 |
+| **Statistics** | `GET` | `/api/v1/profiles/{profileId}/statistics/adherence` | `VIEWER` 이상 | 기간별 전체 및 약물별 복약 순응도 통계 리포트 |
+| **Notification** | `POST` | `/api/v1/notifications/subscriptions` | Authenticated | PWA Web Push 구독 정보 등록 |
+| **Notification** | `DELETE` | `/api/v1/notifications/subscriptions` | Authenticated | PWA Web Push 구독 해제 |
+
+> **권한 표기 기준**:
+> - `OWNER`: `Profile.ownerUser` 본인
+> - `EDITOR` 이상: `OWNER` 또는 `ProfileShare.status == ACCEPTED && shareRole == CAREGIVER_EDITOR`
+> - `VIEWER` 이상: `EDITOR` 이상 또는 `ProfileShare.status == ACCEPTED && shareRole == VIEWER`
+
+---
+
+## 3. System / Health API
+
+### 3.1 서버 헬스체크
+- **URI**: `GET /api/health`
+- **권한**: Public
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "OK",
+  "data": {
+    "status": "UP",
+    "service": "phill-log-back"
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+---
+
+## 4. Auth & User API (`com.phillog.domain.user`)
+
+### 4.1 이메일 회원가입 (`POST /api/v1/auth/signup`)
+- **설명**: 신규 회원을 생성하고, 즉시 약물 관리를 시작할 수 있도록 기본 본인(`relationship = SELF`) 프로필을 함께 생성한다.
+- **Request Body**:
+```json
+{
+  "email": "user@phillog.com",
+  "password": "Password123!",
+  "name": "홍길동",
+  "birthDate": "1990-05-15",
+  "gender": "MALE"
+}
+```
+  - `email`: 필수, 이메일 형식
+  - `password`: 필수, 8~64자 (영문, 숫자, 특수문자 조합 권장)
+  - `name`: 필수, 1~100자
+  - `birthDate`, `gender`: 선택 (기본 `SELF` 프로필에 반영)
+- **Response (`201 Created`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "회원가입이 완료되었습니다.",
+  "data": {
+    "userId": 1,
+    "email": "user@phillog.com",
+    "name": "홍길동",
+    "defaultProfileId": 10,
+    "accessToken": "eyJhbGciOiJIUzI1NiIs...",
+    "accessTokenExpiresIn": 3600
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+  - **Response Cookie**: `Set-Cookie: refresh_token=<token>; HttpOnly; Path=/api/v1/auth; Max-Age=1209600; SameSite=Lax`
+
+### 4.2 이메일 로그인 (`POST /api/v1/auth/login`)
+- **Request Body**:
+```json
+{
+  "email": "user@phillog.com",
+  "password": "Password123!"
+}
+```
+- **Response (`200 OK`)**: `4.1`과 동일한 토큰 및 기본 프로필 정보 반환 (`Set-Cookie: refresh_token=...` 포함).
+
+### 4.3 OAuth2 소셜 로그인 (`POST /api/v1/auth/oauth2/{provider}`)
+- **Path Variable**: `provider` (`kakao` | `google`, 대소문자 무관)
+- **설명**: 프론트엔드가 카카오/구글 인증 후 전달한 인가 코드(`authorizationCode`)로 소셜 사용자 정보를 조회하고, 미가입 회원은 자동 가입(기본 `SELF` 프로필 생성 포함) 처리한 뒤 JWT를 발급한다.
+- **Request Body**:
+```json
+{
+  "authorizationCode": "4/0AfJohXl...",
+  "redirectUri": "http://localhost:3000/auth/callback/kakao"
+}
+```
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "소셜 로그인이 완료되었습니다.",
+  "data": {
+    "userId": 2,
+    "email": "kakao_user@kakao.com",
+    "name": "김보호",
+    "authProvider": "KAKAO",
+    "isNewUser": true,
+    "defaultProfileId": 11,
+    "accessToken": "eyJhbGciOiJIUzI1NiIs...",
+    "accessTokenExpiresIn": 3600
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+### 4.4 토큰 재발급 (`POST /api/v1/auth/refresh`)
+- **설명**: `refresh_token` HttpOnly 쿠키를 검증하여 새로운 Access Token과 회전(Rotation)된 새 `refresh_token` 쿠키를 발급한다.
+- **Request**: Cookie `refresh_token` 필수 (Body 없음)
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "토큰이 재발급되었습니다.",
+  "data": {
+    "accessToken": "eyJhbGciOiJIUzI1NiIs...",
+    "accessTokenExpiresIn": 3600
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+### 4.5 로그아웃 (`POST /api/v1/auth/logout`)
+- **설명**: Redis의 Refresh Token을 즉시 삭제하고 `refresh_token` 쿠키의 `Max-Age=0`을 반환한다.
+- **Response (`200 OK`)**: `"data": null`
+
+### 4.6 내 계정 정보 조회 (`GET /api/v1/users/me`) & 수정 (`PATCH /api/v1/users/me`)
+- **`GET` Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "조회 성공",
+  "data": {
+    "userId": 1,
+    "email": "user@phillog.com",
+    "name": "홍길동",
+    "authProvider": "LOCAL",
+    "pushEnabled": true,
+    "timezone": "Asia/Seoul",
+    "createdAt": "2026-11-09T08:00:00+09:00"
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+- **`PATCH` Request Body** (부분 수정 허용):
+```json
+{
+  "name": "홍길동(보호자)",
+  "pushEnabled": true,
+  "timezone": "Asia/Seoul"
+}
+```
+
+---
+
+## 5. Profile & ProfileShare API (`com.phillog.domain.profile`)
+
+### 5.1 복용 대상자 프로필 생성 (`POST /api/v1/profiles`)
+- **Request Body**:
+```json
+{
+  "name": "어머니",
+  "relationship": "PARENT",
+  "birthDate": "1952-03-10",
+  "gender": "FEMALE",
+  "allergyMemo": "페니실린 계열 항생제 발진 이력, 고혈압 기저질환",
+  "morningSlotTime": "07:30",
+  "lunchSlotTime": "12:00",
+  "dinnerSlotTime": "18:00",
+  "bedtimeSlotTime": "21:30",
+  "missedThresholdMinutes": 120
+}
+```
+  - `morningSlotTime` ~ `bedtimeSlotTime`, `missedThresholdMinutes` 미입력 시 [SRS.md](SRS.md) 4.2절 기본값(`08:00`, `12:30`, `18:30`, `22:30`, `120분`) 자동 적용.
+- **Response (`201 Created`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "프로필이 생성되었습니다.",
+  "data": {
+    "profileId": 12,
+    "ownerUserId": 1,
+    "name": "어머니",
+    "relationship": "PARENT",
+    "birthDate": "1952-03-10",
+    "age": 74,
+    "ageGroupWarningTarget": "SENIOR",
+    "gender": "FEMALE",
+    "allergyMemo": "페니실린 계열 항생제 발진 이력, 고혈압 기저질환",
+    "morningSlotTime": "07:30:00",
+    "lunchSlotTime": "12:00:00",
+    "dinnerSlotTime": "18:00:00",
+    "bedtimeSlotTime": "21:30:00",
+    "missedThresholdMinutes": 120,
+    "myRole": "OWNER"
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+  - `ageGroupWarningTarget`: 생년월일 기준 `CHILD`(만 12세 미만), `SENIOR`(만 65세 이상), `ADULT`(일반), `UNKNOWN`(생년월일 미입력) 반환.
+
+### 5.2 접근 가능한 프로필 목록 조회 (`GET /api/v1/profiles`)
+- **설명**: 내가 소유(`OWNER`)한 프로필과 다른 회원으로부터 공유 수락(`ACCEPTED`)한 프로필 목록을 모두 반환한다.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "조회 성공",
+  "data": [
+    {
+      "profileId": 10,
+      "name": "홍길동",
+      "relationship": "SELF",
+      "birthDate": "1990-05-15",
+      "ageGroupWarningTarget": "ADULT",
+      "myRole": "OWNER",
+      "isShared": false,
+      "activeMedicationCount": 2
+    },
+    {
+      "profileId": 12,
+      "name": "어머니",
+      "relationship": "PARENT",
+      "birthDate": "1952-03-10",
+      "ageGroupWarningTarget": "SENIOR",
+      "myRole": "CAREGIVER_EDITOR",
+      "isShared": true,
+      "ownerName": "홍길동",
+      "activeMedicationCount": 4
+    }
+  ],
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+### 5.3 프로필 상세 조회 (`GET /api/v1/profiles/{profileId}`), 수정 (`PATCH /api/v1/profiles/{profileId}`), 삭제 (`DELETE /api/v1/profiles/{profileId}`)
+- **`GET`**: `5.1` 응답 데이터와 동일한 상세 정보 반환 (`VIEWER` 이상 가능).
+- **`PATCH`**: `name`, `relationship`, `birthDate`, `gender`, `allergyMemo`, 각 슬롯 시각, `missedThresholdMinutes` 부분 수정 (`EDITOR` 이상 가능).
+- **`DELETE`**: `OWNER`만 가능하며, `relationship == SELF` 기본 본인 프로필은 삭제 불가(`PROFILE_SELF_DELETE_FORBIDDEN`).
+
+### 5.4 보호자 공유 초대 코드 발급 (`POST /api/v1/profiles/{profileId}/shares/invite`)
+- **권한**: `OWNER` 전용
+- **Request Body**:
+```json
+{
+  "shareRole": "CAREGIVER_EDITOR",
+  "receiveMissedAlert": true,
+  "validHours": 24
+}
+```
+  - `validHours`: 선택 (기본 `24`시간 유효)
+- **Response (`201 Created`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "초대 코드가 발급되었습니다.",
+  "data": {
+    "shareId": 50,
+    "profileId": 12,
+    "inviteCode": "PL-9F8A-2C4B",
+    "shareRole": "CAREGIVER_EDITOR",
+    "receiveMissedAlert": true,
+    "inviteExpiresAt": "2026-11-10T08:00:00+09:00",
+    "status": "PENDING"
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+### 5.5 초대 코드 수락 (`POST /api/v1/profiles/shares/accept`)
+- **권한**: Authenticated (초대받은 보호자 회원)
+- **Request Body**:
+```json
+{
+  "inviteCode": "PL-9F8A-2C4B"
+}
+```
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "프로필 공유 수락이 완료되었습니다.",
+  "data": {
+    "shareId": 50,
+    "profileId": 12,
+    "profileName": "어머니",
+    "ownerName": "홍길동",
+    "shareRole": "CAREGIVER_EDITOR",
+    "receiveMissedAlert": true,
+    "status": "ACCEPTED"
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+### 5.6 공유 보호자 목록 조회 (`GET /api/v1/profiles/{profileId}/shares`), 권한/알림 수정 (`PATCH .../{shareId}`), 공유 회수/탈퇴 (`DELETE .../{shareId}`)
+- **`GET`**: 해당 프로필의 `ACCEPTED` 및 유효 `PENDING` 공유 목록 반환.
+- **`PATCH /api/v1/profiles/{profileId}/shares/{shareId}`**:
+  - `OWNER`는 `shareRole`(`CAREGIVER_EDITOR` | `VIEWER`) 및 `receiveMissedAlert` 수정 가능.
+  - 공유받은 본인(`sharedUser`)은 자신의 `receiveMissedAlert` 수신 여부만 수정 가능.
+- **`DELETE /api/v1/profiles/{profileId}/shares/{shareId}`**:
+  - `OWNER`가 호출하면 권한 회수(`REVOKED`), 공유받은 본인이 호출하면 공유 나가기 처리.
+
+---
+
+## 6. Public Drug Search API (`com.phillog.domain.drug`)
+
+### 6.1 식약처 e약은요 의약품 검색 (`GET /api/v1/drugs/search`)
+- **Query Parameters**:
+  - `keyword` (필수, 2자 이상): 제품명 검색어 (예: `타이레놀`)
+  - `page` (선택, 기본 `0`), `size` (선택, 기본 `10`)
+- **동작**: 로컬 `drug_caches` DB를 조회하고, 결과가 없거나 갱신 주기가 지난 경우 식약처 e약은요 OpenAPI를 호출하여 결과를 `drug_caches`에 Upsert 캐싱한 뒤 반환한다.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "조회 성공",
+  "data": {
+    "content": [
+      {
+        "drugCacheId": 101,
+        "itemSeq": "202106092",
+        "itemName": "타이레놀정500밀리그람(아세트아미노펜)",
+        "entpName": "(주)한국얀센",
+        "efcyQesitm": "감기로 인한 발열 및 통증, 두통, 신경통, 근육통...",
+        "itemImageUrl": "https://nedrug.mfds.go.kr/pbp/cmn/itemImageDownload/..."
+      }
+    ],
+    "page": 0,
+    "size": 10,
+    "totalElements": 1,
+    "totalPages": 1,
+    "hasNext": false
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+### 6.2 의약품 상세 및 프로필 맞춤형 주의사항 조회 (`GET /api/v1/drugs/{itemSeq}`)
+- **Path Variable**: `itemSeq` (식약처 품목기준코드)
+- **Query Parameter**: `profileId` (선택 - 전달 시 해당 프로필의 연령대 및 알레르기 메모와 대조하여 `warnings` 배열 생성)
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "조회 성공",
+  "data": {
+    "drugCacheId": 101,
+    "itemSeq": "202106092",
+    "itemName": "타이레놀정500밀리그람(아세트아미노펜)",
+    "entpName": "(주)한국얀센",
+    "efcyQesitm": "감기로 인한 발열 및 통증, 두통...",
+    "useMethodQesitm": "만 12세 이상 소아 및 성인: 1회 1~2정씩 1일 3-4회...",
+    "atpnWarnQesitm": "매일 세잔 이상 정기적으로 술을 마시는 사람이 이 약이나 다른 해열진통제를 복용해야 할 경우...",
+    "atpnQesitm": "고령자, 소아, 임부 또는 수유부는 의사 또는 약사와 상의할 것...",
+    "intrcQesitm": "바르비탈계 약물, 삼환계 항우울제 및 알코올을 투여한 환자는...",
+    "seQesitm": "쇼크, 혈소판 감소, 과민증 등이 나타날 수 있습니다.",
+    "depositMethodQesitm": "기밀용기, 실온(1~30℃) 보관",
+    "itemImageUrl": "https://nedrug.mfds.go.kr/...",
+    "warnings": [
+      {
+        "type": "AGE_CAUTION",
+        "target": "SENIOR",
+        "message": "고령자(만 65세 이상) 복용 시 주의사항이 포함된 의약품입니다."
+      }
+    ],
+    "lastSyncedAt": "2026-11-09T08:00:00+09:00"
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+---
+
+## 7. Medication API (`com.phillog.domain.medication`)
+
+### 7.1 복용 약물 등록 (`POST /api/v1/profiles/{profileId}/medications`)
+- **권한**: `EDITOR` 이상 (`OWNER` 또는 `CAREGIVER_EDITOR`)
+- **Request Body**:
+```json
+{
+  "itemSeq": "202106092",
+  "displayName": "해열진통제 (타이레놀 500mg)",
+  "dosageAmount": 1.0,
+  "dosageUnit": "TABLET",
+  "totalQuantity": 30.0,
+  "remainingQuantity": 30.0,
+  "instructionsMemo": "열이 38도 이상일 때 식후 복용"
+}
+```
+  - `itemSeq`: 선택 (식약처 검색 연동 약물일 때 전달하며, 수기 입력 약물/영양제는 `null` 허용)
+  - `displayName`, `dosageAmount`(> 0), `dosageUnit`: 필수
+- **Response (`201 Created`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "복용 약물이 등록되었습니다.",
+  "data": {
+    "medicationId": 201,
+    "profileId": 12,
+    "drugInfo": {
+      "drugCacheId": 101,
+      "itemSeq": "202106092",
+      "itemName": "타이레놀정500밀리그람(아세트아미노펜)",
+      "itemImageUrl": "https://nedrug.mfds.go.kr/..."
+    },
+    "displayName": "해열진통제 (타이레놀 500mg)",
+    "dosageAmount": 1.00,
+    "dosageUnit": "TABLET",
+    "totalQuantity": 30.00,
+    "remainingQuantity": 30.00,
+    "lowStockWarning": false,
+    "instructionsMemo": "열이 38도 이상일 때 식후 복용",
+    "active": true,
+    "warnings": [
+      {
+        "type": "AGE_CAUTION",
+        "target": "SENIOR",
+        "message": "고령자(만 65세 이상) 복용 시 주의사항이 포함된 의약품입니다."
+      }
+    ]
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+  - `lowStockWarning`: `remainingQuantity != null && remainingQuantity <= dosageAmount * 3` (잔여 3회분 이하)일 때 `true` 반환.
+
+### 7.2 프로필별 복용 약물 목록 조회 (`GET /api/v1/profiles/{profileId}/medications`), 상세 조회 (`GET .../{medicationId}`), 수정 (`PATCH .../{medicationId}`), 비활성화/삭제 (`DELETE .../{medicationId}`)
+- **`GET` Query Parameter**: `activeOnly` (선택, 기본 `true`)
+- **`PATCH`**: `displayName`, `dosageAmount`, `dosageUnit`, `totalQuantity`, `remainingQuantity`, `instructionsMemo`, `active` 부분 수정.
+- **`DELETE`**: 복용 기록(`IntakeLog`) 이력 보존을 위해 Soft Delete(`active = false` 및 연결된 활성 스케줄 `active = false` 전환)를 기본으로 수행한다.
+
+---
+
+## 8. IntakeSchedule API (`com.phillog.domain.schedule`)
+
+### 8.1 하이브리드 복약 스케줄 등록 (`POST /api/v1/profiles/{profileId}/schedules`)
+- **권한**: `EDITOR` 이상
+- **설명**: [SRS.md](SRS.md) 5.1절에 따라 `TIME_SLOT`, `EXACT_TIME`, `INTERVAL_HOURS` 유형의 스케줄을 생성한다. 당일(`today`)이 복용 기간 및 요일에 포함되면 당일 `IntakeLog`(`PENDING`)도 즉시 보정 생성한다.
+- **Request Body (`TIME_SLOT` 예시 - 아침 식후 30분)**:
+```json
+{
+  "medicationId": 201,
+  "scheduleType": "TIME_SLOT",
+  "timeSlot": "MORNING",
+  "mealTiming": "AFTER_MEAL",
+  "customPlannedTime": null,
+  "intervalHours": null,
+  "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+  "startDate": "2026-11-09",
+  "endDate": "2026-11-23",
+  "alarmEnabled": true
+}
+```
+  - `TIME_SLOT` 선택 시 `customPlannedTime`이 `null`이면 프로필의 해당 슬롯 시각(`07:30`) + `AFTER_MEAL`(`+30분`) = `"08:00:00"`으로 `plannedTime`을 자동 계산한다.
+- **Request Body (`EXACT_TIME` 예시 - 매일 새벽 06:00 공복)**:
+```json
+{
+  "medicationId": 202,
+  "scheduleType": "EXACT_TIME",
+  "timeSlot": null,
+  "mealTiming": "EMPTY_STOMACH",
+  "customPlannedTime": "06:00",
+  "intervalHours": null,
+  "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+  "startDate": "2026-11-09",
+  "endDate": null,
+  "alarmEnabled": true
+}
+```
+- **Response (`201 Created`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "복약 스케줄이 등록되었습니다.",
+  "data": {
+    "scheduleId": 301,
+    "profileId": 12,
+    "medicationId": 201,
+    "medicationDisplayName": "해열진통제 (타이레놀 500mg)",
+    "scheduleType": "TIME_SLOT",
+    "timeSlot": "MORNING",
+    "mealTiming": "AFTER_MEAL",
+    "plannedTime": "08:00:00",
+    "intervalHours": null,
+    "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+    "startDate": "2026-11-09",
+    "endDate": "2026-11-23",
+    "alarmEnabled": true,
+    "active": true
+  },
+  "timestamp": "2026-11-09T08:00:00+09:00"
+}
+```
+
+### 8.2 프로필별 복약 스케줄 목록 조회 (`GET /api/v1/profiles/{profileId}/schedules`), 수정 (`PATCH .../{scheduleId}`), 삭제/비활성화 (`DELETE .../{scheduleId}`)
+- **`GET` Query Parameter**: `activeOnly` (선택, 기본 `true`), `medicationId` (선택)
+- **`PATCH`**: 스케줄 시각/슬롯/식전후/요일/종료일/알림 활성화 여부 수정 (당일 미체크 `PENDING` 로그가 있으면 예정 시각 함께 갱신).
+- **`DELETE`**: 스케줄 `active = false` 전환 및 당일 아직 복용 전인 `PENDING`/`SNOOZED` 로그 정리.
+
+---
+
+## 9. IntakeLog & Adherence Statistics API (`com.phillog.domain.intake`)
+
+### 9.1 일자별 복약 체크리스트 조회 (`GET /api/v1/profiles/{profileId}/intake-logs`)
+- **권한**: `VIEWER` 이상
+- **Query Parameter**: `date` (선택, 기본 당일 `YYYY-MM-DD`)
+- **동작**: 요청 일자가 당일(또는 미래)인 경우 활성 스케줄 중 누락된 `IntakeLog`를 On-Demand 보정 생성한 뒤, 예정 시각(`scheduledDateTime`) 오름차순으로 정렬하여 반환한다.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "조회 성공",
+  "data": {
+    "profileId": 12,
+    "profileName": "어머니",
+    "date": "2026-11-09",
+    "summary": {
+      "totalCount": 3,
+      "takenCount": 1,
+      "pendingCount": 1,
+      "snoozedCount": 1,
+      "skippedCount": 0,
+      "missedCount": 0
+    },
+    "logs": [
+      {
+        "logId": 1001,
+        "scheduleId": 301,
+        "medicationId": 201,
+        "medicationDisplayName": "해열진통제 (타이레놀 500mg)",
+        "dosageAmount": 1.00,
+        "dosageUnit": "TABLET",
+        "timeSlot": "MORNING",
+        "mealTiming": "AFTER_MEAL",
+        "scheduledDateTime": "2026-11-09T08:00:00+09:00",
+        "status": "TAKEN",
+        "actualTakenAt": "2026-11-09T08:05:12+09:00",
+        "checkedByUserName": "홍길동",
+        "snoozeCount": 0,
+        "nextSnoozeAt": null,
+        "note": "식후 미지근한 물과 복용 완료"
+      }
+    ]
+  },
+  "timestamp": "2026-11-09T12:00:00+09:00"
+}
+```
+
+### 9.2 복약 상태 체크 및 취소 롤백 (`PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status`)
+- **권한**: `EDITOR` 이상
+- **설명**: 원터치 복용 완료(`TAKEN`), 의도적 건너뜀(`SKIPPED`), 또는 체크 실수 시 초기 상태(`PENDING`)로 롤백한다. `TAKEN` 전환 시 약물 잔여 수량을 차감하고, `TAKEN`에서 다른 상태로 롤백 시 잔여 수량을 복원한다.
+- **Request Body**:
+```json
+{
+  "status": "TAKEN",
+  "actualTakenAt": "2026-11-09T08:05:12+09:00",
+  "note": "식후 복용 완료"
+}
+```
+  - `status`: 필수 (`TAKEN` | `SKIPPED` | `PENDING`)
+  - `actualTakenAt`: 선택 (`TAKEN`일 때 미입력 시 서버 현재 시각 자동 적용)
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "복약 상태가 변경되었습니다.",
+  "data": {
+    "logId": 1001,
+    "previousStatus": "PENDING",
+    "currentStatus": "TAKEN",
+    "actualTakenAt": "2026-11-09T08:05:12+09:00",
+    "checkedByUserId": 1,
+    "checkedByUserName": "홍길동",
+    "medicationRemainingQuantity": 29.00,
+    "lowStockWarning": false
+  },
+  "timestamp": "2026-11-09T08:05:12+09:00"
+}
+```
+
+### 9.3 다시 알림(Snooze) 요청 (`POST /api/v1/profiles/{profileId}/intake-logs/{logId}/snooze`)
+- **권한**: `EDITOR` 이상
+- **설명**: 현재 `PENDING` 또는 `SNOOZED` 상태인 복약 기록에 대해 `snoozeMinutes`(`10` 또는 `30`분) 뒤 재알림을 설정한다. `snoozeCount >= 3`이면 `INTAKE_SNOOZE_LIMIT_EXCEEDED` 에러를 반환한다.
+- **Request Body**:
+```json
+{
+  "snoozeMinutes": 10
+}
+```
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "10분 후 다시 알림이 설정되었습니다.",
+  "data": {
+    "logId": 1002,
+    "status": "SNOOZED",
+    "snoozeCount": 1,
+    "maxSnoozeCount": 3,
+    "nextSnoozeAt": "2026-11-09T12:40:00+09:00"
+  },
+  "timestamp": "2026-11-09T12:30:00+09:00"
+}
+```
+
+### 9.4 월간 복약 캘린더 달성 요약 (`GET /api/v1/profiles/{profileId}/intake-logs/calendar`)
+- **권한**: `VIEWER` 이상
+- **Query Parameters**: `year` (필수, 예: `2026`), `month` (필수, `1`~`12`)
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "조회 성공",
+  "data": {
+    "profileId": 12,
+    "year": 2026,
+    "month": 11,
+    "days": [
+      {
+        "date": "2026-11-01",
+        "totalCount": 3,
+        "takenCount": 3,
+        "missedCount": 0,
+        "skippedCount": 0,
+        "adherenceRate": 100.0,
+        "dailyBadge": "ALL_TAKEN"
+      },
+      {
+        "date": "2026-11-02",
+        "totalCount": 3,
+        "takenCount": 2,
+        "missedCount": 1,
+        "skippedCount": 0,
+        "adherenceRate": 66.7,
+        "dailyBadge": "HAS_MISSED"
+      }
+    ]
+  },
+  "timestamp": "2026-11-09T12:00:00+09:00"
+}
+```
+  - `dailyBadge`: `ALL_TAKEN`(100% 복용 완료), `PARTIAL`(진행 중/일부 건너뜀), `HAS_MISSED`(미복용 포함), `NONE`(예정 스케줄 없음)
+
+### 9.5 기간별 복약 순응도 통계 리포트 (`GET /api/v1/profiles/{profileId}/statistics/adherence`)
+- **권한**: `VIEWER` 이상
+- **Query Parameters**: `startDate` (`YYYY-MM-DD`), `endDate` (`YYYY-MM-DD`)
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "조회 성공",
+  "data": {
+    "profileId": 12,
+    "startDate": "2026-11-01",
+    "endDate": "2026-11-09",
+    "overallAdherenceRate": 92.5,
+    "totalScheduledCount": 27,
+    "takenCount": 25,
+    "missedCount": 1,
+    "skippedCount": 1,
+    "byMedication": [
+      {
+        "medicationId": 201,
+        "displayName": "해열진통제 (타이레놀 500mg)",
+        "totalCount": 9,
+        "takenCount": 9,
+        "missedCount": 0,
+        "adherenceRate": 100.0
+      }
+    ]
+  },
+  "timestamp": "2026-11-09T12:00:00+09:00"
+}
+```
+
+---
+
+## 10. Web Push Notification API (`com.phillog.domain.notification`)
+
+### 10.1 PWA Web Push 구독 등록 (`POST /api/v1/notifications/subscriptions`)
+- **권한**: Authenticated
+- **Request Body**:
+```json
+{
+  "endpoint": "https://fcm.googleapis.com/fcm/send/...",
+  "p256dh": "BIPUL12DLfytvTajnryr2PRd...",
+  "auth": "FPssNDTKnInHVnd...",
+  "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)..."
+}
+```
+- **Response (`201 Created`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "Web Push 구독이 등록되었습니다.",
+  "data": {
+    "subscriptionId": 701,
+    "endpoint": "https://fcm.googleapis.com/fcm/send/...",
+    "active": true
+  },
+  "timestamp": "2026-11-09T12:00:00+09:00"
+}
+```
+
+### 10.2 PWA Web Push 구독 해제 (`DELETE /api/v1/notifications/subscriptions`)
+- **권한**: Authenticated
+- **Request Body**:
+```json
+{
+  "endpoint": "https://fcm.googleapis.com/fcm/send/..."
+}
+```
+- **Response (`200 OK`)**: `"data": null`
