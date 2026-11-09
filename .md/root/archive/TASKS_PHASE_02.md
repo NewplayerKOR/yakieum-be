@@ -219,3 +219,51 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: `ProfileShareService` 단위 테스트, `ProfileShareController` Security 슬라이스 테스트 및 전체 73개 테스트 통과 확인 완료.
   - 미실행 사항: 회원가입부터 프로필 공유까지의 전체 E2E RBAC 시나리오 통합 테스트는 `TASK-P02-QA-01`에서 수행 예정.
+
+---
+
+## [x] `TASK-P02-QA-01` 인증(JWT/OAuth2) 및 다중 프로필·공유 권한(RBAC) 통합 테스트 검증
+
+- **우선순위**: P1
+- **Phase**: 02
+- **담당**: QA_DEVOPS
+- **선행 조건**: `TASK-P02-DEV-02` (완료), `TASK-P02-DEV-04` (완료)
+- **완료일**: 2026-11-10
+- **목표**: 회원 인증 플로우와 프로필 소유자(`OWNER`), 편집 보호자(`CAREGIVER_EDITOR`), 열람 전용 보호자(`VIEWER`), 제3자(무권한) 간의 접근 제어 보안 요구사항을 검증한다.
+- **완료 기준(DoD)**:
+  - [x] 회원가입 -> 로그인 -> 토큰 갱신 -> 프로필 생성 -> 초대 코드 발급/수락 전체 시나리오 통합 테스트 작성 및 통과
+  - [x] `VIEWER` 권한 사용자의 약물/스케줄 수정 시도 및 타인 프로필 접근 시 `403 FORBIDDEN` 차단 검증 완료
+
+### 진행 결과 및 판단 이력
+1. **비즈니스 로직 무수정 원칙 준수 및 정적 계약 점검**:
+   - `QA_DEVOPS` 역할 제약 사항에 따라 `src/main/java` 프로덕션 코드는 일절 수정하지 않음.
+   - `AuthController`, `UserController`, `ProfileController`, `ProfileShareController`, `ProfileAccessValidator` 구현이 [API_SPEC.md](../../docs/API_SPEC.md) 4~5절의 URI·HTTP 상태 코드·응답 JSON·권한 규칙과 일치함을 확인함.
+2. **전 계층 통합 QA 테스트(`AuthAndProfileRbacIntegrationTest`) 구축**:
+   - 기존 `@WebMvcTest` 슬라이스 테스트와 구분하여, `@SpringBootTest` + `@ActiveProfiles("test")` + `SecurityMockMvcConfigurers.springSecurity()` 기반으로 `SecurityFilterChain` -> `JwtAuthenticationFilter` -> Controller -> Service -> `ProfileAccessValidator` -> JPA Repository(H2 PostgreSQL 호환 모드) 전체 계층을 통합 연결함.
+   - 외부 네트워크 경계인 `RefreshTokenRepository`(인메모리 `ConcurrentHashMap` 연결로 회전·폐기 상태 전이 검증)와 `KakaoOAuth2Client`/`GoogleOAuth2Client`(소셜 프로필 응답 Stub)만 격리하여 CI 환경에서도 100% 재현 가능하도록 구성함.
+   - 약물(`Medication`) 및 복약 스케줄(`IntakeSchedule`) 쓰기 API의 공통 권한 가드인 `ProfileAccessValidator.validateEditorOrAbove(profileId, userId)`를 호출하는 테스트 프로브 컨트롤러(`RbacMedicationScheduleGuardProbeController`)를 `@TestConfiguration`에 함께 등록하여 `VIEWER` 및 제3자의 약물·스케줄 수정 시도 시 HTTP `403 FORBIDDEN`(`PROFILE_ACCESS_DENIED`) 차단을 엔드투엔드로 검증함.
+   - 초기 실행 시 `GET /api/v1/profiles/{profileId}/shares`의 정렬 순서(`ORDER BY ps.createdAt DESC`)로 인해 가장 최근 생성한 `PENDING` 초대가 `$.data[0]`에 위치함을 확인하고, `OWNER` 조회 시 `$.data[0].inviteCode` 노출 및 `VIEWER` 조회 시 `$.data[0].inviteCode` 마스킹(`null`)을 모두 검증하도록 테스트 단언문을 보강함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-10
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`test` 프로파일: H2 In-Memory `MODE=PostgreSQL`)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  $env:SPRING_PROFILES_ACTIVE = "test"
+  .\gradlew.bat clean test check --no-daemon
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL in 15s` (종료 코드 0)
+  - JUnit 5 테스트 결과 (`build/test-results/test/TEST-*.xml` 기준): 총 17개 테스트 클래스, **77개 테스트 케이스 중 통과 77, 실패 0, 건너뜀 0, 에러 0** (중복 실행 없음).
+  - `com.phillog.domain.profile.AuthAndProfileRbacIntegrationTest` (신규 4건 통과):
+    1. `endToEndAuthAndProfileShareLifecycle`: 회원가입(`SELF` 프로필 생성) -> 로그인 -> Refresh Token 회전(Rotation) 및 이전 토큰 재사용 시 탈취 감지(`401 AUTH_REFRESH_TOKEN_EXPIRED`) -> 내 정보 수정 -> 부모님 프로필(`SENIOR`) 생성 -> 카카오 OAuth2 자동 가입(`isNewUser=true` -> 재로그인 `false`) -> `CAREGIVER_EDITOR`/`VIEWER` 초대 코드 발급·수락 -> 소유+공유 프로필 합산 목록 조회 통과
+    2. `rbacEnforcementAcrossOwnerEditorViewerAndStranger`: `CAREGIVER_EDITOR`의 프로필·약물·스케줄 수정 허용(`200`) 및 소유자 전용 API 차단(`403 PROFILE_OWNER_ONLY`), `VIEWER`의 조회·본인 알림 수정 허용(`200` + 대기 초대 코드 마스킹) 및 프로필/약물/스케줄 수정(`403 PROFILE_ACCESS_DENIED`)·권한 상승(`403 PROFILE_OWNER_ONLY`) 차단, 무권한 제3자(`STRANGER`)의 타인 프로필 조회·수정·삭제·공유 접근 전방위 `403 FORBIDDEN` 차단 통과
+    3. `inviteSecurityEdgeCasesAndRevocationAccessBlock`: 기본 `SELF` 프로필 삭제·관계 변경 차단(`400 PROFILE_SELF_DELETE_FORBIDDEN`), 소유자 본인 수락 및 중복 수락 차단(`409 SHARE_ALREADY_MEMBER`), 기사용 초대 코드 재수락 차단(`400 SHARE_INVITE_INVALID`), 공유 회수(`REVOKED`) 직후 접근 차단(`403`) 및 재초대 수락 복구 통과
+    4. `securityFilterAndTokenMisuseIntegrationCheck`: 미인증 접근 차단(`401 AUTH_UNAUTHORIZED`), Refresh Token의 `Authorization: Bearer` 헤더 교차 오용 차단(`401`), 로그아웃 후 Refresh Token 재발급 차단(`401 AUTH_REFRESH_TOKEN_EXPIRED`) 통과
+- **증거 경로**:
+  - 통합 테스트 코드: `src/test/java/com/phillog/domain/profile/AuthAndProfileRbacIntegrationTest.java`
+  - 테스트 결과 리포트: `build/test-results/test/TEST-com.phillog.domain.profile.AuthAndProfileRbacIntegrationTest.xml`, `build/reports/tests/test/index.html`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: Spring Security 7 JWT 필터 체인, 이메일/OAuth2 인증, Refresh Token 회전 및 탈취 감지, 다중 프로필 CRUD, 초대 코드 발급/수락 및 4단계 권한(`OWNER`, `CAREGIVER_EDITOR`, `VIEWER`, 제3자) RBAC 통합 테스트 검증 완료.
+  - 미실행 사항: Phase 03에서 구현 예정인 실제 약물(`MedicationController`) 및 하이브리드 스케줄(`ScheduleController`) 도메인 비즈니스 로직 통합 테스트는 `TASK-P03-QA-01`에서 수행 예정.

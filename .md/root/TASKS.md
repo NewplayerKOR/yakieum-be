@@ -122,16 +122,6 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P02-QA-01` 인증(JWT/OAuth2) 및 다중 프로필·공유 권한(RBAC) 통합 테스트 검증
-  - 우선순위: P1
-  - Phase: 02
-  - 담당: QA_DEVOPS
-  - 선행 조건: `TASK-P02-DEV-02`, `TASK-P02-DEV-04`
-  - 목표: 회원 인증 플로우와 프로필 소유자(`OWNER`), 편집 보호자(`CAREGIVER_EDITOR`), 열람 전용 보호자(`VIEWER`), 제3자(무권한) 간의 접근 제어 보안 요구사항을 검증한다.
-  - 완료 기준(DoD):
-    - 회원가입 -> 로그인 -> 토큰 갱신 -> 프로필 생성 -> 초대 코드 발급/수락 전체 시나리오 통합 테스트 작성 및 통과
-    - `VIEWER` 권한 사용자의 약물/스케줄 수정 시도 및 타인 프로필 접근 시 `403 FORBIDDEN` 차단 검증 완료
-
 - [ ] `TASK-P03-QA-01` 식약처 공공데이터 Mock 격리, 하이브리드 스케줄 및 복약 체크·수량 증감 통합 테스트 검증
   - 우선순위: P1
   - Phase: 03
@@ -157,6 +147,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P02-QA-01` 인증(JWT/OAuth2) 및 다중 프로필·공유 권한(RBAC) 통합 테스트 검증 (완료일: 2026-11-10)
+  - 핵심 결과: `@SpringBootTest` + `SecurityFilterChain` + JPA(H2 PostgreSQL 모드) 전체 컨텍스트 기반 통합 QA 테스트(`AuthAndProfileRbacIntegrationTest`)를 작성하여 회원가입 -> 로그인 -> Refresh Token 회전(탈취 감지) -> 카카오 OAuth2 가입 -> 프로필 생성 -> 초대 발급/수락 E2E 시나리오 및 `OWNER`/`CAREGIVER_EDITOR`/`VIEWER`/제3자 간 `403 FORBIDDEN` RBAC 차단을 검증함.
+  - 검증 범위: `./gradlew clean test check --no-daemon` 성공 및 신규 통합 테스트 4건 포함 전체 17개 테스트 클래스 77개 케이스 100% 통과(통과 77, 실패 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
+
 - [x] `TASK-P02-DEV-04` 보호자 간 프로필 공유(`ProfileShare`) 초대 코드 및 권한 관리 API 구현 (완료일: 2026-11-09)
   - 핵심 결과: 보호자 공유 초대 코드 발급(`PL-XXXX-XXXX`, `POST /api/v1/profiles/{profileId}/shares/invite`), 초대 수락(`POST /api/v1/profiles/shares/accept`), 공유 보호자 목록 조회(`GET /api/v1/profiles/{profileId}/shares`), 권한 및 미복용 알림 수신 수정(`PATCH .../{shareId}`), 공유 회수/나가기(`DELETE .../{shareId}`) API(`ProfileShareController`, `ProfileShareService`)를 구현함.
   - 검증 범위: `ProfileShareServiceTest`, `ProfileShareControllerTest` 12개 테스트 케이스 신규 추가, 전체 16개 테스트 클래스 73개 케이스 100% 통과(통과 73, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
@@ -176,11 +171,6 @@
   - 핵심 결과: Stateless JWT 기반 Spring Security 7 필터 체인(`SecurityConfig`, `JwtTokenProvider`, `JwtAuthenticationFilter`), Redis Refresh Token 회전 저장소(`RedisRefreshTokenRepository`), `HttpOnly` 쿠키 유틸리티, 이메일 회원가입(기본 `SELF` 프로필 자동 생성)·로그인·토큰 재발급·로그아웃(`AuthController`) 및 내 정보 조회/수정(`UserController`) API를 구현함.
   - 검증 범위: JWT·Redis·Service 단위 테스트 및 `@WebMvcTest` Security 슬라이스 테스트 22개 신규 추가, 전체 10개 테스트 클래스 37개 케이스 100% 통과(통과 37, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
-
-- [x] `TASK-P01-DEV-02` 핵심 도메인 엔티티 및 PostgreSQL 18 DDL 매핑 구현 (완료일: 2026-11-09)
-  - 핵심 결과: 도메인별 하위 계층(`entity`, `repository`) 분리 구조로 7개 핵심 JPA 엔티티(`User`, `Profile`, `ProfileShare`, `DrugCache`, `Medication`, `IntakeSchedule`, `IntakeLog`), 10개 Enum, 7개 Spring Data JPA Repository(`JOIN FETCH` 및 `JpaSpecificationExecutor` 포함)를 구현함.
-  - 검증 범위: `@DataJpaTest` 슬라이스 테스트 4개 포함 전체 JUnit 5 테스트 5개 클래스 15개 케이스 100% 통과(통과 15, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
-  - 원문 링크: [TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)
 
 ---
 
