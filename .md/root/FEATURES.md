@@ -17,6 +17,9 @@
 |---|---|---|---|---|---|
 | **System / Common** | 서버 헬스체크 API | 서버 구동 상태(`UP`) 및 서비스 식별자(`phill-log-back`)를 표준 `ApiResponse` 규격으로 반환 | `GET /api/health` | `HealthController.java` | 독립 QA 검증 완료 ([TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)) |
 | **System / Common** | 공통 응답 및 전역 예외 처리 | 모든 API의 성공/실패 단일 JSON 포맷(`ApiResponse<T>`, `PageResponse<T>`) 및 23개 표준 `ErrorCode` 기반 예외 응답 제공 | `GlobalExceptionHandler`, `ApiResponse`, `ErrorCode` | `ApiResponse.java`, `PageResponse.java`, `ErrorCode.java`, `GlobalExceptionHandler.java` | 독립 QA 검증 완료 ([TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)) |
+| **Auth & User** | 이메일 회원가입 및 기본 프로필 자동 생성 | 이메일·비밀번호(`BCrypt`)로 회원을 생성하고 기본 본인(`SELF`) 프로필을 자동 생성한 뒤 Access Token과 `HttpOnly` Refresh Token 쿠키를 발급 | `POST /api/v1/auth/signup` | `AuthController.java`, `AuthService.java`, `SecurityConfig.java` | 개발 자체 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
+| **Auth & User** | 이메일 로그인 및 토큰 재발급·로그아웃 | 이메일 로그인, Redis 기반 Refresh Token 회전(Rotation) 재발급, 로그아웃 시 Redis 토큰 폐기 및 쿠키 즉시 만료(`Max-Age=0`) 처리 | `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` | `AuthController.java`, `AuthService.java`, `JwtTokenProvider.java`, `RedisRefreshTokenRepository.java` | 개발 자체 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
+| **Auth & User** | 내 계정 정보 조회 및 수정 | 인증된 사용자의 계정 정보(`email`, `name`, `authProvider`, `pushEnabled`, `timezone`) 조회 및 부분 수정 | `GET /api/v1/users/me`, `PATCH /api/v1/users/me` | `UserController.java`, `UserService.java` | 개발 자체 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
 
 ---
 
@@ -24,6 +27,7 @@
 
 ### 2026-11-09
 
+- `TASK-P02-DEV-01`: Stateless JWT 기반 Spring Security 7 인증/인가 필터 체인, Redis Refresh Token 회전(Rotation), 이메일 회원가입(기본 `SELF` 프로필 자동 생성)·로그인·토큰 재발급·로그아웃 및 내 계정 조회/수정 API 구현 완료.
 - `TASK-P01-QA-01`: 로컬 컨테이너 인프라(`docker-compose.yml`), GitHub Actions CI(`.github/workflows/ci.yml`) 구축 및 헬스체크/전역 예외 처리 통합 QA 검증 완료.
 - `TASK-P01-DEV-01`: 시스템 헬스체크 API(`GET /api/health`), 공통 응답 래퍼(`ApiResponse<T>`, `PageResponse<T>`), 공통 감사 엔티티(`BaseTimeEntity`) 및 전역 예외 처리기(`GlobalExceptionHandler`) 구현 완료.
 

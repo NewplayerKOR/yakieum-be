@@ -40,17 +40,6 @@
 
 #### Phase 02: 인증/인가 및 다중 프로필·공유 관리
 
-- [ ] `TASK-P02-DEV-01` Spring Security + JWT 인증/인가 및 이메일 회원가입·로그인 API 구현
-  - 우선순위: P1
-  - Phase: 02
-  - 담당: DEV
-  - 선행 조건: `TASK-P01-DEV-02`, `TASK-P02-PM-01` (완료 - [API_SPEC.md](../docs/API_SPEC.md))
-  - 목표: Stateless JWT 기반 Spring Security 필터 체인과 자체 이메일 회원가입(기본 `SELF` 프로필 자동 생성)·로그인·토큰 재발급(Redis Refresh Token + HttpOnly 쿠키) API를 구현한다.
-  - 완료 기준(DoD):
-    - Spring Security 7 (`SecurityFilterChain`), BCrypt 비밀번호 암호화, JWT Access/Refresh Token 발급 및 검증 필터 구현
-    - 이메일 회원가입(`POST /api/v1/auth/signup`), 로그인(`POST /api/v1/auth/login`), 토큰 재발급(`POST /api/v1/auth/refresh`), 로그아웃(`POST /api/v1/auth/logout`), 내 정보 조회/수정(`GET/PATCH /api/v1/users/me`) API 구현
-    - Redis 기반 Refresh Token 저장/만료/회전(Rotation) 처리 및 단위·슬라이스 테스트 통과
-
 - [ ] `TASK-P02-DEV-02` 카카오/구글 OAuth2 소셜 로그인 연동 API 구현
   - 우선순위: P1
   - Phase: 02
@@ -201,6 +190,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P02-DEV-01` Spring Security + JWT 인증/인가 및 이메일 회원가입·로그인 API 구현 (완료일: 2026-11-09)
+  - 핵심 결과: Stateless JWT 기반 Spring Security 7 필터 체인(`SecurityConfig`, `JwtTokenProvider`, `JwtAuthenticationFilter`), Redis Refresh Token 회전 저장소(`RedisRefreshTokenRepository`), `HttpOnly` 쿠키 유틸리티, 이메일 회원가입(기본 `SELF` 프로필 자동 생성)·로그인·토큰 재발급·로그아웃(`AuthController`) 및 내 정보 조회/수정(`UserController`) API를 구현함.
+  - 검증 범위: JWT·Redis·Service 단위 테스트 및 `@WebMvcTest` Security 슬라이스 테스트 22개 신규 추가, 전체 10개 테스트 클래스 37개 케이스 100% 통과(통과 37, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
+
 - [x] `TASK-P01-DEV-02` 핵심 도메인 엔티티 및 PostgreSQL 18 DDL 매핑 구현 (완료일: 2026-11-09)
   - 핵심 결과: 도메인별 하위 계층(`entity`, `repository`) 분리 구조로 7개 핵심 JPA 엔티티(`User`, `Profile`, `ProfileShare`, `DrugCache`, `Medication`, `IntakeSchedule`, `IntakeLog`), 10개 Enum, 7개 Spring Data JPA Repository(`JOIN FETCH` 및 `JpaSpecificationExecutor` 포함)를 구현함.
   - 검증 범위: `@DataJpaTest` 슬라이스 테스트 4개 포함 전체 JUnit 5 테스트 5개 클래스 15개 케이스 100% 통과(통과 15, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
@@ -220,11 +214,6 @@
   - 핵심 결과: 공통 응답(`ApiResponse<T>`), 페이징(`PageResponse<T>`), 23개 표준 `ErrorCode` 및 전체 도메인 36개 REST API 엔드포인트의 URI·권한·Request/Response JSON 스키마를 [API_SPEC.md](../docs/API_SPEC.md)에 정의 완료함.
   - 검증 범위: 문서 정합성, 36개 엔드포인트 및 에러 코드 포함 여부, UTF-8 인코딩 검증 완료 (실제 컨트롤러/통합 테스트는 후속 DEV/QA 작업 대상).
   - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
-
-- [x] `TASK-P01-PM-01` 필로그 도메인 상세 요구사항 정의서(SRS) 및 ERD 명세 작성 (완료일: 2026-11-09)
-  - 핵심 결과: `com.phillog` 패키지 구조, 7개 핵심 엔티티(`User`, `Profile`, `ProfileShare`, `DrugCache`, `Medication`, `IntakeSchedule`, `IntakeLog`) 상세 스키마, Mermaid ERD, 하이브리드 스케줄/Snooze/미복용 비즈니스 규칙 및 인덱스를 [SRS.md](../docs/SRS.md)에 정의 완료함.
-  - 검증 범위: 문서 정합성, 7개 엔티티 및 ERD 포함 여부, UTF-8 인코딩 검증 완료 (코드/DB 실행 검증은 후속 DEV 작업 대상).
-  - 원문 링크: [TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)
 
 ---
 

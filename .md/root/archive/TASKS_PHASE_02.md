@@ -36,3 +36,54 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: API 명세 문서 정합성, 36개 엔드포인트 및 에러 코드 포함 여부, UTF-8 인코딩 검증 완료.
   - 미실행 사항: 실제 컨트롤러/서비스 코드 구현 및 MockMvc/통합 테스트는 후속 DEV 및 QA 태스크 범위이므로 본 문서 작업에서는 실행하지 않음.
+
+---
+
+## [x] `TASK-P02-DEV-01` Spring Security + JWT 인증/인가 및 이메일 회원가입·로그인 API 구현
+
+- **우선순위**: P1
+- **Phase**: 02
+- **담당**: DEV
+- **선행 조건**: `TASK-P01-DEV-02` (완료), `TASK-P02-PM-01` (완료 - [API_SPEC.md](../../docs/API_SPEC.md))
+- **완료일**: 2026-11-09
+- **목표**: Stateless JWT 기반 Spring Security 필터 체인과 자체 이메일 회원가입(기본 `SELF` 프로필 자동 생성)·로그인·토큰 재발급(Redis Refresh Token + HttpOnly 쿠키) API를 구현한다.
+- **완료 기준(DoD)**:
+  - [x] Spring Security 7 (`SecurityFilterChain`), BCrypt 비밀번호 암호화, JWT Access/Refresh Token 발급 및 검증 필터 구현
+  - [x] 이메일 회원가입(`POST /api/v1/auth/signup`), 로그인(`POST /api/v1/auth/login`), 토큰 재발급(`POST /api/v1/auth/refresh`), 로그아웃(`POST /api/v1/auth/logout`), 내 정보 조회/수정(`GET/PATCH /api/v1/users/me`) API 구현
+  - [x] Redis 기반 Refresh Token 저장/만료/회전(Rotation) 처리 및 단위·슬라이스 테스트 통과
+
+### 진행 결과 및 판단 이력
+1. **Stateless Spring Security 7 필터 체인 및 표준 예외 응답 통합 (`global/config`, `global/security`)**:
+   - `SecurityConfig`에서 CSRF/FormLogin/HttpBasic을 비활성화하고 `SessionCreationPolicy.STATELESS` 및 `BCryptPasswordEncoder`를 구성함.
+   - `JwtTokenProvider`(`io.jsonwebtoken:jjwt:0.12.6`, HMAC-SHA256)에서 Access Token(`type=ACCESS`, 기본 1시간)과 Refresh Token(`type=REFRESH`, `jti=UUID`, 기본 14일)을 분리 발급·검증하여 Refresh Token이 Access Token 용도로 오용되는 것을 차단함.
+   - `JwtAuthenticationEntryPoint`(`401 AUTH_UNAUTHORIZED`)와 `JwtAccessDeniedHandler`(`403 PROFILE_ACCESS_DENIED`)를 구현하여 필터 계층의 인증/인가 실패도 `ApiResponse<Void>` 단일 JSON 규격으로 반환하도록 통일함.
+2. **HttpOnly 쿠키 및 Redis 기반 Refresh Token Rotation (`domain/user/repository`, `global/security`)**:
+   - `RefreshTokenCookieProvider`를 통해 `HttpOnly; Path=/api/v1/auth; SameSite=Lax; Max-Age=1209600`(운영 프로파일에서는 `Secure` 활성화) 속성의 `refresh_token` 쿠키를 발급하고 로그아웃 시 `Max-Age=0`으로 즉시 만료 처리함.
+   - `RedisRefreshTokenRepository`(`StringRedisTemplate`)에서 `auth:refresh:{userId}` 키와 TTL로 토큰을 관리하며, 재발급(`POST /api/v1/auth/refresh`) 시 제시된 토큰과 Redis 저장 토큰이 불일치하면 탈취 위험으로 간주하여 저장된 토큰을 즉시 삭제하고 `AUTH_REFRESH_TOKEN_EXPIRED`(`401`)를 반환하도록 구현함.
+3. **회원가입 시 기본 본인(`SELF`) 프로필 자동 생성 및 내 계정 관리 API (`domain/user`)**:
+   - `AuthService.signup()`에서 이메일 소문자 정규화 및 중복 검증(`USER_EMAIL_DUPLICATED`) 후 `User`와 기본 `Profile`(`relationship = RelationshipType.SELF`)을 단일 트랜잭션으로 생성하고 `defaultProfileId`를 응답에 포함함.
+   - `AuthController`(`/api/v1/auth/signup`, `/login`, `/refresh`, `/logout`) 및 `UserController`(`GET/PATCH /api/v1/users/me`)를 구현함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-09
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`test` 프로파일: H2 In-Memory `MODE=PostgreSQL`, Mockito, `@WebMvcTest` Security Slice)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat clean test check
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL` (전체 10개 테스트 클래스, 37개 테스트 케이스 중 통과 37, 실패 0, 건너뜀 0)
+  - `JwtTokenProviderTest` (3건 통과): Access/Refresh 토큰 발급·파싱·타입 교차 차단·만료/변조 검증
+  - `RedisRefreshTokenRepositoryTest` (3건 통과): Redis 키(`auth:refresh:{userId}`), TTL 저장·조회·삭제 검증
+  - `AuthServiceTest` (7건 통과): 회원가입(`User` + `SELF` `Profile` 생성), 중복 이메일(`409`), 로그인/비밀번호 불일치(`401`), 토큰 회전(Rotation) 및 불일치 시 폐기(`401`), 로그아웃 검증
+  - `UserServiceTest` (3건 통과): 내 정보 조회(`getMe`), 부분 수정(`updateMe`), 미존재 회원(`404`) 검증
+  - `AuthAndUserControllerSecurityTest` (6건 통과): `SecurityFilterChain` + `JwtAuthenticationFilter` 결합 상태에서 회원가입(`201` + `Set-Cookie`), 로그인(`200`), 토큰 갱신(`200` / 쿠키 누락 `401`), 미인증 접근 차단(`401 AUTH_UNAUTHORIZED`), 인증된 `/api/v1/users/me` 조회/수정 및 `/api/v1/auth/logout`(`Max-Age=0`) 검증
+  - 기존 회귀 테스트 5개 클래스 15건 전체 통과
+- **증거 경로**:
+  - 보안/JWT: `src/main/java/com/phillog/global/config/SecurityConfig.java`, `src/main/java/com/phillog/global/security/`
+  - 도메인 코드: `src/main/java/com/phillog/domain/user/{repository,dto,service,controller}/`
+  - 테스트 코드: `src/test/java/com/phillog/global/security/JwtTokenProviderTest.java`, `src/test/java/com/phillog/domain/user/`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: JWT/Spring Security 필터 체인, Redis Refresh Token 저장소, Auth/User 서비스·컨트롤러 단위 및 슬라이스 테스트, 전체 Gradle `check` 빌드 검증 완료.
+  - 미실행 사항: OAuth2 소셜 로그인 연동(`TASK-P02-DEV-02`) 및 다중 프로필·공유 권한을 포함한 전체 E2E 보안 통합 테스트(`TASK-P02-QA-01`)는 후속 작업에서 수행 예정.
