@@ -1,0 +1,73 @@
+HELP.md
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+### Environment & Secrets (Security) ###
+.env
+.env.*
+!.env.example
+application-secret*.yml
+application-secret*.yaml
+application-local*.yml
+application-local*.yaml
+application-*.local.yml
+application-*.local.yaml
+*.properties.local
+
+### Certificates & Keys ###
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*credentials*.json
+*service-account*.json
+
+### Logs, Dumps & Local DB ###
+logs/
+*.log
+hs_err_pid*
+replay_pid*
+*.hprof
+*.mv.db
+*.trace.db
+
+### OS & Tool Cache ###
+.DS_Store
+Thumbs.db

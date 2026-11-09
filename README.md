@@ -1,0 +1,101 @@
+# 필로그 (phill-log) - 백엔드 시스템
+
+> **복약 여부를 혼동하는 현대인, 영유아 부모, 고령자 간병인을 위한 복용 알림, 원터치 복약 체크, 다중 프로필 관리 및 의약품 정보 서비스**
+
+---
+
+## 1. 프로젝트 개요 (Overview)
+
+현대인의 불규칙한 생활 습관, 만성질환자의 다약제 복용(Polypharmacy), 영유아 및 고령 환자의 복약 관리 어려움으로 인해 *"내가 약을 먹었나, 안 먹었나?"* 하는 복약 혼선이 빈번하게 발생합니다.
+
+**필로그(phill-log)**는 직관적인 원터치 복약 체크, 3단계 상태 관리(복용/건너뜀/Snooze 재알림), 가족 및 간병인을 위한 다중 프로필 공유, 그리고 공공데이터(식약처 e약은요) 기반의 의약품 상세 정보를 제공하여 안전하고 지속 가능한 복약 루틴을 지원합니다.
+
+---
+
+## 2. 핵심 타깃 사용자 (Personas)
+
+1. **만성질환자 및 일반 복용자**: 규칙적인 복용이 필수적이나 일상에 치여 복약 시간을 놓치거나 중복 복용을 우려하는 사용자.
+2. **영유아 부모**: 아이가 감기, 비염 등으로 여러 종류의 처방약을 시간대별로 복용해야 할 때, 부부가 함께 복약 기록을 공유하고 추적하고자 하는 부모.
+3. **고령자 간병인 및 자녀**: 스마트폰 조작이 어려운 부모님의 약 복용 여부를 원격으로 확인하고, 미복용 시 알림을 받아 케어하고자 하는 보호자.
+
+---
+
+## 3. 핵심 기술 스택 (Tech Stack)
+
+| 구분 | 기술 스택 | 설명 |
+|---|---|---|
+| **Language / Runtime** | **Java 25 (LTS)** | Virtual Threads & Structured Concurrency 기반 고효율 비동기 I/O |
+| **Framework** | **Spring Boot 4.1.x** | Spring Framework 7, Jakarta EE 11 기반 모던 엔터프라이즈 프레임워크 |
+| **ORM / Data Access** | **Spring Data JPA, Hibernate 7.4.x+** | 최신 보안 취약점 패치 반영, QueryDSL 대신 Spring Data 표준(Specification/@Query) 활용 |
+| **Database** | **PostgreSQL 18+** | 정규화된 복약 데이터 및 JSONB 의약품 메타데이터 저장 |
+| **Cache & Queue** | **Redis** | Web Push 알림 발송 큐, 분산 락, 토큰 관리 |
+| **Build Tool** | **Gradle (Kotlin DSL)** | `build.gradle.kts` 기반 타입 안전한 빌드 스크립트 |
+| **Client Target** | **PWA 기반 반응형 웹** | 데스크톱/모바일 동시 대응 및 Web Push API 연동 |
+
+---
+
+## 4. 시스템 아키텍처 및 핵심 도메인 모델
+
+```
+[ User (회원) ]
+      │ 1:N
+[ Profile (복용 대상자 프로필) ] ──── 1:N ──── [ ProfileShare (보호자 간 위임/초대) ]
+      │ 1:N
+[ IntakeSchedule (복약 스케줄 - 하이브리드) ]
+      │ 1:N
+[ IntakeLog (일일 복용 기록 - 복용/건너뜀/Snooze) ]
+      │ N:1
+[ Medication (처방/복용 의약품) ] ──── N:1 ──── [ DrugCache (식약처 e약은요 캐시) ]
+```
+
+### 도메인 특징
+1. **하이브리드 스케줄링**: '아침/점심/저녁/취침전' 고정 슬롯과 특정 시각(HH:mm) 및 N시간 간격을 유연하게 결합.
+2. **온디맨드 공공데이터 캐싱**: 식약처 API에서 사용자가 검색/선택한 의약품 데이터를 로컬 DB에 캐싱하여 외부 API 장애 격리.
+3. **다중 프로필 & 보호자 위임**: 계정 없는 피보호자(유아, 노인)를 프로필로 등록하고 초대 코드를 통해 여러 보호자가 공동 관리.
+4. **Web Push & 미복용 케어**: 알림 후 일정 시간 미응답 시 'MISSED' 자동 판정 및 보호자에게 미복용 알림 발송.
+
+---
+
+## 5. 단계별 로드맵 (Roadmap)
+
+- **Phase 01: 프로젝트 초기화 및 기반 구축 (현재 진행 중)**
+  - 도메인 상세 요구사항 정의서(SRS) 및 ERD 명세 작성 (`TASK-P01-PM-01`)
+  - Spring Initializr 기반 프로젝트 배치 및 기본 빌드/실행 환경 구성 (`TASK-P01-DEV-01`)
+  - 핵심 7개 엔티티 및 PostgreSQL 18 DDL 매핑 (`TASK-P01-DEV-02`)
+  - 빌드 및 테스트 환경 점검 (`TASK-P01-QA-01`)
+- **Phase 02: 인증 및 다중 프로필/복약 스케줄 API**
+  - 이메일/소셜 로그인(JWT) 및 프로필 CRUD/공유 초대코드 API
+  - 하이브리드 스케줄링 및 3단계 일일 복약 체크 API
+- **Phase 03: 공공데이터 e약은요 연동 및 Web Push 알림**
+  - 식약처 e약은요 온디맨드 검색/캐싱
+  - Spring Virtual Threads 기반 Web Push 발송 및 Snooze 스케줄러
+- **Phase 04: 보호자 간병 공유 및 복약 순응도 통계**
+  - 복약 달력(캘린더), 복약 순응도(Adherence Rate) 통계 리포트
+
+---
+
+## 6. 개발 및 실행 가이드 (Getting Started)
+
+### 요구 사양
+- JDK 25 이상
+- PostgreSQL 18 이상
+
+### 주요 명령어
+```bash
+# 프로젝트 빌드
+./gradlew build
+
+# 단위 및 통합 테스트 실행
+./gradlew test
+
+# 로컬 개발 서버 실행
+./gradlew bootRun
+```
+
+### 거버넌스 및 규칙
+- 모든 작업 규칙과 라이프사이클은 [.md/root/AGENTS.md](.md/root/AGENTS.md)를 따릅니다.
+- 활성 작업 및 진행 상황은 [.md/root/TASKS.md](.md/root/TASKS.md)에서 단일 소스로 관리됩니다.
+- 각 역할별 책임:
+  - PM: [.md/roles/PM.md](.md/roles/PM.md)
+  - DEV: [.md/roles/DEV.md](.md/roles/DEV.md)
+  - QA_DEVOPS: [.md/roles/QA_DEVOPS.md](.md/roles/QA_DEVOPS.md)

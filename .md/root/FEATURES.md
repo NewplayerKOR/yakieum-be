@@ -1,0 +1,31 @@
+# FEATURES.md - Feature Registry & Release Notes
+
+[기록 기준]
+
+- 기록 대상: 사용자 또는 클라이언트 관점에서 실제로 구현 및 검증이 완료된 기능을 기록한다. 예정 기능과 미완료 요구사항은 TASKS.md에서 관리한다.
+- 현재 명세 유지: 기존 기능을 변경하면 기능 카탈로그의 동작·API 계약·제약·관련 파일을 최신 상태로 갱신한다. 같은 기능의 옛 설명을 계속 덧붙이지 않는다.
+- 버그 수정 반영: 버그 수정이라도 사용자 동작·응답·예외 처리 등 공개 계약이 바뀌면 기존 기능 명세와 필요한 변경 요약을 갱신한다. 사용자 동작이나 계약에 영향이 없는 내부 변경은 작업 기록으로 관리한다.
+- 제외 대상: 단순 리팩토링·패키지 설치·내부 구현 변경을 별도 사용자 기능으로 등록하지 않는다. 작업 원문·실패 이력·상세 검증 근거는 TASKS.md의 활성 작업 또는 Phase별 완료 보관 기록에 남긴다.
+- 검증 범위: 기록한 검증 범위를 넘어 완료를 주장하지 않는다. 개발 자체 검증·독립 QA·배포/운영 여부는 필요한 경우 관련 완료 기록으로 연결해 구분한다.
+- 변경 이력: 사용자에게 의미 있는 변경을 짧게 기록한다. 실제로 정한 버전이나 변경 날짜를 사용하고, 작업마다 임의의 릴리스 버전을 만들지 않는다.
+
+---
+
+## 1. Feature Catalog (기능 카탈로그)
+
+| 도메인 / 분류 | 기능명 | 설명 | 엔드포인트 / 컴포넌트 | 주요 파일 | 상태 |
+|---|---|---|---|---|---|
+| **System / Common** | 서버 헬스체크 API | 서버 구동 상태(`UP`) 및 서비스 식별자(`phill-log-back`)를 표준 `ApiResponse` 규격으로 반환 | `GET /api/health` | `HealthController.java` | 개발 자체 검증 완료 ([TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)) |
+| **System / Common** | 공통 응답 및 전역 예외 처리 | 모든 API의 성공/실패 단일 JSON 포맷(`ApiResponse<T>`, `PageResponse<T>`) 및 23개 표준 `ErrorCode` 기반 예외 응답 제공 | `GlobalExceptionHandler`, `ApiResponse`, `ErrorCode` | `ApiResponse.java`, `PageResponse.java`, `ErrorCode.java`, `GlobalExceptionHandler.java` | 개발 자체 검증 완료 ([TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)) |
+
+---
+
+## 2. Changelog (변경 이력)
+
+### 2026-11-09
+
+- `TASK-P01-DEV-01`: 시스템 헬스체크 API(`GET /api/health`), 공통 응답 래퍼(`ApiResponse<T>`, `PageResponse<T>`), 공통 감사 엔티티(`BaseTimeEntity`) 및 전역 예외 처리기(`GlobalExceptionHandler`) 구현 완료.
+
+### v0.0.0 (초기화)
+
+- 프로젝트 기본 거버넌스 및 문서 구조 생성 완료.

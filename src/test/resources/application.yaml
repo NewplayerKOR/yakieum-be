@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: phill-log-back
+  profiles:
+    active: test
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:h2:mem:phillog_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          time_zone: Asia/Seoul
+  data:
+    redis:
+      host: localhost
+      port: 6379
