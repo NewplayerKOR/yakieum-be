@@ -40,17 +40,6 @@
 
 #### Phase 02: 인증/인가 및 다중 프로필·공유 관리
 
-- [ ] `TASK-P02-DEV-02` 카카오/구글 OAuth2 소셜 로그인 연동 API 구현
-  - 우선순위: P1
-  - Phase: 02
-  - 담당: DEV
-  - 선행 조건: `TASK-P02-DEV-01`
-  - 목표: 국내 사용자 및 보호자의 간편 가입을 위해 카카오 및 구글 OAuth2 인가 코드 교환 로그인 연동을 구현한다.
-  - 완료 기준(DoD):
-    - `AuthProvider`(`KAKAO`, `GOOGLE`) 기반 소셜 사용자 조회/자동 가입(기본 `SELF` 프로필 생성) 및 JWT 발급 로직 구현
-    - OAuth2 인가 코드 교환 엔드포인트(`POST /api/v1/auth/oauth2/{provider}`) 구현
-    - 외부 OAuth2 응답 모의(Mock) 기반 단위 테스트 통과
-
 - [ ] `TASK-P02-DEV-03` 다중 프로필(`Profile`) CRUD 및 생활 슬롯 기준 시각 설정 API 구현
   - 우선순위: P1
   - Phase: 02
@@ -190,6 +179,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P02-DEV-02` 카카오/구글 OAuth2 소셜 로그인 연동 API 구현 (완료일: 2026-11-09)
+  - 핵심 결과: `OAuth2Properties` 및 전략 패턴 기반 `KakaoOAuth2Client`·`GoogleOAuth2Client` 구현, 소셜 사용자 조회 및 미가입자 자동 회원가입(기본 `SELF` 프로필 생성)·JWT 발급(`AuthService.oauth2Login`), `POST /api/v1/auth/oauth2/{provider}` 엔드포인트(`AuthController`)를 구현함.
+  - 검증 범위: `MockRestServiceServer` 기반 OAuth2 클라이언트 단위 테스트 및 서비스·컨트롤러 테스트 8개 신규 추가, 전체 11개 테스트 클래스 45개 케이스 100% 통과(통과 45, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
+
 - [x] `TASK-P02-DEV-01` Spring Security + JWT 인증/인가 및 이메일 회원가입·로그인 API 구현 (완료일: 2026-11-09)
   - 핵심 결과: Stateless JWT 기반 Spring Security 7 필터 체인(`SecurityConfig`, `JwtTokenProvider`, `JwtAuthenticationFilter`), Redis Refresh Token 회전 저장소(`RedisRefreshTokenRepository`), `HttpOnly` 쿠키 유틸리티, 이메일 회원가입(기본 `SELF` 프로필 자동 생성)·로그인·토큰 재발급·로그아웃(`AuthController`) 및 내 정보 조회/수정(`UserController`) API를 구현함.
   - 검증 범위: JWT·Redis·Service 단위 테스트 및 `@WebMvcTest` Security 슬라이스 테스트 22개 신규 추가, 전체 10개 테스트 클래스 37개 케이스 100% 통과(통과 37, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
@@ -209,11 +203,6 @@
   - 핵심 결과: `.gitignore` 보안 강화, `.env.example` 및 `application.yaml`(PostgreSQL 18/Redis 및 `test` 프로파일 H2 PostgreSQL 호환 모드) 설정, 공통 모듈(`BaseTimeEntity`, `ApiResponse<T>`, `PageResponse<T>`, 23개 `ErrorCode`, `BusinessException`, `GlobalExceptionHandler`) 및 헬스체크 API(`GET /api/health`)를 구현함.
   - 검증 범위: `./gradlew clean build` 성공 및 JUnit 5 단위 테스트 9개 전체 통과(통과 9, 실패 0, 건너뜀 0) 확인 완료 (Docker 컨테이너 실연동은 `TASK-P01-QA-01` 대상).
   - 원문 링크: [TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)
-
-- [x] `TASK-P02-PM-01` 전체 도메인 REST API 상세 명세서(`API_SPEC.md`) 작성 (완료일: 2026-11-09)
-  - 핵심 결과: 공통 응답(`ApiResponse<T>`), 페이징(`PageResponse<T>`), 23개 표준 `ErrorCode` 및 전체 도메인 36개 REST API 엔드포인트의 URI·권한·Request/Response JSON 스키마를 [API_SPEC.md](../docs/API_SPEC.md)에 정의 완료함.
-  - 검증 범위: 문서 정합성, 36개 엔드포인트 및 에러 코드 포함 여부, UTF-8 인코딩 검증 완료 (실제 컨트롤러/통합 테스트는 후속 DEV/QA 작업 대상).
-  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
 
 ---
 

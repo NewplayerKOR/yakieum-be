@@ -87,3 +87,49 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: JWT/Spring Security 필터 체인, Redis Refresh Token 저장소, Auth/User 서비스·컨트롤러 단위 및 슬라이스 테스트, 전체 Gradle `check` 빌드 검증 완료.
   - 미실행 사항: OAuth2 소셜 로그인 연동(`TASK-P02-DEV-02`) 및 다중 프로필·공유 권한을 포함한 전체 E2E 보안 통합 테스트(`TASK-P02-QA-01`)는 후속 작업에서 수행 예정.
+
+---
+
+## [x] `TASK-P02-DEV-02` 카카오/구글 OAuth2 소셜 로그인 연동 API 구현
+
+- **우선순위**: P1
+- **Phase**: 02
+- **담당**: DEV
+- **선행 조건**: `TASK-P02-DEV-01` (완료)
+- **완료일**: 2026-11-09
+- **목표**: 국내 사용자 및 보호자의 간편 가입을 위해 카카오 및 구글 OAuth2 인가 코드 교환 로그인 연동을 구현한다.
+- **완료 기준(DoD)**:
+  - [x] `AuthProvider`(`KAKAO`, `GOOGLE`) 기반 소셜 사용자 조회/자동 가입(기본 `SELF` 프로필 생성) 및 JWT 발급 로직 구현
+  - [x] OAuth2 인가 코드 교환 엔드포인트(`POST /api/v1/auth/oauth2/{provider}`) 구현
+  - [x] 외부 OAuth2 응답 모의(Mock) 기반 단위 테스트 통과
+
+### 진행 결과 및 판단 이력
+1. **전략 패턴 기반 OAuth2 공급자 클라이언트 분리 (`domain/user/client`, `global/security`)**:
+   - `OAuth2Properties`(`@ConfigurationProperties(prefix = "oauth2")`)를 통해 카카오 및 구글의 `clientId`, `clientSecret`, `redirectUri`, `tokenUri`, `userInfoUri`를 바인딩함.
+   - `OAuth2Client` 전략 인터페이스와 `KakaoOAuth2Client`, `GoogleOAuth2Client`(`RestClient` 기반)를 구현하여 공급자별 인가 코드 -> Access Token 교환 -> 사용자 프로필(`OAuth2UserProfile`) 조회를 격리하고, 외부 통신 오류나 유효하지 않은 인가 코드 응답 시 `BusinessException(ErrorCode.AUTH_OAUTH2_EXCHANGE_FAILED)`(`400`)로 일관되게 변환함.
+2. **소셜 사용자 조회 및 미가입자 자동 회원가입 + 기본 `SELF` 프로필 생성 (`domain/user/service/AuthService`)**:
+   - `AuthService.oauth2Login()`에서 `provider` 대소문자 무관 파싱(`kakao` -> `KAKAO`, `google` -> `GOOGLE`, 미지원 값 `COMMON_INVALID_INPUT`) 후 `(authProvider, providerId)`로 기존 회원을 조회함.
+   - 최초 로그인 사용자는 이메일 중복 검증(`USER_EMAIL_DUPLICATED`) 후 `User`(`passwordHash = null`)와 기본 본인(`RelationshipType.SELF`) `Profile`을 자동 생성하고 `isNewUser = true`를 반환하며, 기존 소셜 회원은 `isNewUser = false`와 기존 기본 프로필 ID를 반환함.
+3. **OAuth2 로그인 컨트롤러 엔드포인트 (`domain/user/controller/AuthController`)**:
+   - `POST /api/v1/auth/oauth2/{provider}` 엔드포인트를 구현하여 `HttpOnly` `refresh_token` 쿠키와 `OAuth2LoginResponse`를 반환함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-09
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`MockRestServiceServer`, Mockito, `@WebMvcTest`)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat clean test check
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL` (전체 11개 테스트 클래스, 45개 테스트 케이스 중 통과 45, 실패 0, 건너뜀 0)
+  - `OAuth2ClientTest` (3건 통과): `MockRestServiceServer` 기반 카카오/구글 토큰 교환 및 사용자 프로필 파싱 성공, 외부 400 응답 시 `AUTH_OAUTH2_EXCHANGE_FAILED` 예외 변환 검증
+  - `AuthServiceTest` (신규 3건 포함 총 10건 통과): 최초 카카오 로그인 시 `User` + 기본 `SELF` `Profile` 자동 생성(`isNewUser=true`), 기존 구글 회원 재로그인(`isNewUser=false`), 미지원 `provider` 요청 시 `COMMON_INVALID_INPUT` 예외 검증
+  - `AuthAndUserControllerSecurityTest` (신규 2건 포함 총 8건 통과): `POST /api/v1/auth/oauth2/kakao` 200 응답 및 `refresh_token` 쿠키 검증, 인가 코드 교환 실패 시 400 에러 응답 검증
+- **증거 경로**:
+  - OAuth2 클라이언트 및 설정: `src/main/java/com/phillog/global/security/OAuth2Properties.java`, `src/main/java/com/phillog/domain/user/client/`
+  - 도메인 DTO/서비스/컨트롤러: `src/main/java/com/phillog/domain/user/{dto,service,controller}/`
+  - 테스트 코드: `src/test/java/com/phillog/domain/user/client/OAuth2ClientTest.java`, `src/test/java/com/phillog/domain/user/{service,controller}/`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: `MockRestServiceServer` 기반 외부 OAuth2 API 교환 단위 테스트, 서비스 자동 가입/기존 회원 분기 단위 테스트, Security 필터 체인 슬라이스 테스트 및 전체 Gradle `check` 빌드 완료.
+  - 미실행 사항: 실제 외부 카카오/구글 운영 OAuth2 서버와의 실네트워크 연동은 프론트엔드 인가 코드 발급이 필요하므로 Mock 서버로 격리 검증함.

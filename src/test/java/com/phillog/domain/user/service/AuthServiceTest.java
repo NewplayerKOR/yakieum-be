@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,13 +13,17 @@ import com.phillog.domain.profile.entity.Gender;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.entity.RelationshipType;
 import com.phillog.domain.profile.repository.ProfileRepository;
+import com.phillog.domain.user.client.OAuth2Client;
+import com.phillog.domain.user.client.OAuth2UserProfile;
 import com.phillog.domain.user.dto.LoginRequest;
+import com.phillog.domain.user.dto.OAuth2LoginRequest;
 import com.phillog.domain.user.dto.SignupRequest;
 import com.phillog.domain.user.entity.AuthProvider;
 import com.phillog.domain.user.entity.User;
 import com.phillog.domain.user.repository.RefreshTokenRepository;
 import com.phillog.domain.user.repository.UserRepository;
 import com.phillog.domain.user.service.AuthService.AuthResult;
+import com.phillog.domain.user.service.AuthService.OAuth2AuthResult;
 import com.phillog.domain.user.service.AuthService.RefreshResult;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
@@ -26,6 +31,7 @@ import com.phillog.global.security.JwtProperties;
 import com.phillog.global.security.JwtTokenProvider;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -55,6 +61,12 @@ class AuthServiceTest {
 	@Mock
 	private RefreshTokenRepository refreshTokenRepository;
 
+	@Mock
+	private OAuth2Client kakaoOAuth2Client;
+
+	@Mock
+	private OAuth2Client googleOAuth2Client;
+
 	private PasswordEncoder passwordEncoder;
 	private JwtTokenProvider jwtTokenProvider;
 	private JwtProperties jwtProperties;
@@ -65,13 +77,18 @@ class AuthServiceTest {
 		this.passwordEncoder = new BCryptPasswordEncoder();
 		this.jwtProperties = new JwtProperties(TEST_SECRET, 3_600_000L, 1_209_600_000L, false);
 		this.jwtTokenProvider = new JwtTokenProvider(jwtProperties);
+
+		lenient().when(kakaoOAuth2Client.provider()).thenReturn(AuthProvider.KAKAO);
+		lenient().when(googleOAuth2Client.provider()).thenReturn(AuthProvider.GOOGLE);
+
 		this.authService = new AuthService(
 				userRepository,
 				profileRepository,
 				refreshTokenRepository,
 				passwordEncoder,
 				jwtTokenProvider,
-				jwtProperties
+				jwtProperties,
+				List.of(kakaoOAuth2Client, googleOAuth2Client)
 		);
 	}
 
@@ -192,6 +209,92 @@ class AuthServiceTest {
 				.isInstanceOf(BusinessException.class)
 				.extracting(ex -> ((BusinessException) ex).getErrorCode())
 				.isEqualTo(ErrorCode.AUTH_INVALID_CREDENTIALS);
+	}
+
+	@Test
+	@DisplayName("최초 카카오 OAuth2 로그인 시 신규 User와 기본 SELF Profile을 자동 생성하고 isNewUser=true를 반환한다")
+	void oauth2LoginNewUserCreatesUserAndSelfProfile() {
+		OAuth2UserProfile socialProfile = new OAuth2UserProfile(
+				AuthProvider.KAKAO,
+				"kakao-999",
+				"kakao_user@kakao.com",
+				"김보호"
+		);
+		when(kakaoOAuth2Client.fetchUserProfile("auth-code-1", "http://localhost:3000/auth/callback/kakao"))
+				.thenReturn(socialProfile);
+		when(userRepository.findByAuthProviderAndProviderId(AuthProvider.KAKAO, "kakao-999"))
+				.thenReturn(Optional.empty());
+		when(userRepository.existsByEmail("kakao_user@kakao.com")).thenReturn(false);
+		when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+			User saved = invocation.getArgument(0);
+			ReflectionTestUtils.setField(saved, "id", 2L);
+			return saved;
+		});
+		when(profileRepository.save(any(Profile.class))).thenAnswer(invocation -> {
+			Profile saved = invocation.getArgument(0);
+			ReflectionTestUtils.setField(saved, "id", 11L);
+			return saved;
+		});
+
+		OAuth2AuthResult result = authService.oauth2Login(
+				"kakao",
+				new OAuth2LoginRequest("auth-code-1", "http://localhost:3000/auth/callback/kakao")
+		);
+
+		assertThat(result.response().userId()).isEqualTo(2L);
+		assertThat(result.response().email()).isEqualTo("kakao_user@kakao.com");
+		assertThat(result.response().name()).isEqualTo("김보호");
+		assertThat(result.response().authProvider()).isEqualTo(AuthProvider.KAKAO);
+		assertThat(result.response().isNewUser()).isTrue();
+		assertThat(result.response().defaultProfileId()).isEqualTo(11L);
+		assertThat(result.response().accessToken()).isNotBlank();
+		assertThat(result.refreshToken()).isNotBlank();
+	}
+
+	@Test
+	@DisplayName("기존 구글 OAuth2 회원 로그인 시 신규 가입 없이 기존 회원 정보와 isNewUser=false를 반환한다")
+	void oauth2LoginExistingUserReturnsExistingProfile() {
+		User existingUser = User.builder()
+				.email("google_user@gmail.com")
+				.name("이보호")
+				.authProvider(AuthProvider.GOOGLE)
+				.providerId("google-sub-123")
+				.build();
+		ReflectionTestUtils.setField(existingUser, "id", 3L);
+
+		Profile selfProfile = Profile.builder()
+				.ownerUser(existingUser)
+				.name("이보호")
+				.relationship(RelationshipType.SELF)
+				.build();
+		ReflectionTestUtils.setField(selfProfile, "id", 15L);
+
+		when(googleOAuth2Client.fetchUserProfile("google-code", null))
+				.thenReturn(new OAuth2UserProfile(AuthProvider.GOOGLE, "google-sub-123", "google_user@gmail.com", "이보호"));
+		when(userRepository.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, "google-sub-123"))
+				.thenReturn(Optional.of(existingUser));
+		when(profileRepository.findFirstByOwnerUserIdAndRelationshipOrderByIdAsc(3L, RelationshipType.SELF))
+				.thenReturn(Optional.of(selfProfile));
+
+		OAuth2AuthResult result = authService.oauth2Login(
+				"GOOGLE",
+				new OAuth2LoginRequest("google-code", null)
+		);
+
+		assertThat(result.response().userId()).isEqualTo(3L);
+		assertThat(result.response().authProvider()).isEqualTo(AuthProvider.GOOGLE);
+		assertThat(result.response().isNewUser()).isFalse();
+		assertThat(result.response().defaultProfileId()).isEqualTo(15L);
+		verify(userRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("지원하지 않는 OAuth2 provider 요청 시 COMMON_INVALID_INPUT(400) 예외가 발생한다")
+	void oauth2LoginUnsupportedProviderThrowsException() {
+		assertThatThrownBy(() -> authService.oauth2Login("github", new OAuth2LoginRequest("code", null)))
+				.isInstanceOf(BusinessException.class)
+				.extracting(ex -> ((BusinessException) ex).getErrorCode())
+				.isEqualTo(ErrorCode.COMMON_INVALID_INPUT);
 	}
 
 	@Test

@@ -2,10 +2,13 @@ package com.phillog.domain.user.controller;
 
 import com.phillog.domain.user.dto.AuthTokenResponse;
 import com.phillog.domain.user.dto.LoginRequest;
+import com.phillog.domain.user.dto.OAuth2LoginRequest;
+import com.phillog.domain.user.dto.OAuth2LoginResponse;
 import com.phillog.domain.user.dto.SignupRequest;
 import com.phillog.domain.user.dto.TokenRefreshResponse;
 import com.phillog.domain.user.service.AuthService;
 import com.phillog.domain.user.service.AuthService.AuthResult;
+import com.phillog.domain.user.service.AuthService.OAuth2AuthResult;
 import com.phillog.domain.user.service.AuthService.RefreshResult;
 import com.phillog.global.common.ApiResponse;
 import com.phillog.global.security.CustomUserPrincipal;
@@ -18,13 +21,14 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 이메일 회원가입, 로그인, 토큰 재발급, 로그아웃 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 4.1~4.5절).
+ * 이메일 회원가입, 로그인, OAuth2 소셜 로그인, 토큰 재발급, 로그아웃 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 4.1~4.5절).
  */
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -62,6 +66,22 @@ public class AuthController {
 		return ResponseEntity.ok()
 				.header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
 				.body(ApiResponse.ok("로그인이 완료되었습니다.", result.response()));
+	}
+
+	/**
+	 * 카카오/구글 OAuth2 인가 코드 교환 소셜 로그인 (POST /api/v1/auth/oauth2/{provider}).
+	 */
+	@PostMapping("/oauth2/{provider}")
+	public ResponseEntity<ApiResponse<OAuth2LoginResponse>> oauth2Login(
+			@PathVariable("provider") String provider,
+			@Valid @RequestBody OAuth2LoginRequest request
+	) {
+		OAuth2AuthResult result = authService.oauth2Login(provider, request);
+		ResponseCookie refreshCookie = cookieProvider.createCookie(result.refreshToken());
+
+		return ResponseEntity.ok()
+				.header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
+				.body(ApiResponse.ok("소셜 로그인이 완료되었습니다.", result.response()));
 	}
 
 	/**

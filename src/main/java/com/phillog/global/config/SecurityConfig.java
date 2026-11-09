@@ -4,6 +4,7 @@ import com.phillog.global.security.JwtAccessDeniedHandler;
 import com.phillog.global.security.JwtAuthenticationEntryPoint;
 import com.phillog.global.security.JwtAuthenticationFilter;
 import com.phillog.global.security.JwtProperties;
+import com.phillog.global.security.OAuth2Properties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -23,7 +24,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  */
 @Configuration
 @EnableWebSecurity
-@EnableConfigurationProperties(JwtProperties.class)
+@EnableConfigurationProperties({JwtProperties.class, OAuth2Properties.class})
 @RequiredArgsConstructor
 public class SecurityConfig {
 
