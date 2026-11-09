@@ -50,3 +50,47 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: `@HttpExchange` 클라이언트 `MockRestServiceServer` 테스트, 맞춤형 주의 배지 평가기 단위 테스트, 캐시 Hit/Miss/Stale 폴백 단위 테스트, 컨트롤러 슬라이스 테스트 및 전체 빌드 검증 완료.
   - 미실행 사항: 실제 식약처 운영 OpenAPI 실네트워크 호출은 사용자의 `MFDS_API_SERVICE_KEY` 환경 변수 주입 후 로컬 구동 시 동작하며, 자동화 테스트에서는 `MockRestServiceServer`로 격리 검증함.
+
+---
+
+## [x] `TASK-P03-DEV-02` 프로필별 복용 약물(`Medication`) CRUD 및 잔여 수량 관리 API 구현
+
+- **우선순위**: P1
+- **Phase**: 03
+- **담당**: DEV
+- **선행 조건**: `TASK-P03-DEV-01` (완료)
+- **완료일**: 2026-11-10
+- **목표**: 특정 프로필에 복용 약물(공공데이터 연동 약품 또는 수기 입력 약물/영양제)을 등록하고 복용량·단위·잔여 수량·활성 상태·맞춤형 주의 배지를 관리하는 API를 구현한다.
+- **완료 기준(DoD)**:
+  - [x] 약물 등록(`POST /api/v1/profiles/{profileId}/medications`), 목록 조회(`GET /api/v1/profiles/{profileId}/medications`), 상세 조회(`GET /api/v1/profiles/{profileId}/medications/{medicationId}`), 수정(`PATCH /api/v1/profiles/{profileId}/medications/{medicationId}`), 복용 중단/비활성화(`DELETE /api/v1/profiles/{profileId}/medications/{medicationId}`) API 구현
+  - [x] `DrugCache` 참조 약물과 수기 입력(`drugCacheId == null`) 약물 모두 정상 처리 확인 및 단위 테스트 통과
+
+### 진행 결과 및 판단 이력
+1. **식약처 공공데이터 연동 약물 및 수기 입력 약물/영양제 통합 등록 (`MedicationService.createMedication`)**:
+   - `ProfileAccessValidator.validateEditorOrAbove(profileId, userId)`를 통해 `OWNER` 또는 `CAREGIVER_EDITOR` 권한을 검증함.
+   - `request.itemSeq()`가 전달된 경우 `DrugService.getOrSyncDrugCacheByItemSeq()`로 로컬 `DrugCache` 조회 또는 식약처 API 동기화를 수행하여 연결하고, `null` 또는 공백인 경우 `drugCache = null`인 수기 입력 약물/영양제로 등록함.
+   - `DrugSafetyWarningEvaluator.evaluate(drugCache, profile)`를 통해 추가 외부 API 호출 없이 프로필 맞춤형 주의 배지(`warnings`)를 응답에 포함함.
+2. **잔여 수량 부족 경고(`lowStockWarning`) 계산 및 `LEFT JOIN FETCH` 조회 (`MedicationResponse`, `MedicationService`)**:
+   - `API_SPEC.md` 7.1절 규격에 따라 `remainingQuantity != null && remainingQuantity <= dosageAmount * 3`일 때 `lowStockWarning = true`를 반환하도록 구현함.
+   - 목록 조회(`GET /api/v1/profiles/{profileId}/medications?activeOnly=true`) 및 상세 조회 시 `LEFT JOIN FETCH m.drugCache` 쿼리를 사용하여 `DrugCache` 참조 약물과 수기 약물을 N+1 없이 단일 쿼리로 조회함.
+3. **복용 기록(`IntakeLog`) 보존을 위한 Soft Delete 및 연결 스케줄 일괄 비활성화 (`MedicationService.deactivateMedication`)**:
+   - 약물 삭제(`DELETE`) 또는 `PATCH`로 `active = false` 전환 시 `Medication.deactivate()`와 함께 `IntakeScheduleRepository.findByMedicationId(medicationId)`로 조회된 연결 스케줄들을 모두 `schedule.deactivate()` 처리하여 과거 복약 이력은 보존하면서 향후 스케줄/알림 대상에서 제외함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-10
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (Mockito, `@WebMvcTest`)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat clean test check
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL` (전체 23개 테스트 클래스, 103개 테스트 케이스 중 통과 103, 실패 0, 건너뜀 0)
+  - `MedicationServiceTest` (6건 통과): `itemSeq` 연동 약물 등록 및 주의 배지 생성, `itemSeq == null` 수기 약물 등록 및 `lowStockWarning` 판정, `activeOnly` 목록 조회, 미존재 약물 `404 MEDICATION_NOT_FOUND` 예외, 부분 수정 및 `lowStockWarning` 재계산, 비활성화(`DELETE`) 시 약물 및 연결 `IntakeSchedule` Soft Delete 검증
+  - `MedicationControllerTest` (4건 통과): `POST`(`201`), 필수값 누락 `400 COMMON_INVALID_INPUT`, `GET` 목록(`200`), `PATCH` 및 `DELETE`(`200`) 엔드포인트 검증
+- **증거 경로**:
+  - 도메인 코드: `src/main/java/com/phillog/domain/medication/{dto,service,controller}/`
+  - 테스트 코드: `src/test/java/com/phillog/domain/medication/service/MedicationServiceTest.java`, `src/test/java/com/phillog/domain/medication/controller/MedicationControllerTest.java`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: `MedicationService` 단위 테스트, `MedicationController` 슬라이스 테스트 및 전체 프로젝트 빌드·테스트 스위트 검증 완료.
+  - 미실행 사항: 복약 체크(`TAKEN`) 및 취소에 따른 잔여 수량 차감·복원 연동은 `TASK-P03-DEV-04` 및 `TASK-P03-QA-01`에서 구현·통합 검증 예정.

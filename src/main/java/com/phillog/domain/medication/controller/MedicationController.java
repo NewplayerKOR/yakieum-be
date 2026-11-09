@@ -1,0 +1,122 @@
+package com.phillog.domain.medication.controller;
+
+import com.phillog.domain.medication.dto.MedicationCreateRequest;
+import com.phillog.domain.medication.dto.MedicationResponse;
+import com.phillog.domain.medication.dto.MedicationUpdateRequest;
+import com.phillog.domain.medication.service.MedicationService;
+import com.phillog.global.common.ApiResponse;
+import com.phillog.global.security.CustomUserPrincipal;
+import jakarta.validation.Valid;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 프로필별 복용 약물(Medication) CRUD 및 잔여 수량 관리 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 7.1~7.2절).
+ */
+@RestController
+@RequestMapping("/api/v1/profiles/{profileId}/medications")
+@RequiredArgsConstructor
+public class MedicationController {
+
+	private final MedicationService medicationService;
+
+	/**
+	 * 복용 약물 등록 (POST /api/v1/profiles/{profileId}/medications).
+	 */
+	@PostMapping
+	public ResponseEntity<ApiResponse<MedicationResponse>> createMedication(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@Valid @RequestBody MedicationCreateRequest request
+	) {
+		MedicationResponse response = medicationService.createMedication(
+				principal.userId(),
+				profileId,
+				request
+		);
+		return ResponseEntity.status(HttpStatus.CREATED)
+				.body(ApiResponse.ok("복용 약물이 등록되었습니다.", response));
+	}
+
+	/**
+	 * 프로필별 복용 약물 목록 조회 (GET /api/v1/profiles/{profileId}/medications?activeOnly=true).
+	 */
+	@GetMapping
+	public ResponseEntity<ApiResponse<List<MedicationResponse>>> getMedications(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@RequestParam(value = "activeOnly", defaultValue = "true") boolean activeOnly
+	) {
+		List<MedicationResponse> responses = medicationService.getMedications(
+				principal.userId(),
+				profileId,
+				activeOnly
+		);
+		return ResponseEntity.ok(ApiResponse.ok("조회 성공", responses));
+	}
+
+	/**
+	 * 복용 약물 상세 조회 (GET /api/v1/profiles/{profileId}/medications/{medicationId}).
+	 */
+	@GetMapping("/{medicationId}")
+	public ResponseEntity<ApiResponse<MedicationResponse>> getMedicationDetail(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@PathVariable Long medicationId
+	) {
+		MedicationResponse response = medicationService.getMedicationDetail(
+				principal.userId(),
+				profileId,
+				medicationId
+		);
+		return ResponseEntity.ok(ApiResponse.ok("조회 성공", response));
+	}
+
+	/**
+	 * 복용 약물 부분 수정 (PATCH /api/v1/profiles/{profileId}/medications/{medicationId}).
+	 */
+	@PatchMapping("/{medicationId}")
+	public ResponseEntity<ApiResponse<MedicationResponse>> updateMedication(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@PathVariable Long medicationId,
+			@Valid @RequestBody MedicationUpdateRequest request
+	) {
+		MedicationResponse response = medicationService.updateMedication(
+				principal.userId(),
+				profileId,
+				medicationId,
+				request
+		);
+		return ResponseEntity.ok(ApiResponse.ok("복용 약물 정보가 수정되었습니다.", response));
+	}
+
+	/**
+	 * 복용 약물 비활성화/중단 (DELETE /api/v1/profiles/{profileId}/medications/{medicationId}).
+	 */
+	@DeleteMapping("/{medicationId}")
+	public ResponseEntity<ApiResponse<Void>> deactivateMedication(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@PathVariable Long medicationId
+	) {
+		medicationService.deactivateMedication(
+				principal.userId(),
+				profileId,
+				medicationId
+		);
+		return ResponseEntity.ok(ApiResponse.ok("복용 약물이 비활성화되었습니다.", null));
+	}
+}

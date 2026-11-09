@@ -40,16 +40,6 @@
 
 #### Phase 03: 공공데이터 의약품 연동, 복용약 및 하이브리드 스케줄·복약 체크
 
-- [ ] `TASK-P03-DEV-02` 프로필별 복용 약물(`Medication`) CRUD 및 잔여 수량 관리 API 구현
-  - 우선순위: P1
-  - Phase: 03
-  - 담당: DEV
-  - 선행 조건: `TASK-P03-DEV-01`
-  - 목표: 특정 프로필에 복용 약물(공공데이터 연동 약품 또는 수기 입력 약물/영양제)을 등록하고 복용량·단위·잔여 수량·활성 상태·맞춤형 주의 배지를 관리하는 API를 구현한다.
-  - 완료 기준(DoD):
-    - 약물 등록(`POST /api/v1/profiles/{profileId}/medications`), 목록 조회(`GET /api/v1/profiles/{profileId}/medications`), 상세 조회(`GET /api/v1/profiles/{profileId}/medications/{medicationId}`), 수정(`PATCH /api/v1/profiles/{profileId}/medications/{medicationId}`), 복용 중단/비활성화(`DELETE /api/v1/profiles/{profileId}/medications/{medicationId}`) API 구현
-    - `DrugCache` 참조 약물과 수기 입력(`drugCacheId == null`) 약물 모두 정상 처리 확인 및 단위 테스트 통과
-
 - [ ] `TASK-P03-DEV-03` 하이브리드 복약 스케줄(`IntakeSchedule`) 생성·수정·조회 API 구현
   - 우선순위: P1
   - Phase: 03
@@ -136,6 +126,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P03-DEV-02` 프로필별 복용 약물(`Medication`) CRUD 및 잔여 수량 관리 API 구현 (완료일: 2026-11-10)
+  - 핵심 결과: 식약처 공공데이터(`itemSeq`) 연동 약물 및 수기 입력 약물/영양제 등록(`POST /api/v1/profiles/{profileId}/medications`), `activeOnly` 목록 조회(`GET`), 상세 조회(`GET`), 부분 수정(`PATCH`), 그리고 복용 기록 보존을 위한 약물·연결 스케줄 Soft Delete 비활성화(`DELETE`) API(`MedicationController`, `MedicationService`)와 잔여 수량 부족 경고(`lowStockWarning`)·프로필 맞춤형 주의 배지(`warnings`) 응답을 구현함.
+  - 검증 범위: `MedicationServiceTest`, `MedicationControllerTest` 10개 테스트 케이스 신규 추가, 전체 23개 테스트 클래스 103개 케이스 100% 통과(통과 103, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
+
 - [x] `TASK-P03-DEV-01` 식약처 'e약은요' 공공데이터 OpenAPI 연동 및 `DrugCache`(JSONB) 캐싱 구현 (완료일: 2026-11-10)
   - 핵심 결과: Spring Framework 7 Declarative HTTP Client(`@HttpExchange`) 기반 식약처 'e약은요' API 클라이언트(`MfdsEasyDrugApi`, `MfdsEasyDrugClient`), 로컬 DB(`drug_caches`, JSONB `raw_payload`) 우선 조회·Upsert 캐싱 및 Stale 캐시 폴백(`DrugService`), 소아/고령자/알레르기 맞춤형 주의 배지 생성기(`DrugSafetyWarningEvaluator`), 의약품 검색·상세 조회 API(`DrugController`)를 구현함.
   - 검증 범위: `MfdsEasyDrugClientTest`, `DrugSafetyWarningEvaluatorTest`, `DrugServiceTest`, `DrugControllerTest` 16개 테스트 케이스 신규 추가, 전체 21개 테스트 클래스 93개 케이스 100% 통과(통과 93, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
@@ -154,11 +149,6 @@
 - [x] `TASK-P02-DEV-03` 다중 프로필(`Profile`) CRUD 및 생활 슬롯 기준 시각 설정 API 구현 (완료일: 2026-11-09)
   - 핵심 결과: 프로필 접근 권한 검증 컴포넌트(`ProfileAccessValidator`: `OWNER`, `CAREGIVER_EDITOR`, `VIEWER`), 연령대 주의 대상 판정(`AgeGroupWarningTarget`), 다중 프로필 생성·목록 조회(소유+공유 합산)·상세 조회·부분 수정·삭제(`SELF` 기본 프로필 삭제 차단) API(`ProfileController`, `ProfileService`)를 구현함.
   - 검증 범위: `ProfileAccessValidatorTest`, `ProfileServiceTest`, `ProfileControllerTest` 16개 테스트 케이스 신규 추가, 전체 14개 테스트 클래스 61개 케이스 100% 통과(통과 61, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
-  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
-
-- [x] `TASK-P02-DEV-02` 카카오/구글 OAuth2 소셜 로그인 연동 API 구현 (완료일: 2026-11-09)
-  - 핵심 결과: `OAuth2Properties` 및 전략 패턴 기반 `KakaoOAuth2Client`·`GoogleOAuth2Client` 구현, 소셜 사용자 조회 및 미가입자 자동 회원가입(기본 `SELF` 프로필 생성)·JWT 발급(`AuthService.oauth2Login`), `POST /api/v1/auth/oauth2/{provider}` 엔드포인트(`AuthController`)를 구현함.
-  - 검증 범위: `MockRestServiceServer` 기반 OAuth2 클라이언트 단위 테스트 및 서비스·컨트롤러 테스트 8개 신규 추가, 전체 11개 테스트 클래스 45개 케이스 100% 통과(통과 45, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
 
 ---

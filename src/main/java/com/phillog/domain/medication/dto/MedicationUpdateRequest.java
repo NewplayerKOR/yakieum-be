@@ -1,0 +1,31 @@
+package com.phillog.domain.medication.dto;
+
+import com.phillog.domain.medication.entity.DosageUnit;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+
+/**
+ * 프로필별 복용 약물 부분 수정 요청 DTO (API_SPEC.md 7.2절).
+ */
+public record MedicationUpdateRequest(
+		@Size(max = 200, message = "표시 약품명은 200자 이하여야 합니다.")
+		String displayName,
+
+		@DecimalMin(value = "0.01", message = "1회 복용량은 0보다 커야 합니다.")
+		BigDecimal dosageAmount,
+
+		DosageUnit dosageUnit,
+
+		@DecimalMin(value = "0.00", message = "보유 총량은 0 이상이어야 합니다.")
+		BigDecimal totalQuantity,
+
+		@DecimalMin(value = "0.00", message = "잔여 수량은 0 이상이어야 합니다.")
+		BigDecimal remainingQuantity,
+
+		@Size(max = 500, message = "복약 지도 메모는 500자 이하여야 합니다.")
+		String instructionsMemo,
+
+		Boolean active
+) {
+}
