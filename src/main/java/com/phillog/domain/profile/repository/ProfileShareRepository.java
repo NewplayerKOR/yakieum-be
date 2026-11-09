@@ -1,0 +1,58 @@
+package com.phillog.domain.profile.repository;
+
+import com.phillog.domain.profile.entity.ProfileShare;
+import com.phillog.domain.profile.entity.ShareStatus;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+/**
+ * 프로필 공유(ProfileShare) 데이터 접근 Repository.
+ */
+public interface ProfileShareRepository extends JpaRepository<ProfileShare, Long> {
+
+	Optional<ProfileShare> findByInviteCode(String inviteCode);
+
+	Optional<ProfileShare> findByProfileIdAndSharedUserId(Long profileId, Long sharedUserId);
+
+	Optional<ProfileShare> findByProfileIdAndSharedUserIdAndStatus(
+			Long profileId,
+			Long sharedUserId,
+			ShareStatus status
+	);
+
+	@Query("""
+			SELECT ps
+			FROM ProfileShare ps
+			JOIN FETCH ps.profile p
+			JOIN FETCH p.ownerUser
+			WHERE ps.sharedUser.id = :sharedUserId
+			  AND ps.status = :status
+			ORDER BY ps.id ASC
+			""")
+	List<ProfileShare> findAllWithProfileBySharedUserIdAndStatus(
+			@Param("sharedUserId") Long sharedUserId,
+			@Param("status") ShareStatus status
+	);
+
+	@Query("""
+			SELECT ps
+			FROM ProfileShare ps
+			LEFT JOIN FETCH ps.sharedUser
+			WHERE ps.profile.id = :profileId
+			ORDER BY ps.createdAt DESC
+			""")
+	List<ProfileShare> findAllWithSharedUserByProfileId(@Param("profileId") Long profileId);
+
+	@Query("""
+			SELECT ps
+			FROM ProfileShare ps
+			JOIN FETCH ps.sharedUser u
+			WHERE ps.profile.id = :profileId
+			  AND ps.status = com.phillog.domain.profile.entity.ShareStatus.ACCEPTED
+			  AND ps.receiveMissedAlert = true
+			""")
+	List<ProfileShare> findAcceptedAlertTargetsByProfileId(@Param("profileId") Long profileId);
+}

@@ -148,3 +148,58 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: `docker compose config` 기반 컨테이너 명세 및 `.env.example` 변수 치환 검증, `SPRING_PROFILES_ACTIVE=test` 환경 격리 상태에서의 `./gradlew clean test check` 전체 실행 및 통합 QA 테스트 검증, GitHub Actions CI 워크플로 구성 검증 완료.
   - 미실행 사항: 로컬 호스트 환경에서 Docker Desktop Linux Engine 데몬(`//./pipe/dockerDesktopLinuxEngine`)이 실행 중이지 않아 실제 `docker compose up -d` 컨테이너 기동과 GitHub 원격 저장소 Push 기반 Actions 러너 실행은 수행하지 않음.
+
+
+---
+
+## [x] `TASK-P01-DEV-02` 핵심 도메인 엔티티 및 PostgreSQL 18 DDL 매핑 구현
+
+- **우선순위**: P1
+- **Phase**: 01
+- **담당**: DEV
+- **선행 조건**: `TASK-P01-DEV-01` (완료), `.md/docs/SRS.md` (완료)
+- **완료일**: 2026-11-09
+- **목표**: [SRS.md](../../docs/SRS.md) 명세서에 정의된 7개 핵심 도메인 엔티티를 JPA 엔티티로 매핑하고 기본 Repository를 구현한다.
+- **완료 기준(DoD)**:
+  - [x] `User`, `Profile`, `ProfileShare`, `DrugCache`, `Medication`, `IntakeSchedule`, `IntakeLog` JPA 엔티티 및 관련 Enum(`AuthProvider`, `RelationshipType`, `Gender`, `ShareRole`, `ShareStatus`, `DosageUnit`, `ScheduleType`, `TimeSlot`, `MealTiming`, `IntakeStatus`) 구현
+  - [x] 각 엔티티의 Unique 제약 조건, 인덱스(`@Table(indexes = ...)`), `FetchType.LAZY`, `@JdbcTypeCode(SqlTypes.JSON)` 매핑 반영
+  - [x] Spring Data JPA Repository 인터페이스 생성 (QueryDSL 배제, 표준 메서드 쿼리 및 `@Query`/`JpaSpecificationExecutor` 활용)
+  - [x] 도메인 연관관계 매핑 및 엔티티 저장/조회 단위 테스트(`@DataJpaTest`) 작성 및 통과
+
+### 진행 결과 및 판단 이력
+1. **도메인 하위 계층 분리 패키지 구조 확립**:
+   - 사용자 합의에 따라 각 도메인(`user`, `profile`, `drug`, `medication`, `schedule`, `intake`) 내부를 `entity`, `repository`, `service`, `controller`, `dto` 하위 계층 패키지로 분리하고 `SRS.md` 1절 패키지 구조 표준을 함께 최신화함.
+2. **7개 핵심 도메인 엔티티 및 10개 Enum 매핑**:
+   - `user`: `User`(`users`), `AuthProvider`(`LOCAL`, `KAKAO`, `GOOGLE`), Unique 제약(`uk_users_email`, `uk_users_provider`).
+   - `profile`: `Profile`(`profiles`), `ProfileShare`(`profile_shares`), `RelationshipType`, `Gender`, `ShareRole`, `ShareStatus`, 인덱스(`idx_profiles_owner_user_id`, `idx_profile_shares_shared_user_status`) 및 Unique 제약(`uk_profile_shares_invite_code`, `uk_profile_shares_profile_user`).
+   - `drug`: `DrugCache`(`drug_caches`), Unique 제약(`uk_drug_caches_item_seq`), 인덱스(`idx_drug_caches_item_name`), Hibernate 7 표준 `@JdbcTypeCode(SqlTypes.JSON)`을 통한 `rawPayload`(`Map<String, Object>`) 매핑.
+   - `medication`: `Medication`(`medications`), `DosageUnit`, 인덱스(`idx_medications_profile_active`), `BigDecimal`(`precision = 10, scale = 2`) 수량 필드 및 차감(`deductQuantity`)/복원(`restoreQuantity`) 도메인 로직 구현.
+   - `schedule`: `IntakeSchedule`(`intake_schedules`), `ScheduleType`, `TimeSlot`, `MealTiming`, 복합 인덱스(`idx_schedules_profile_active_time`, `idx_schedules_medication_id`).
+   - `intake`: `IntakeLog`(`intake_logs`), `IntakeStatus`, Unique 제약(`uk_intake_logs_schedule_date`), 인덱스(`idx_intake_logs_profile_date`, `idx_intake_logs_status_scheduled_dt`, `idx_intake_logs_status_snooze_dt`).
+   - 모든 `@ManyToOne` 연관관계를 `FetchType.LAZY`로 매핑하고 `BaseTimeEntity`의 `OffsetDateTime` 컬럼을 표준 `timestamp with time zone`으로 매핑하여 PostgreSQL 18과 H2(`MODE=PostgreSQL`) 양쪽에서 DDL이 동일하게 동작하도록 구성함.
+3. **QueryDSL 배제 Spring Data JPA Repository 구현**:
+   - `UserRepository`, `ProfileRepository`, `ProfileShareRepository`, `DrugCacheRepository`, `MedicationRepository`, `IntakeScheduleRepository`, `IntakeLogRepository`를 구현하고 `JOIN FETCH` 기반 `@Query` 및 `JpaSpecificationExecutor<IntakeLog>`를 적용함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-09
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat clean test check
+  ```
+- **실제 결과**:
+  - `./gradlew clean test check`: `BUILD SUCCESSFUL in 12s` (종료 코드 0)
+  - JUnit 5 테스트 결과: 총 5개 테스트 클래스, **15개 테스트 케이스 중 통과 15, 실패 0, 건너뜀 0, 에러 0**
+    - `com.phillog.domain.DomainEntityMappingTest`: 4 passed (`User`/`Profile`/`ProfileShare` LAZY 로딩 및 공유 수락, `DrugCache` JSON 직렬화/역직렬화, `Medication`/`IntakeSchedule`/`IntakeLog` `JOIN FETCH` 및 수량 차감·`Specification` 동적 검색, `uk_intake_logs_schedule_date` Unique 제약 위반 예외 검증)
+    - `com.phillog.PhillLogBackApplicationTests`: 3 passed
+    - `com.phillog.global.common.BaseTimeEntityTest`: 2 passed
+    - `com.phillog.global.common.HealthControllerTest`: 1 passed
+    - `com.phillog.global.error.GlobalExceptionHandlerTest`: 5 passed
+- **증거 경로**:
+  - 엔티티 및 Enum: `src/main/java/com/phillog/domain/*/entity/*.java` (총 17개 파일)
+  - Repository: `src/main/java/com/phillog/domain/*/repository/*Repository.java` (총 7개 파일)
+  - 슬라이스 테스트 및 리포트: `src/test/java/com/phillog/domain/DomainEntityMappingTest.java`, `build/test-results/test/TEST-com.phillog.domain.DomainEntityMappingTest.xml`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: `@DataJpaTest` 및 H2 PostgreSQL 호환 모드 기반 7개 엔티티 DDL 자동 생성, 연관관계 `FetchType.LAZY`, `@JdbcTypeCode(SqlTypes.JSON)` 매핑, `JOIN FETCH` 쿼리, `JpaSpecificationExecutor` 동적 검색, Unique 제약 조건 검증 완료.
+  - 미실행 사항: 도메인 서비스 및 컨트롤러 API 비즈니스 로직은 Phase 02~04 각 개발 태스크 범위이므로 본 작업에서는 수행하지 않음.

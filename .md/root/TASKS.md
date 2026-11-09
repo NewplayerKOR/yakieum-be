@@ -38,20 +38,6 @@
 
 ### [DEV]
 
-#### Phase 01: 기반 구축 및 도메인 엔티티 매핑
-
-- [ ] `TASK-P01-DEV-02` 핵심 도메인 엔티티 및 PostgreSQL 18 DDL 매핑 구현
-  - 우선순위: P1
-  - Phase: 01
-  - 담당: DEV
-  - 선행 조건: `TASK-P01-DEV-01`, `.md/docs/SRS.md` (완료)
-  - 목표: [SRS.md](../docs/SRS.md) 명세서에 정의된 7개 핵심 도메인 엔티티를 JPA 엔티티로 매핑하고 기본 Repository를 구현한다.
-  - 완료 기준(DoD):
-    - `User`, `Profile`, `ProfileShare`, `DrugCache`, `Medication`, `IntakeSchedule`, `IntakeLog` JPA 엔티티 및 관련 Enum(`AuthProvider`, `RelationshipType`, `Gender`, `ShareRole`, `ShareStatus`, `DosageUnit`, `ScheduleType`, `TimeSlot`, `MealTiming`, `IntakeStatus`) 구현
-    - 각 엔티티의 Unique 제약 조건, 인덱스(`@Table(indexes = ...)`), `FetchType.LAZY`, `@JdbcTypeCode(SqlTypes.JSON)` 매핑 반영
-    - Spring Data JPA Repository 인터페이스 생성 (QueryDSL 배제, 표준 메서드 쿼리 및 `@Query`/`JpaSpecificationExecutor` 활용)
-    - 도메인 연관관계 매핑 및 엔티티 저장/조회 단위 테스트(`@DataJpaTest`) 작성 및 통과
-
 #### Phase 02: 인증/인가 및 다중 프로필·공유 관리
 
 - [ ] `TASK-P02-DEV-01` Spring Security + JWT 인증/인가 및 이메일 회원가입·로그인 API 구현
@@ -214,6 +200,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P01-DEV-02` 핵심 도메인 엔티티 및 PostgreSQL 18 DDL 매핑 구현 (완료일: 2026-11-09)
+  - 핵심 결과: 도메인별 하위 계층(`entity`, `repository`) 분리 구조로 7개 핵심 JPA 엔티티(`User`, `Profile`, `ProfileShare`, `DrugCache`, `Medication`, `IntakeSchedule`, `IntakeLog`), 10개 Enum, 7개 Spring Data JPA Repository(`JOIN FETCH` 및 `JpaSpecificationExecutor` 포함)를 구현함.
+  - 검증 범위: `@DataJpaTest` 슬라이스 테스트 4개 포함 전체 JUnit 5 테스트 5개 클래스 15개 케이스 100% 통과(통과 15, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)
 
 - [x] `TASK-P01-QA-01` 로컬 개발 인프라(`docker-compose.yml`) 구성, Gradle 테스트 환경 점검 및 CI 파이프라인 구축 (완료일: 2026-11-09)
   - 핵심 결과: PostgreSQL 18 + Redis 7 기반 `docker-compose.yml` 구성, Java 25 / Gradle 기반 GitHub Actions CI 워크플로(`.github/workflows/ci.yml`) 작성, `build.gradle.kts` 테스트 로깅 강화 및 전체 `WebApplicationContext` 기반 통합 QA 테스트(`PhillLogBackApplicationTests`) 보강을 완료함.

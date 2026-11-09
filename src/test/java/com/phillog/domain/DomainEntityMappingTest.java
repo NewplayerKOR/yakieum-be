@@ -1,0 +1,276 @@
+package com.phillog.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.phillog.domain.drug.entity.DrugCache;
+import com.phillog.domain.drug.repository.DrugCacheRepository;
+import com.phillog.domain.intake.entity.IntakeLog;
+import com.phillog.domain.intake.entity.IntakeStatus;
+import com.phillog.domain.intake.repository.IntakeLogRepository;
+import com.phillog.domain.medication.entity.DosageUnit;
+import com.phillog.domain.medication.entity.Medication;
+import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.profile.entity.Gender;
+import com.phillog.domain.profile.entity.Profile;
+import com.phillog.domain.profile.entity.ProfileShare;
+import com.phillog.domain.profile.entity.RelationshipType;
+import com.phillog.domain.profile.entity.ShareRole;
+import com.phillog.domain.profile.entity.ShareStatus;
+import com.phillog.domain.profile.repository.ProfileRepository;
+import com.phillog.domain.profile.repository.ProfileShareRepository;
+import com.phillog.domain.schedule.entity.IntakeSchedule;
+import com.phillog.domain.schedule.entity.MealTiming;
+import com.phillog.domain.schedule.entity.ScheduleType;
+import com.phillog.domain.schedule.entity.TimeSlot;
+import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
+import com.phillog.domain.user.entity.AuthProvider;
+import com.phillog.domain.user.entity.User;
+import com.phillog.domain.user.repository.UserRepository;
+import com.phillog.global.config.JpaConfig;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceUnitUtil;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.test.context.ActiveProfiles;
+
+/**
+ * 7개 핵심 도메인 엔티티, 연관관계(LAZY), JSON 매핑 및 Repository 쿼리 검증을 위한 @DataJpaTest 슬라이스 테스트.
+ */
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import(JpaConfig.class)
+@ActiveProfiles("test")
+class DomainEntityMappingTest {
+
+	@Autowired
+	private UserRepository userRepository;
+
+	@Autowired
+	private ProfileRepository profileRepository;
+
+	@Autowired
+	private ProfileShareRepository profileShareRepository;
+
+	@Autowired
+	private DrugCacheRepository drugCacheRepository;
+
+	@Autowired
+	private MedicationRepository medicationRepository;
+
+	@Autowired
+	private IntakeScheduleRepository intakeScheduleRepository;
+
+	@Autowired
+	private IntakeLogRepository intakeLogRepository;
+
+	@Autowired
+	private EntityManager entityManager;
+
+	@Test
+	@DisplayName("User, Profile, ProfileShare 엔티티를 저장·조회하고 LAZY 로딩 및 공유 수락 플로우를 검증한다")
+	void saveAndLoadUserProfileAndShare() {
+		User owner = userRepository.save(User.builder()
+				.email("owner@phillog.com")
+				.passwordHash("$2a$10$hashedPassword")
+				.name("김보호")
+				.authProvider(AuthProvider.LOCAL)
+				.build());
+
+		User caregiver = userRepository.save(User.builder()
+				.email("caregiver@phillog.com")
+				.name("박간병")
+				.authProvider(AuthProvider.KAKAO)
+				.providerId("kakao-12345")
+				.build());
+
+		Profile parentProfile = profileRepository.save(Profile.builder()
+				.ownerUser(owner)
+				.name("어머니")
+				.relationship(RelationshipType.PARENT)
+				.birthDate(LocalDate.of(1952, 3, 15))
+				.gender(Gender.FEMALE)
+				.allergyMemo("아스피린, 페니실린 알레르기")
+				.build());
+
+		ProfileShare share = ProfileShare.builder()
+				.profile(parentProfile)
+				.shareRole(ShareRole.CAREGIVER_EDITOR)
+				.inviteCode("INV-987654321")
+				.inviteExpiresAt(OffsetDateTime.now().plusDays(1))
+				.build();
+		share.accept(caregiver);
+		profileShareRepository.save(share);
+
+		entityManager.flush();
+		entityManager.clear();
+
+		Profile loadedProfile = profileRepository.findById(parentProfile.getId()).orElseThrow();
+		PersistenceUnitUtil unitUtil = entityManager.getEntityManagerFactory().getPersistenceUnitUtil();
+
+		// @ManyToOne(fetch = FetchType.LAZY) 동작 검증
+		assertThat(unitUtil.isLoaded(loadedProfile, "ownerUser")).isFalse();
+		assertThat(loadedProfile.getMorningSlotTime()).isEqualTo(LocalTime.of(8, 0));
+		assertThat(loadedProfile.getMissedThresholdMinutes()).isEqualTo(120);
+		assertThat(loadedProfile.getCreatedAt()).isNotNull();
+
+		List<ProfileShare> alertTargets = profileShareRepository.findAcceptedAlertTargetsByProfileId(parentProfile.getId());
+		assertThat(alertTargets).hasSize(1);
+		assertThat(alertTargets.getFirst().getSharedUser().getEmail()).isEqualTo("caregiver@phillog.com");
+	}
+
+	@Test
+	@DisplayName("DrugCache 엔티티의 @JdbcTypeCode(SqlTypes.JSON) rawPayload 직렬화 및 역직렬화가 정상 동작한다")
+	void saveAndLoadDrugCacheWithJsonPayload() {
+		DrugCache drugCache = drugCacheRepository.save(DrugCache.builder()
+				.itemSeq("202200407")
+				.itemName("타이레놀정500밀리그람(아세트아미노펜)")
+				.entpName("한국존슨앤드존슨판매(유)")
+				.efcyQesitm("감기로 인한 발열 및 통증, 두통")
+				.atpnWarnQesitm("매일 세 잔 이상 정기적으로 술을 마시는 사람이 이 약을 복용해야 할 경우 의사 또는 약사와 상의하십시오.")
+				.rawPayload(Map.of(
+						"itemSeq", "202200407",
+						"bizrno", "1068112345",
+						"openDe", "20220120"
+				))
+				.build());
+
+		entityManager.flush();
+		entityManager.clear();
+
+		DrugCache found = drugCacheRepository.findByItemSeq("202200407").orElseThrow();
+		assertThat(found.getId()).isEqualTo(drugCache.getId());
+		assertThat(found.getRawPayload())
+				.containsEntry("itemSeq", "202200407")
+				.containsEntry("bizrno", "1068112345");
+
+		List<DrugCache> searched = drugCacheRepository.findByItemNameContainingIgnoreCaseOrderByItemNameAsc("타이레놀");
+		assertThat(searched).hasSize(1);
+	}
+
+	@Test
+	@DisplayName("Medication, IntakeSchedule, IntakeLog 저장 및 JOIN FETCH 조회, 수량 차감/복원, Specification 검색을 검증한다")
+	void saveAndQueryMedicationScheduleAndIntakeLog() {
+		User user = userRepository.save(User.builder()
+				.email("self@phillog.com")
+				.name("이본인")
+				.build());
+
+		Profile selfProfile = profileRepository.save(Profile.builder()
+				.ownerUser(user)
+				.name("나")
+				.relationship(RelationshipType.SELF)
+				.build());
+
+		Medication medication = medicationRepository.save(Medication.builder()
+				.profile(selfProfile)
+				.displayName("아침 혈압약")
+				.dosageAmount(new BigDecimal("1.50"))
+				.dosageUnit(DosageUnit.TABLET)
+				.totalQuantity(new BigDecimal("30.00"))
+				.remainingQuantity(new BigDecimal("30.00"))
+				.instructionsMemo("식후 30분 복용")
+				.build());
+
+		IntakeSchedule schedule = intakeScheduleRepository.save(IntakeSchedule.builder()
+				.medication(medication)
+				.profile(selfProfile)
+				.scheduleType(ScheduleType.TIME_SLOT)
+				.timeSlot(TimeSlot.MORNING)
+				.mealTiming(MealTiming.AFTER_MEAL)
+				.plannedTime(LocalTime.of(8, 30))
+				.startDate(LocalDate.of(2026, 11, 1))
+				.build());
+
+		LocalDate today = LocalDate.of(2026, 11, 9);
+		IntakeLog log = intakeLogRepository.save(IntakeLog.builder()
+				.schedule(schedule)
+				.profile(selfProfile)
+				.medication(medication)
+				.scheduledDate(today)
+				.scheduledDateTime(OffsetDateTime.now())
+				.build());
+
+		// 복용 완료(TAKEN) 및 수량 차감
+		log.markTaken(user, OffsetDateTime.now(), "정상 복용");
+		medication.deductQuantity();
+		entityManager.flush();
+		entityManager.clear();
+
+		List<IntakeLog> dailyLogs = intakeLogRepository.findAllWithDetailsByProfileIdAndScheduledDate(
+				selfProfile.getId(),
+				today
+		);
+		assertThat(dailyLogs).hasSize(1);
+
+		IntakeLog loadedLog = dailyLogs.getFirst();
+		assertThat(loadedLog.getStatus()).isEqualTo(IntakeStatus.TAKEN);
+		assertThat(loadedLog.getMedication().getDisplayName()).isEqualTo("아침 혈압약");
+		assertThat(loadedLog.getMedication().getRemainingQuantity()).isEqualByComparingTo("28.50");
+		assertThat(loadedLog.getCheckedByUser().getEmail()).isEqualTo("self@phillog.com");
+
+		// JpaSpecificationExecutor 동적 조건 검색 검증
+		Specification<IntakeLog> takenSpec = (root, query, cb) -> cb.and(
+				cb.equal(root.get("profile").get("id"), selfProfile.getId()),
+				cb.equal(root.get("status"), IntakeStatus.TAKEN)
+		);
+		List<IntakeLog> specResult = intakeLogRepository.findAll(takenSpec);
+		assertThat(specResult).hasSize(1);
+	}
+
+	@Test
+	@DisplayName("동일 스케줄과 동일 일자의 IntakeLog 중복 저장 시 Unique 제약 조건(uk_intake_logs_schedule_date) 예외가 발생한다")
+	void duplicateIntakeLogThrowsConstraintViolation() {
+		User user = userRepository.save(User.builder()
+				.email("dup@phillog.com")
+				.name("중복검증")
+				.build());
+
+		Profile profile = profileRepository.save(Profile.builder()
+				.ownerUser(user)
+				.name("나")
+				.build());
+
+		Medication medication = medicationRepository.save(Medication.builder()
+				.profile(profile)
+				.displayName("비타민D")
+				.build());
+
+		IntakeSchedule schedule = intakeScheduleRepository.save(IntakeSchedule.builder()
+				.medication(medication)
+				.profile(profile)
+				.plannedTime(LocalTime.of(13, 0))
+				.startDate(LocalDate.of(2026, 11, 1))
+				.build());
+
+		LocalDate targetDate = LocalDate.of(2026, 11, 9);
+		intakeLogRepository.saveAndFlush(IntakeLog.builder()
+				.schedule(schedule)
+				.profile(profile)
+				.medication(medication)
+				.scheduledDate(targetDate)
+				.scheduledDateTime(OffsetDateTime.now())
+				.build());
+
+		assertThatThrownBy(() -> intakeLogRepository.saveAndFlush(IntakeLog.builder()
+				.schedule(schedule)
+				.profile(profile)
+				.medication(medication)
+				.scheduledDate(targetDate)
+				.scheduledDateTime(OffsetDateTime.now())
+				.build()))
+				.isInstanceOf(DataIntegrityViolationException.class);
+	}
+}

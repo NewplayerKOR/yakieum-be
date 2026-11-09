@@ -1,0 +1,66 @@
+package com.phillog.domain.intake.repository;
+
+import com.phillog.domain.intake.entity.IntakeLog;
+import com.phillog.domain.intake.entity.IntakeStatus;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+/**
+ * 일일 복약 기록(IntakeLog) 데이터 접근 Repository.
+ * QueryDSL을 배제하고 표준 쿼리 메서드, @Query(JOIN FETCH), JpaSpecificationExecutor를 활용한다.
+ */
+public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, JpaSpecificationExecutor<IntakeLog> {
+
+	boolean existsByScheduleIdAndScheduledDate(Long scheduleId, LocalDate scheduledDate);
+
+	Optional<IntakeLog> findByScheduleIdAndScheduledDate(Long scheduleId, LocalDate scheduledDate);
+
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			JOIN FETCH l.medication m
+			JOIN FETCH l.schedule s
+			LEFT JOIN FETCH l.checkedByUser u
+			WHERE l.profile.id = :profileId
+			  AND l.scheduledDate = :scheduledDate
+			ORDER BY l.scheduledDateTime ASC, l.id ASC
+			""")
+	List<IntakeLog> findAllWithDetailsByProfileIdAndScheduledDate(
+			@Param("profileId") Long profileId,
+			@Param("scheduledDate") LocalDate scheduledDate
+	);
+
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			JOIN FETCH l.medication m
+			JOIN FETCH l.schedule s
+			LEFT JOIN FETCH l.checkedByUser u
+			WHERE l.id = :logId
+			  AND l.profile.id = :profileId
+			""")
+	Optional<IntakeLog> findWithDetailsByIdAndProfileId(
+			@Param("logId") Long logId,
+			@Param("profileId") Long profileId
+	);
+
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			JOIN FETCH l.profile p
+			JOIN FETCH l.medication m
+			WHERE l.status IN :statuses
+			  AND l.scheduledDateTime <= :thresholdTime
+			""")
+	List<IntakeLog> findAllByStatusInAndScheduledDateTimeBefore(
+			@Param("statuses") Collection<IntakeStatus> statuses,
+			@Param("thresholdTime") OffsetDateTime thresholdTime
+	);
+}

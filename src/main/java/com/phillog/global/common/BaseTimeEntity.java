@@ -20,11 +20,11 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 public abstract class BaseTimeEntity {
 
 	@CreatedDate
-	@Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMPTZ")
+	@Column(name = "created_at", nullable = false, updatable = false)
 	private OffsetDateTime createdAt;
 
 	@LastModifiedDate
-	@Column(name = "updated_at", nullable = false, columnDefinition = "TIMESTAMPTZ")
+	@Column(name = "updated_at", nullable = false)
 	private OffsetDateTime updatedAt;
 
 	/**

@@ -10,7 +10,7 @@
 
 ## 1. 패키지 구조 표준 (Package Structure)
 
-도메인 응집도를 높이고 계층 간 결합도를 낮추기 위해 도메인 중심 패키지 구조를 채택한다.
+도메인 응집도를 높이고 계층 간 결합도를 낮추기 위해 도메인 중심 패키지와 하위 계층(`entity`, `repository`, `service`, `controller`, `dto`) 분리 구조를 채택한다.
 
 ```text
 com.phillog
@@ -21,12 +21,12 @@ com.phillog
 │   ├── error           # GlobalExceptionHandler, ErrorCode, BusinessException
 │   └── security        # JWT Provider, Filter, OAuth2 핸들러
 └── domain
-    ├── user            # User 엔티티, AuthProvider Enum, UserRepository, UserService, UserController
-    ├── profile         # Profile, ProfileShare 엔티티, 관련 Enum, Repository, Service, Controller
-    ├── drug            # DrugCache 엔티티 (식약처 e약은요 연동/캐시), Repository, Client, Service
-    ├── medication      # Medication 엔티티, DosageUnit Enum, Repository, Service, Controller
-    ├── schedule        # IntakeSchedule 엔티티, ScheduleType/TimeSlot/MealTiming Enum, Repository, Service
-    └── intake          # IntakeLog 엔티티, IntakeStatus Enum, Repository, Service, Controller
+    ├── user            # entity(User, AuthProvider), repository(UserRepository), service, controller, dto
+    ├── profile         # entity(Profile, ProfileShare, Enum), repository, service, controller, dto
+    ├── drug            # entity(DrugCache), repository(DrugCacheRepository), client, service, controller, dto
+    ├── medication      # entity(Medication, DosageUnit), repository(MedicationRepository), service, controller, dto
+    ├── schedule        # entity(IntakeSchedule, ScheduleType, TimeSlot, MealTiming), repository, service, controller, dto
+    └── intake          # entity(IntakeLog, IntakeStatus), repository(IntakeLogRepository), service, controller, dto
 ```
 
 ---

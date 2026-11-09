@@ -1,0 +1,48 @@
+package com.phillog.domain.medication.repository;
+
+import com.phillog.domain.medication.entity.Medication;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+/**
+ * 프로필별 복용 약물(Medication) 데이터 접근 Repository.
+ */
+public interface MedicationRepository extends JpaRepository<Medication, Long> {
+
+	@Query("""
+			SELECT m
+			FROM Medication m
+			LEFT JOIN FETCH m.drugCache
+			WHERE m.profile.id = :profileId
+			ORDER BY m.createdAt DESC
+			""")
+	List<Medication> findAllWithDrugCacheByProfileId(@Param("profileId") Long profileId);
+
+	@Query("""
+			SELECT m
+			FROM Medication m
+			LEFT JOIN FETCH m.drugCache
+			WHERE m.profile.id = :profileId
+			  AND m.active = :active
+			ORDER BY m.createdAt DESC
+			""")
+	List<Medication> findAllWithDrugCacheByProfileIdAndActive(
+			@Param("profileId") Long profileId,
+			@Param("active") boolean active
+	);
+
+	@Query("""
+			SELECT m
+			FROM Medication m
+			LEFT JOIN FETCH m.drugCache
+			WHERE m.id = :medicationId
+			  AND m.profile.id = :profileId
+			""")
+	Optional<Medication> findWithDrugCacheByIdAndProfileId(
+			@Param("medicationId") Long medicationId,
+			@Param("profileId") Long profileId
+	);
+}
