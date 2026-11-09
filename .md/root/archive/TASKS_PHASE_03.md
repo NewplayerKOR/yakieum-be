@@ -139,3 +139,49 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: 하이브리드 스케줄 시각 산출기 단위 테스트, 서비스 단위 테스트, 컨트롤러 슬라이스 테스트 및 전체 프로젝트 빌드·테스트 스위트 검증 완료.
   - 미실행 사항: 일자별 체크리스트 조회 시 On-Demand 보정 및 3단계 상태 전이(`TAKEN`/`SKIPPED`/`SNOOZED`)는 `TASK-P03-DEV-04`에서 구현 예정.
+
+---
+
+## [x] `TASK-P03-DEV-04` 일일 복약 기록(`IntakeLog`) 생성 및 3단계 상태 전이(`TAKEN`/`SKIPPED`/`SNOOZED`) API 구현
+
+- **우선순위**: P1
+- **Phase**: 03
+- **담당**: DEV
+- **선행 조건**: `TASK-P03-DEV-03` (완료)
+- **완료일**: 2026-11-10
+- **목표**: 일자별 복약 체크리스트(`IntakeLog`)를 하이브리드 선생성/On-Demand 보정 방식으로 조회하고, 복용 완료(`TAKEN`), 건너뜀(`SKIPPED`), 다시 알림(`SNOOZED`), 체크 취소(롤백) 상태 전이 및 잔여 수량 차감/복원 로직을 구현한다.
+- **완료 기준(DoD)**:
+  - [x] 특정 일자(`date`)의 프로필 복약 체크리스트 조회(`GET /api/v1/profiles/{profileId}/intake-logs?date=YYYY-MM-DD`) 시 On-Demand 보정 생성 및 `JOIN FETCH` 조회 구현
+  - [x] 복용 상태 체크(`PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status` - `TAKEN`, `SKIPPED`, `PENDING` 취소 롤백) 및 `checkedByUser` 기록, `Medication.remainingQuantity` 차감/복원 구현
+  - [x] 다시 알림 요청(`POST /api/v1/profiles/{profileId}/intake-logs/{logId}/snooze` - 10분/30분, 최대 3회 제한) 구현 및 단위 테스트 통과
+
+### 진행 결과 및 판단 이력
+1. **일자별 복약 체크리스트 On-Demand 보정 생성 및 `JOIN FETCH` 단일 쿼리 조회 (`IntakeLogService.getDailyChecklist`)**:
+   - 요청 일자(`targetDate`, 미입력 시 당일)가 당일 이후인 경우 해당 프로필의 활성 스케줄 중 `ScheduleTimeCalculator.isScheduledOnDate()`를 만족하고 아직 `(scheduleId, targetDate)` 로그가 없는 스케줄에 대해 `IntakeLog`(`status = PENDING`)를 즉시 보정 생성함.
+   - `IntakeLogRepository.findAllWithDetailsByProfileIdAndScheduledDate`를 통해 `Medication`, `IntakeSchedule`, `checkedByUser`를 N+1 없이 단일 `JOIN FETCH`로 조회하고 상태별 카운트 요약(`DailyIntakeSummaryResponse`)과 함께 반환함.
+2. **복약 상태 체크(`TAKEN`, `SKIPPED`, `PENDING` 취소 롤백) 및 잔여 수량 자동 차감·복원 (`IntakeLogService.updateIntakeStatus`)**:
+   - `TAKEN` 전환 시: `Medication.deductQuantity()`로 1회 복용량만큼 잔여 수량을 차감(최소 0 유지)하고 `actualTakenAt` 및 체크 수행 회원(`checkedByUser`, 본인 또는 대리 보호자)을 기록함.
+   - `TAKEN`에서 `PENDING`(취소 롤백) 또는 `SKIPPED`로 전환 시: `Medication.restoreQuantity()`로 차감되었던 1회 복용량을 복원함.
+   - 동일 상태로의 중복 전이(`TAKEN -> TAKEN` 등) 또는 허용되지 않는 목표 상태(`SNOOZED`, `MISSED`) 직접 지정 시 `BusinessException(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION)`(`400`)를 발생시켜 수량 중복 차감·복원을 원천 방지함.
+3. **다시 알림(Snooze: 10분/30분, 최대 3회 제한) (`IntakeLogService.snoozeIntakeLog`)**:
+   - `PENDING` 또는 `SNOOZED` 상태인 복약 기록에 대해 `10분` 또는 `30분` 뒤 재알림(`nextSnoozeAt`)을 설정하고 `snoozeCount`를 1 증가시킴.
+   - `snoozeCount >= 3`인 경우 `BusinessException(ErrorCode.INTAKE_SNOOZE_LIMIT_EXCEEDED)`(`400`) 예외를 반환함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-10
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (Mockito, `@WebMvcTest`)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat clean test check
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL` (전체 28개 테스트 클래스, 123개 테스트 케이스 중 통과 123, 실패 0, 건너뜀 0)
+  - `IntakeLogServiceTest` (5건 통과): 당일 체크리스트 On-Demand 보정 생성 및 요약 카운트 집계, `PENDING -> TAKEN` 체크 시 대리 보호자 기록 및 약물 잔여 수량 차감/`lowStockWarning` 판정, `TAKEN -> PENDING` 취소 롤백 시 잔여 수량 복원, 잘못된 상태 전이 시 `INTAKE_INVALID_STATUS_TRANSITION` 예외, Snooze 3회 성공 및 4회차 `INTAKE_SNOOZE_LIMIT_EXCEEDED` 예외 검증
+  - `IntakeLogControllerTest` (3건 통과): `GET /api/v1/profiles/{profileId}/intake-logs`(`200`), `PATCH .../{logId}/status`(`200`), `POST .../{logId}/snooze`(`200` 및 `400 INTAKE_SNOOZE_LIMIT_EXCEEDED`) 검증
+- **증거 경로**:
+  - 도메인 코드: `src/main/java/com/phillog/domain/intake/{dto,service,controller}/`
+  - 테스트 코드: `src/test/java/com/phillog/domain/intake/service/IntakeLogServiceTest.java`, `src/test/java/com/phillog/domain/intake/controller/IntakeLogControllerTest.java`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: `IntakeLogService` 단위 테스트, `IntakeLogController` 웹 슬라이스 테스트 및 전체 프로젝트 빌드·테스트 스위트 검증 완료.
+  - 미실행 사항: Phase 03 전체 도메인 통합 검증은 `TASK-P03-QA-01`, 자정 배치 및 `MISSED` 자동 판정 스케줄러는 `TASK-P04-DEV-02`에서 수행 예정.

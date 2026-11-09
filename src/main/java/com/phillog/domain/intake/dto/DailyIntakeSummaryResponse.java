@@ -1,0 +1,44 @@
+package com.phillog.domain.intake.dto;
+
+import com.phillog.domain.intake.entity.IntakeLog;
+import java.util.List;
+
+/**
+ * 일간 복약 체크리스트 상태별 카운트 요약 DTO (API_SPEC.md 9.1절).
+ */
+public record DailyIntakeSummaryResponse(
+		int totalCount,
+		int takenCount,
+		int pendingCount,
+		int snoozedCount,
+		int skippedCount,
+		int missedCount
+) {
+
+	public static DailyIntakeSummaryResponse from(List<IntakeLog> logs) {
+		int taken = 0;
+		int pending = 0;
+		int snoozed = 0;
+		int skipped = 0;
+		int missed = 0;
+
+		for (IntakeLog log : logs) {
+			switch (log.getStatus()) {
+				case TAKEN -> taken++;
+				case PENDING -> pending++;
+				case SNOOZED -> snoozed++;
+				case SKIPPED -> skipped++;
+				case MISSED -> missed++;
+			}
+		}
+
+		return new DailyIntakeSummaryResponse(
+				logs.size(),
+				taken,
+				pending,
+				snoozed,
+				skipped,
+				missed
+		);
+	}
+}

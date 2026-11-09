@@ -38,19 +38,6 @@
 
 ### [DEV]
 
-#### Phase 03: 공공데이터 의약품 연동, 복용약 및 하이브리드 스케줄·복약 체크
-
-- [ ] `TASK-P03-DEV-04` 일일 복약 기록(`IntakeLog`) 생성 및 3단계 상태 전이(`TAKEN`/`SKIPPED`/`SNOOZED`) API 구현
-  - 우선순위: P1
-  - Phase: 03
-  - 담당: DEV
-  - 선행 조건: `TASK-P03-DEV-03`
-  - 목표: 일자별 복약 체크리스트(`IntakeLog`)를 하이브리드 선생성/On-Demand 보정 방식으로 조회하고, 복용 완료(`TAKEN`), 건너뜀(`SKIPPED`), 다시 알림(`SNOOZED`), 체크 취소(롤백) 상태 전이 및 잔여 수량 차감/복원 로직을 구현한다.
-  - 완료 기준(DoD):
-    - 특정 일자(`date`)의 프로필 복약 체크리스트 조회(`GET /api/v1/profiles/{profileId}/intake-logs?date=YYYY-MM-DD`) 시 On-Demand 보정 생성 및 `JOIN FETCH` 조회 구현
-    - 복용 상태 체크(`PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status` - `TAKEN`, `SKIPPED`, `PENDING` 취소 롤백) 및 `checkedByUser` 기록, `Medication.remainingQuantity` 차감/복원 구현
-    - 다시 알림 요청(`POST /api/v1/profiles/{profileId}/intake-logs/{logId}/snooze` - 10분/30분, 최대 3회 제한) 구현 및 단위 테스트 통과
-
 #### Phase 04: Web Push 알림, 미복용 자동 판정 스케줄러 및 복약 통계
 
 - [ ] `TASK-P04-DEV-01` PWA Web Push 구독 관리 및 Java 25 Virtual Threads 기반 비동기 알림 발송 서비스 구현
@@ -115,6 +102,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P03-DEV-04` 일일 복약 기록(`IntakeLog`) 생성 및 3단계 상태 전이(`TAKEN`/`SKIPPED`/`SNOOZED`) API 구현 (완료일: 2026-11-10)
+  - 핵심 결과: 일자별 복약 체크리스트 조회 시 On-Demand 보정 생성 및 `JOIN FETCH` 조회(`GET /api/v1/profiles/{profileId}/intake-logs`), 복용 완료(`TAKEN`)·건너뜀(`SKIPPED`)·체크 취소(`PENDING` 롤백) 상태 전이 및 `checkedByUser` 기록·`Medication.remainingQuantity` 자동 차감/복원(`PATCH .../{logId}/status`), 그리고 다시 알림 요청(`POST .../{logId}/snooze`, 10분/30분, 최대 3회 제한) API(`IntakeLogController`, `IntakeLogService`)를 구현함.
+  - 검증 범위: `IntakeLogServiceTest`, `IntakeLogControllerTest` 8개 테스트 케이스 신규 추가, 전체 28개 테스트 클래스 123개 케이스 100% 통과(통과 123, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
+
 - [x] `TASK-P03-DEV-03` 하이브리드 복약 스케줄(`IntakeSchedule`) 생성·수정·조회 API 구현 (완료일: 2026-11-10)
   - 핵심 결과: 하이브리드 스케줄 시각(`TIME_SLOT` + 식전/식후 오프셋, `EXACT_TIME`, `INTERVAL_HOURS`) 산출 및 요일 마스크 검증 컴포넌트(`ScheduleTimeCalculator`), 스케줄 등록·목록 조회(`activeOnly`, `medicationId` 필터)·수정·비활성화 API(`IntakeScheduleController`, `IntakeScheduleService`) 및 당일 `IntakeLog`(`PENDING`) 즉시 보정 생성·시각 동기화·미체크 로그 정리 로직을 구현함.
   - 검증 범위: `ScheduleTimeCalculatorTest`, `IntakeScheduleServiceTest`, `IntakeScheduleControllerTest` 12개 테스트 케이스 신규 추가, 전체 26개 테스트 클래스 115개 케이스 100% 통과(통과 115, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
@@ -133,11 +125,6 @@
 - [x] `TASK-P02-QA-01` 인증(JWT/OAuth2) 및 다중 프로필·공유 권한(RBAC) 통합 테스트 검증 (완료일: 2026-11-10)
   - 핵심 결과: `@SpringBootTest` + `SecurityFilterChain` + JPA(H2 PostgreSQL 모드) 전체 컨텍스트 기반 통합 QA 테스트(`AuthAndProfileRbacIntegrationTest`)를 작성하여 회원가입 -> 로그인 -> Refresh Token 회전(탈취 감지) -> 카카오 OAuth2 가입 -> 프로필 생성 -> 초대 발급/수락 E2E 시나리오 및 `OWNER`/`CAREGIVER_EDITOR`/`VIEWER`/제3자 간 `403 FORBIDDEN` RBAC 차단을 검증함.
   - 검증 범위: `./gradlew clean test check --no-daemon` 성공 및 신규 통합 테스트 4건 포함 전체 17개 테스트 클래스 77개 케이스 100% 통과(통과 77, 실패 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
-
-- [x] `TASK-P02-DEV-04` 보호자 간 프로필 공유(`ProfileShare`) 초대 코드 및 권한 관리 API 구현 (완료일: 2026-11-09)
-  - 핵심 결과: 보호자 공유 초대 코드 발급(`PL-XXXX-XXXX`, `POST /api/v1/profiles/{profileId}/shares/invite`), 초대 수락(`POST /api/v1/profiles/shares/accept`), 공유 보호자 목록 조회(`GET /api/v1/profiles/{profileId}/shares`), 권한 및 미복용 알림 수신 수정(`PATCH .../{shareId}`), 공유 회수/나가기(`DELETE .../{shareId}`) API(`ProfileShareController`, `ProfileShareService`)를 구현함.
-  - 검증 범위: `ProfileShareServiceTest`, `ProfileShareControllerTest` 12개 테스트 케이스 신규 추가, 전체 16개 테스트 클래스 73개 케이스 100% 통과(통과 73, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
 
 ---

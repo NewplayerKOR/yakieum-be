@@ -26,6 +26,7 @@
 | **Public Drug Search** | 식약처 e약은요 의약품 검색·로컬 캐싱 및 맞춤형 주의 배지 | 식약처 OpenAPI(`@HttpExchange`) 연동 및 `DrugCache`(PostgreSQL JSONB) 로컬 캐싱·Stale 폴백, 품목 상세 조회 및 프로필 연령대(`CHILD`/`SENIOR`)·알레르기 메모 기반 맞춤형 주의 배지(`warnings`) 생성 | `GET /api/v1/drugs/search`, `GET /api/v1/drugs/{itemSeq}` | `DrugController.java`, `DrugService.java`, `MfdsEasyDrugClient.java`, `DrugSafetyWarningEvaluator.java` | 개발 자체 검증 완료 ([TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)) |
 | **Medication** | 프로필별 복용 약물 CRUD, 잔여 수량 경고 및 맞춤형 주의 배지 | 공공데이터 연동 약품(`itemSeq`) 또는 수기 입력 약물/영양제 등록, `activeOnly` 목록·상세 조회, 부분 수정, 잔여 3회분 이하 경고(`lowStockWarning`), 프로필 맞춤형 주의 배지(`warnings`), 복약 이력 보존을 위한 Soft Delete(연결 스케줄 일괄 비활성화 포함) 제공 | `POST /api/v1/profiles/{profileId}/medications`, `GET /api/v1/profiles/{profileId}/medications`, `GET /api/v1/profiles/{profileId}/medications/{medicationId}`, `PATCH /api/v1/profiles/{profileId}/medications/{medicationId}`, `DELETE /api/v1/profiles/{profileId}/medications/{medicationId}` | `MedicationController.java`, `MedicationService.java`, `MedicationResponse.java` | 개발 자체 검증 완료 ([TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)) |
 | **IntakeSchedule** | 하이브리드 복약 스케줄 생성·조회·수정·비활성화 및 당일 로그 즉시 보정 | 생활 슬롯(`TIME_SLOT` + 식전 `-30분`/식후 `+30분`), 절대 시각(`EXACT_TIME`), 시간 간격(`INTERVAL_HOURS`) 스케줄 `plannedTime` 자동 산출 및 요일 필터 검증, 스케줄 생성·수정·비활성화 시 당일 `IntakeLog`(`PENDING`) 즉시 보정 생성·시각 갱신·미체크 로그 정리 제공 | `POST /api/v1/profiles/{profileId}/schedules`, `GET /api/v1/profiles/{profileId}/schedules`, `PATCH /api/v1/profiles/{profileId}/schedules/{scheduleId}`, `DELETE /api/v1/profiles/{profileId}/schedules/{scheduleId}` | `IntakeScheduleController.java`, `IntakeScheduleService.java`, `ScheduleTimeCalculator.java` | 개발 자체 검증 완료 ([TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)) |
+| **IntakeLog** | 일자별 복약 체크리스트 조회, 3단계 상태 전이(`TAKEN`/`SKIPPED`/`PENDING` 롤백) 및 다시 알림(Snooze) | 일자별 체크리스트 조회 시 On-Demand 보정 생성 및 상태 요약 집계, 복용 완료(`TAKEN`)·건너뜀(`SKIPPED`)·체크 취소(`PENDING` 롤백) 시 `checkedByUser` 기록 및 `Medication.remainingQuantity` 자동 차감/복원, 다시 알림(`SNOOZED`: 10분/30분, 최대 3회 제한) 제공 | `GET /api/v1/profiles/{profileId}/intake-logs`, `PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status`, `POST /api/v1/profiles/{profileId}/intake-logs/{logId}/snooze` | `IntakeLogController.java`, `IntakeLogService.java`, `DailyIntakeChecklistResponse.java` | 개발 자체 검증 완료 ([TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)) |
 
 ---
 
@@ -33,6 +34,7 @@
 
 ### 2026-11-10
 
+- `TASK-P03-DEV-04`: 일자별 복약 체크리스트(`IntakeLog`) On-Demand 보정 조회, 복용 완료(`TAKEN`)·건너뜀(`SKIPPED`)·취소 롤백(`PENDING`) 상태 전이 및 약물 잔여 수량 차감/복원, 다시 알림(Snooze: 10분/30분, 최대 3회 제한) API 구현 완료.
 - `TASK-P03-DEV-03`: 하이브리드 복약 스케줄(`IntakeSchedule`: `TIME_SLOT` 식전/식후 오프셋, `EXACT_TIME`, `INTERVAL_HOURS`) 생성·조회·수정·비활성화 API 및 당일 `IntakeLog`(`PENDING`) 즉시 보정/동기화/정리 구현 완료.
 - `TASK-P03-DEV-02`: 프로필별 복용 약물(`Medication`) CRUD, 잔여 수량 부족 경고(`lowStockWarning`), 프로필 맞춤형 주의 배지(`warnings`) 연동 및 연결 스케줄 Soft Delete 비활성화 API 구현 완료.
 - `TASK-P03-DEV-01`: 식약처 'e약은요' 공공데이터 OpenAPI 연동(`@HttpExchange`), `DrugCache`(JSONB) 로컬 캐싱/폴백, 프로필 맞춤형 주의 배지(`warnings`) 평가기 및 의약품 검색·상세 조회 API 구현 완료.
