@@ -40,17 +40,6 @@
 
 #### Phase 03: 공공데이터 의약품 연동, 복용약 및 하이브리드 스케줄·복약 체크
 
-- [ ] `TASK-P03-DEV-03` 하이브리드 복약 스케줄(`IntakeSchedule`) 생성·수정·조회 API 구현
-  - 우선순위: P1
-  - Phase: 03
-  - 담당: DEV
-  - 선행 조건: `TASK-P03-DEV-02`
-  - 목표: [SRS.md](../docs/SRS.md) 5.1절의 하이브리드 스케줄 규칙(`TIME_SLOT` + 식전/식후 오프셋, `EXACT_TIME`, `INTERVAL_HOURS`)에 따라 복약 스케줄을 생성·관리하는 API를 구현한다.
-  - 완료 기준(DoD):
-    - `TIME_SLOT` 선택 시 `Profile` 슬롯 기준 시각 및 `MealTiming`(`BEFORE_MEAL` -30분, `AFTER_MEAL` +30분 등) 오프셋을 적용한 `plannedTime` 자동 산출 로직 구현
-    - 스케줄 등록(`POST /api/v1/profiles/{profileId}/schedules`), 프로필별 스케줄 목록 조회(`GET /api/v1/profiles/{profileId}/schedules`), 수정(`PATCH /api/v1/profiles/{profileId}/schedules/{scheduleId}`), 삭제/비활성화(`DELETE /api/v1/profiles/{profileId}/schedules/{scheduleId}`) API 구현
-    - 슬롯/절대시각/시간간격 유형별 시각 산출 및 요일 필터 검증 단위 테스트 통과
-
 - [ ] `TASK-P03-DEV-04` 일일 복약 기록(`IntakeLog`) 생성 및 3단계 상태 전이(`TAKEN`/`SKIPPED`/`SNOOZED`) API 구현
   - 우선순위: P1
   - Phase: 03
@@ -126,6 +115,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P03-DEV-03` 하이브리드 복약 스케줄(`IntakeSchedule`) 생성·수정·조회 API 구현 (완료일: 2026-11-10)
+  - 핵심 결과: 하이브리드 스케줄 시각(`TIME_SLOT` + 식전/식후 오프셋, `EXACT_TIME`, `INTERVAL_HOURS`) 산출 및 요일 마스크 검증 컴포넌트(`ScheduleTimeCalculator`), 스케줄 등록·목록 조회(`activeOnly`, `medicationId` 필터)·수정·비활성화 API(`IntakeScheduleController`, `IntakeScheduleService`) 및 당일 `IntakeLog`(`PENDING`) 즉시 보정 생성·시각 동기화·미체크 로그 정리 로직을 구현함.
+  - 검증 범위: `ScheduleTimeCalculatorTest`, `IntakeScheduleServiceTest`, `IntakeScheduleControllerTest` 12개 테스트 케이스 신규 추가, 전체 26개 테스트 클래스 115개 케이스 100% 통과(통과 115, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
+
 - [x] `TASK-P03-DEV-02` 프로필별 복용 약물(`Medication`) CRUD 및 잔여 수량 관리 API 구현 (완료일: 2026-11-10)
   - 핵심 결과: 식약처 공공데이터(`itemSeq`) 연동 약물 및 수기 입력 약물/영양제 등록(`POST /api/v1/profiles/{profileId}/medications`), `activeOnly` 목록 조회(`GET`), 상세 조회(`GET`), 부분 수정(`PATCH`), 그리고 복용 기록 보존을 위한 약물·연결 스케줄 Soft Delete 비활성화(`DELETE`) API(`MedicationController`, `MedicationService`)와 잔여 수량 부족 경고(`lowStockWarning`)·프로필 맞춤형 주의 배지(`warnings`) 응답을 구현함.
   - 검증 범위: `MedicationServiceTest`, `MedicationControllerTest` 10개 테스트 케이스 신규 추가, 전체 23개 테스트 클래스 103개 케이스 100% 통과(통과 103, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
@@ -144,11 +138,6 @@
 - [x] `TASK-P02-DEV-04` 보호자 간 프로필 공유(`ProfileShare`) 초대 코드 및 권한 관리 API 구현 (완료일: 2026-11-09)
   - 핵심 결과: 보호자 공유 초대 코드 발급(`PL-XXXX-XXXX`, `POST /api/v1/profiles/{profileId}/shares/invite`), 초대 수락(`POST /api/v1/profiles/shares/accept`), 공유 보호자 목록 조회(`GET /api/v1/profiles/{profileId}/shares`), 권한 및 미복용 알림 수신 수정(`PATCH .../{shareId}`), 공유 회수/나가기(`DELETE .../{shareId}`) API(`ProfileShareController`, `ProfileShareService`)를 구현함.
   - 검증 범위: `ProfileShareServiceTest`, `ProfileShareControllerTest` 12개 테스트 케이스 신규 추가, 전체 16개 테스트 클래스 73개 케이스 100% 통과(통과 73, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
-  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
-
-- [x] `TASK-P02-DEV-03` 다중 프로필(`Profile`) CRUD 및 생활 슬롯 기준 시각 설정 API 구현 (완료일: 2026-11-09)
-  - 핵심 결과: 프로필 접근 권한 검증 컴포넌트(`ProfileAccessValidator`: `OWNER`, `CAREGIVER_EDITOR`, `VIEWER`), 연령대 주의 대상 판정(`AgeGroupWarningTarget`), 다중 프로필 생성·목록 조회(소유+공유 합산)·상세 조회·부분 수정·삭제(`SELF` 기본 프로필 삭제 차단) API(`ProfileController`, `ProfileService`)를 구현함.
-  - 검증 범위: `ProfileAccessValidatorTest`, `ProfileServiceTest`, `ProfileControllerTest` 16개 테스트 케이스 신규 추가, 전체 14개 테스트 클래스 61개 케이스 100% 통과(통과 61, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
 
 ---

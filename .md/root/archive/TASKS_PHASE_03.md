@@ -94,3 +94,48 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: `MedicationService` 단위 테스트, `MedicationController` 슬라이스 테스트 및 전체 프로젝트 빌드·테스트 스위트 검증 완료.
   - 미실행 사항: 복약 체크(`TAKEN`) 및 취소에 따른 잔여 수량 차감·복원 연동은 `TASK-P03-DEV-04` 및 `TASK-P03-QA-01`에서 구현·통합 검증 예정.
+
+---
+
+## [x] `TASK-P03-DEV-03` 하이브리드 복약 스케줄(`IntakeSchedule`) 생성·수정·조회 API 구현
+
+- **우선순위**: P1
+- **Phase**: 03
+- **담당**: DEV
+- **선행 조건**: `TASK-P03-DEV-02` (완료)
+- **완료일**: 2026-11-10
+- **목표**: [SRS.md](../../docs/SRS.md) 5.1절의 하이브리드 스케줄 규칙(`TIME_SLOT` + 식전/식후 오프셋, `EXACT_TIME`, `INTERVAL_HOURS`)에 따라 복약 스케줄을 생성·관리하는 API를 구현한다.
+- **완료 기준(DoD)**:
+  - [x] `TIME_SLOT` 선택 시 `Profile` 슬롯 기준 시각 및 `MealTiming`(`BEFORE_MEAL` -30분, `AFTER_MEAL` +30분 등) 오프셋을 적용한 `plannedTime` 자동 산출 로직 구현
+  - [x] 스케줄 등록(`POST /api/v1/profiles/{profileId}/schedules`), 프로필별 스케줄 목록 조회(`GET /api/v1/profiles/{profileId}/schedules`), 수정(`PATCH /api/v1/profiles/{profileId}/schedules/{scheduleId}`), 삭제/비활성화(`DELETE /api/v1/profiles/{profileId}/schedules/{scheduleId}`) API 구현
+  - [x] 슬롯/절대시각/시간간격 유형별 시각 산출 및 요일 필터 검증 단위 테스트 통과
+
+### 진행 결과 및 판단 이력
+1. **하이브리드 스케줄 시각(`plannedTime`) 산출 및 요일 마스크 검증 컴포넌트 (`ScheduleTimeCalculator`)**:
+   - `TIME_SLOT` 유형: `customPlannedTime` 미지정 시 `Profile`의 슬롯 기준 시각(`MORNING`, `LUNCH`, `DINNER`, `BEDTIME`)에 `MealTiming`(`BEFORE_MEAL` -30분, `AFTER_MEAL` +30분, 단 `BEDTIME` 슬롯 제외) 오프셋을 적용하여 `plannedTime`을 자동 산출함.
+   - `EXACT_TIME`, `INTERVAL_HOURS` 유형: 필수값(`customPlannedTime`, `intervalHours` 1~24) 누락 또는 `endDate < startDate`, 잘못된 요일 코드 입력 시 `BusinessException(ErrorCode.SCHEDULE_INVALID_CONFIG)`(`400`)를 발생시키도록 구현함.
+   - `isScheduledOnDate(schedule, targetDate)`: 스케줄·약물 활성 여부, 복용 시작·종료 기간, `daysOfWeekMask` 요일 포함 여부를 종합 판정하도록 구현함.
+2. **스케줄 CRUD 및 당일 `IntakeLog`(`PENDING`) 즉시 보정·동기화·정리 (`IntakeScheduleService`, `IntakeScheduleController`)**:
+   - 스케줄 등록(`POST`) 시 당일(`today`)이 복용 기간 및 요일에 해당하면 당일 `IntakeLog`(`PENDING`)를 즉시 보정 생성함.
+   - 스케줄 수정(`PATCH`) 시 재산출된 `plannedTime`에 맞춰 당일 미체크(`PENDING`/`SNOOZED`) 로그의 `scheduledDateTime`을 함께 갱신하며, 비활성화되거나 당일이 복용 대상에서 제외되면 당일 미체크 로그를 정리함.
+   - 스케줄 비활성화(`DELETE`) 시 `schedule.deactivate()`(`active = false`) 처리와 함께 당일 아직 복용 전인 `PENDING`/`SNOOZED` 로그만 삭제하고 이미 `TAKEN`인 로그는 보존함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-10
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (Mockito, `@WebMvcTest`)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat clean test check
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL` (전체 26개 테스트 클래스, 115개 테스트 케이스 중 통과 115, 실패 0, 건너뜀 0)
+  - `ScheduleTimeCalculatorTest` (5건 통과): `TIME_SLOT` + `MealTiming` 오프셋(`MORNING`+`AFTER_MEAL`, `LUNCH`+`BEFORE_MEAL`, `BEDTIME` 예외), `customPlannedTime` 우선 적용, `EXACT_TIME`/`INTERVAL_HOURS` 정규화, 잘못된 설정 시 `SCHEDULE_INVALID_CONFIG` 예외, `isScheduledOnDate` 기간·요일 판정 검증
+  - `IntakeScheduleServiceTest` (4건 통과): 스케줄 등록 및 당일 `PENDING` 로그 즉시 생성, `medicationId` 필터 조회, `PATCH` 시 당일 `PENDING` 로그 시각 동시 갱신, `DELETE` 시 `PENDING` 로그 정리 및 `TAKEN` 로그 보존 검증
+  - `IntakeScheduleControllerTest` (3건 통과): `POST`(`201`), `400 SCHEDULE_INVALID_CONFIG`, `GET`/`PATCH`/`DELETE`(`200`) 엔드포인트 검증
+- **증거 경로**:
+  - 도메인 코드: `src/main/java/com/phillog/domain/schedule/{dto,service,controller}/`, `src/main/java/com/phillog/domain/intake/entity/IntakeLog.java`
+  - 테스트 코드: `src/test/java/com/phillog/domain/schedule/service/ScheduleTimeCalculatorTest.java`, `src/test/java/com/phillog/domain/schedule/service/IntakeScheduleServiceTest.java`, `src/test/java/com/phillog/domain/schedule/controller/IntakeScheduleControllerTest.java`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: 하이브리드 스케줄 시각 산출기 단위 테스트, 서비스 단위 테스트, 컨트롤러 슬라이스 테스트 및 전체 프로젝트 빌드·테스트 스위트 검증 완료.
+  - 미실행 사항: 일자별 체크리스트 조회 시 On-Demand 보정 및 3단계 상태 전이(`TAKEN`/`SKIPPED`/`SNOOZED`)는 `TASK-P03-DEV-04`에서 구현 예정.

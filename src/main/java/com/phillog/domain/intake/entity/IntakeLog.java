@@ -165,4 +165,13 @@ public class IntakeLog extends BaseTimeEntity {
 		this.status = IntakeStatus.MISSED;
 		this.nextSnoozeAt = null;
 	}
+
+	/**
+	 * 스케줄 시각 변경 시 당일 미체크 로그의 복용 예정 일시를 갱신한다.
+	 */
+	public void updateScheduledDateTime(OffsetDateTime scheduledDateTime) {
+		if (scheduledDateTime != null) {
+			this.scheduledDateTime = scheduledDateTime;
+		}
+	}
 }
