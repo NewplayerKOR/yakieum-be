@@ -185,3 +185,58 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: `IntakeLogService` 단위 테스트, `IntakeLogController` 웹 슬라이스 테스트 및 전체 프로젝트 빌드·테스트 스위트 검증 완료.
   - 미실행 사항: Phase 03 전체 도메인 통합 검증은 `TASK-P03-QA-01`, 자정 배치 및 `MISSED` 자동 판정 스케줄러는 `TASK-P04-DEV-02`에서 수행 예정.
+
+---
+
+## [x] `TASK-P03-QA-01` 식약처 공공데이터 Mock 격리, 하이브리드 스케줄 및 복약 체크·수량 증감 통합 테스트 검증
+
+- **우선순위**: P1
+- **Phase**: 03
+- **담당**: QA_DEVOPS
+- **선행 조건**: `TASK-P03-DEV-04` (완료)
+- **완료일**: 2026-11-10
+- **목표**: 외부 공공데이터 API 장애/타임아웃 격리 동작과 하이브리드 스케줄 시각 산출, 복약 완료/취소 시 잔여 수량 차감·복원 정합성을 통합 검증한다.
+- **완료 기준(DoD)**:
+  - [x] 식약처 OpenAPI 정상 응답 캐싱 및 외부 API 오류 시 캐시 폴백/예외 응답 검증 완료
+  - [x] `TIME_SLOT`(식전/식후), `EXACT_TIME`, `INTERVAL_HOURS` 스케줄 생성 및 일일 `IntakeLog` 상태 전이(`PENDING` -> `SNOOZED` -> `TAKEN` -> 롤백) 통합 테스트 전체 통과
+
+### 진행 결과 및 판단 이력
+1. **로컬 `.env` 환경변수 로드 보강 (`src/main/resources/application.yaml`)**:
+   - 루트 `.env` 파일의 공공데이터 인증키(`MFDS_API_ServiceKey`) 등을 로컬 실행(`./gradlew bootRun`) 시 자동 로드할 수 있도록 `spring.config.import: optional:file:.env[.properties]`를 추가함(`test` 프로파일은 `src/test/resources/application.yaml` 및 `@MockitoBean`으로 완전 격리됨).
+2. **식약처 공공데이터 OpenAPI Mock 격리 및 `DrugCache`(JSONB) 캐싱·Stale 폴백·장애 예외 통합 검증 (`DrugMedicationScheduleIntakeIntegrationTest.mfdsOpenApiCachingStaleFallbackAndFailureIsolation`)**:
+   - 최초 검색(`GET /api/v1/drugs/search?keyword=타이레놀`) 시 외부 API 응답이 로컬 `drug_caches` 테이블의 JSONB(`raw_payload`) 컬럼까지 영속화되는지 검증함.
+   - 유효기간(TTL 30일) 내 상세 조회(`GET /api/v1/drugs/200808876?profileId={childProfileId}`) 시 외부 식약처 API(`findByItemSeq`)를 재호출하지 않고(`verify(..., never())`) 로컬 캐시 Hit로 즉시 응답하며, 만 8세 소아 프로필의 연령 주의(`AGE_CAUTION: CHILD`) 및 알레르기 주의(`ALLERGY_MATCH: 아세트아미노펜`) 배지가 함께 반환됨을 검증함.
+   - 캐시를 강제 만료(`lastSyncedAt = now - 31일`)시킨 뒤 식약처 OpenAPI에서 `502 DRUG_EXTERNAL_API_ERROR` 장애가 발생하더라도, 로컬 Stale 캐시로 안전하게 폴백하여 `200 OK`를 반환함을 검증함.
+   - 로컬 캐시가 전혀 없는 품목(`999999999`) 조회 중 외부 API 장애 발생 시 `502 Bad Gateway`(`DRUG_EXTERNAL_API_ERROR`) 표준 에러 응답을 반환함을 검증함.
+3. **하이브리드 복약 스케줄 4종 시각 산출 및 `IntakeLog` 3단계 상태 전이·약물 잔여 수량 차감/복원 통합 검증 (`DrugMedicationScheduleIntakeIntegrationTest.hybridSchedulesAndIntakeLogStateTransitionWithQuantitySync`)**:
+   - 고령자 프로필(`morning=08:00`, `dinner=18:30`) 생성 및 편집 보호자(`CAREGIVER_EDITOR`) 공유 수락 후, 식약처 연동 약물(1회 2정, 잔여 8정)과 수기 입력 영양제(1회 1캡슐, 잔여 3캡슐)를 등록함.
+   - `TIME_SLOT` 식전(`MORNING` + `BEFORE_MEAL` -> `07:30:00`), `TIME_SLOT` 식후(`DINNER` + `AFTER_MEAL` -> `19:00:00`), `EXACT_TIME`(`14:15:00`), `INTERVAL_HOURS`(`06:00:00`, `8시간` 간격) 스케줄 생성 및 당일 체크리스트(`GET /api/v1/profiles/{profileId}/intake-logs`) 시각 오름차순 정렬·요약 집계를 검증함.
+   - 편집 보호자(`CAREGIVER_EDITOR`)의 다시 알림(`POST .../snooze`) 1~3회 성공(`PENDING -> SNOOZED`) 및 4회차 `400 INTAKE_SNOOZE_LIMIT_EXCEEDED` 차단을 검증함.
+   - `SNOOZED -> TAKEN` 체크 시 대리 체크 수행자(`checkedByUserName = "박보호"`) 기록, 잔여 수량 `8.0 -> 6.0` 자동 차감 및 `lowStockWarning = true` 전환, 중복 `TAKEN` 요청 시 `400 INTAKE_INVALID_STATUS_TRANSITION` 차단, `TAKEN -> PENDING` 취소 롤백 시 `6.0 -> 8.0` 복원(`lowStockWarning = false`), 그리고 `TAKEN -> SKIPPED` 전환 시에도 잔여 수량이 `8.0`으로 정확히 복원됨을 통합 검증함.
+4. **실제 약물·스케줄·복약기록 엔드포인트에 대한 `VIEWER` 쓰기 차단 및 스케줄 비활성화 시 이력 보존 검증 (`DrugMedicationScheduleIntakeIntegrationTest.viewerWriteBlockAndDeactivationLogPreservation`)**:
+   - `VIEWER` 보호자는 약물·스케줄·복약 체크리스트 조회(`GET`)가 모두 허용(`200 OK`)되는 반면, 등록·수정·삭제·복약 체크·Snooze 요청 시 모두 `403 FORBIDDEN`(`PROFILE_ACCESS_DENIED`)으로 차단됨을 검증함.
+   - 스케줄 비활성화(`DELETE`) 시 아직 미체크(`PENDING`)인 당일 로그는 정리되고, 이미 복용 완료(`TAKEN`)된 당일 로그는 이력 보존을 위해 삭제되지 않고 유지됨을 검증함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-10
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`@SpringBootTest`, `@AutoConfigureMockMvc`, H2 PostgreSQL Mode, `@MockitoBean`)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  $env:SPRING_PROFILES_ACTIVE = "test"
+  .\gradlew.bat clean test check --no-daemon
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL in 18s` (전체 29개 테스트 클래스, 126개 테스트 케이스 중 통과 126, 실패 0, 건너뜀 0, 오류 0)
+  - `DrugMedicationScheduleIntakeIntegrationTest` (신규 통합 테스트 3건 전원 통과):
+    1. `mfdsOpenApiCachingStaleFallbackAndFailureIsolation` — `PASSED`
+    2. `hybridSchedulesAndIntakeLogStateTransitionWithQuantitySync` — `PASSED`
+    3. `viewerWriteBlockAndDeactivationLogPreservation` — `PASSED`
+  - Phase 01~03 기존 단위·슬라이스·통합 테스트 123건 회귀 검증 전원 통과
+- **증거 경로**:
+  - 통합 테스트 코드: `src/test/java/com/phillog/domain/intake/DrugMedicationScheduleIntakeIntegrationTest.java`
+  - 환경 설정 파일: `src/main/resources/application.yaml`
+  - 테스트 리포트: `build/reports/tests/test/index.html`, `build/test-results/test/TEST-com.phillog.domain.intake.DrugMedicationScheduleIntakeIntegrationTest.xml`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: 식약처 OpenAPI 연동 캐싱/Stale 폴백/502 예외 격리, 맞춤형 주의 배지(`CHILD`, `SENIOR`, `ALLERGY_MATCH`), 약물 CRUD 및 잔여 수량 부족 경고, 하이브리드 스케줄 4종 시각 산출 및 당일 로그 동기화, 복약 체크리스트 상태 전이(`PENDING`/`SNOOZED`/`TAKEN`/`SKIPPED`) 및 수량 자동 차감·복원, `OWNER`/`CAREGIVER_EDITOR`/`VIEWER` RBAC 통합 검증 완료.
+  - 미실행 사항: Web Push 비동기 발송, 자정 선생성 및 미복용(`MISSED`) 자동 판정 스케줄러, 월간 캘린더·복약 순응도 통계 검증은 Phase 04(`TASK-P04-QA-01`)에서 수행 예정.

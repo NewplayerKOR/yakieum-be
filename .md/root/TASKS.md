@@ -77,16 +77,6 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P03-QA-01` 식약처 공공데이터 Mock 격리, 하이브리드 스케줄 및 복약 체크·수량 증감 통합 테스트 검증
-  - 우선순위: P1
-  - Phase: 03
-  - 담당: QA_DEVOPS
-  - 선행 조건: `TASK-P03-DEV-04`
-  - 목표: 외부 공공데이터 API 장애/타임아웃 격리 동작과 하이브리드 스케줄 시각 산출, 복약 완료/취소 시 잔여 수량 차감·복원 정합성을 통합 검증한다.
-  - 완료 기준(DoD):
-    - 식약처 OpenAPI 정상 응답 캐싱 및 외부 API 오류 시 캐시 폴백/예외 응답 검증 완료
-    - `TIME_SLOT`(식전/식후), `EXACT_TIME`, `INTERVAL_HOURS` 스케줄 생성 및 일일 `IntakeLog` 상태 전이(`PENDING` -> `SNOOZED` -> `TAKEN` -> 롤백) 통합 테스트 전체 통과
-
 - [ ] `TASK-P04-QA-01` 미복용(`MISSED`) 자동 전환·Snooze 스케줄러 및 전체 사용자 플로우 E2E 회귀 검증
   - 우선순위: P1
   - Phase: 04
@@ -101,6 +91,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P03-QA-01` 식약처 공공데이터 Mock 격리, 하이브리드 스케줄 및 복약 체크·수량 증감 통합 테스트 검증 (완료일: 2026-11-10)
+  - 핵심 결과: `@SpringBootTest` + `@AutoConfigureMockMvc` + H2(PostgreSQL 모드) 기반 통합 QA 테스트(`DrugMedicationScheduleIntakeIntegrationTest`)를 작성하여 식약처 OpenAPI 정상 캐싱(`DrugCache` JSONB)·Fresh 캐시 Hit 외부 미호출·Stale 캐시 장애 폴백·미캐싱 `502` 예외 응답, 하이브리드 스케줄 4종(`TIME_SLOT` 식전/식후, `EXACT_TIME`, `INTERVAL_HOURS`) 시각 산출, `IntakeLog` 상태 전이(`PENDING` -> `SNOOZED` 1~3회/4회차 차단 -> `TAKEN` 잔여 수량 차감 -> `PENDING` 롤백/`SKIPPED` 수량 복원) 및 `VIEWER` 쓰기 차단(`403`)·스케줄 비활성화 시 이력 보존을 통합 검증함.
+  - 검증 범위: `./gradlew clean test check --no-daemon` 성공 및 신규 통합 테스트 3건 포함 전체 29개 테스트 클래스 126개 케이스 100% 통과(통과 126, 실패 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
 
 - [x] `TASK-P03-DEV-04` 일일 복약 기록(`IntakeLog`) 생성 및 3단계 상태 전이(`TAKEN`/`SKIPPED`/`SNOOZED`) API 구현 (완료일: 2026-11-10)
   - 핵심 결과: 일자별 복약 체크리스트 조회 시 On-Demand 보정 생성 및 `JOIN FETCH` 조회(`GET /api/v1/profiles/{profileId}/intake-logs`), 복용 완료(`TAKEN`)·건너뜀(`SKIPPED`)·체크 취소(`PENDING` 롤백) 상태 전이 및 `checkedByUser` 기록·`Medication.remainingQuantity` 자동 차감/복원(`PATCH .../{logId}/status`), 그리고 다시 알림 요청(`POST .../{logId}/snooze`, 10분/30분, 최대 3회 제한) API(`IntakeLogController`, `IntakeLogService`)를 구현함.
@@ -121,11 +116,6 @@
   - 핵심 결과: Spring Framework 7 Declarative HTTP Client(`@HttpExchange`) 기반 식약처 'e약은요' API 클라이언트(`MfdsEasyDrugApi`, `MfdsEasyDrugClient`), 로컬 DB(`drug_caches`, JSONB `raw_payload`) 우선 조회·Upsert 캐싱 및 Stale 캐시 폴백(`DrugService`), 소아/고령자/알레르기 맞춤형 주의 배지 생성기(`DrugSafetyWarningEvaluator`), 의약품 검색·상세 조회 API(`DrugController`)를 구현함.
   - 검증 범위: `MfdsEasyDrugClientTest`, `DrugSafetyWarningEvaluatorTest`, `DrugServiceTest`, `DrugControllerTest` 16개 테스트 케이스 신규 추가, 전체 21개 테스트 클래스 93개 케이스 100% 통과(통과 93, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
-
-- [x] `TASK-P02-QA-01` 인증(JWT/OAuth2) 및 다중 프로필·공유 권한(RBAC) 통합 테스트 검증 (완료일: 2026-11-10)
-  - 핵심 결과: `@SpringBootTest` + `SecurityFilterChain` + JPA(H2 PostgreSQL 모드) 전체 컨텍스트 기반 통합 QA 테스트(`AuthAndProfileRbacIntegrationTest`)를 작성하여 회원가입 -> 로그인 -> Refresh Token 회전(탈취 감지) -> 카카오 OAuth2 가입 -> 프로필 생성 -> 초대 발급/수락 E2E 시나리오 및 `OWNER`/`CAREGIVER_EDITOR`/`VIEWER`/제3자 간 `403 FORBIDDEN` RBAC 차단을 검증함.
-  - 검증 범위: `./gradlew clean test check --no-daemon` 성공 및 신규 통합 테스트 4건 포함 전체 17개 테스트 클래스 77개 케이스 100% 통과(통과 77, 실패 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
 
 ---
 
