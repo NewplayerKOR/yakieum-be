@@ -23,6 +23,7 @@
 | **Auth & User** | 내 계정 정보 조회 및 수정 | 인증된 사용자의 계정 정보(`email`, `name`, `authProvider`, `pushEnabled`, `timezone`) 조회 및 부분 수정 | `GET /api/v1/users/me`, `PATCH /api/v1/users/me` | `UserController.java`, `UserService.java` | 독립 QA 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
 | **Profile & Share** | 다중 복용 대상자 프로필 CRUD 및 생활 슬롯 설정 | 본인·부모님·자녀 등 복용 대상자별 프로필 생성, 소유+공유 프로필 목록 조회, 상세 조회, 생활 시간대 슬롯(`morning`, `lunch`, `dinner`, `bedtime`) 및 미복용 유예 시간(`missedThresholdMinutes`) 수정, 삭제(기본 `SELF` 삭제 차단) 및 권한 검증(`ProfileAccessValidator`) 제공 | `POST /api/v1/profiles`, `GET /api/v1/profiles`, `GET /api/v1/profiles/{profileId}`, `PATCH /api/v1/profiles/{profileId}`, `DELETE /api/v1/profiles/{profileId}` | `ProfileController.java`, `ProfileService.java`, `ProfileAccessValidator.java` | 독립 QA 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
 | **Profile & Share** | 보호자 간 프로필 공유 초대 코드 및 권한 관리 | 초대 코드(`PL-XXXX-XXXX`) 발급·수락, 공유 보호자 목록 조회, 공유 권한(`CAREGIVER_EDITOR`, `VIEWER`) 및 미복용 알림 수신 여부(`receiveMissedAlert`) 수정, 공유 회수/나가기(`REVOKED`) 제공 | `POST /api/v1/profiles/{profileId}/shares/invite`, `POST /api/v1/profiles/shares/accept`, `GET /api/v1/profiles/{profileId}/shares`, `PATCH /api/v1/profiles/{profileId}/shares/{shareId}`, `DELETE /api/v1/profiles/{profileId}/shares/{shareId}` | `ProfileShareController.java`, `ProfileShareService.java` | 독립 QA 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
+| **Public Drug Search** | 식약처 e약은요 의약품 검색·로컬 캐싱 및 맞춤형 주의 배지 | 식약처 OpenAPI(`@HttpExchange`) 연동 및 `DrugCache`(PostgreSQL JSONB) 로컬 캐싱·Stale 폴백, 품목 상세 조회 및 프로필 연령대(`CHILD`/`SENIOR`)·알레르기 메모 기반 맞춤형 주의 배지(`warnings`) 생성 | `GET /api/v1/drugs/search`, `GET /api/v1/drugs/{itemSeq}` | `DrugController.java`, `DrugService.java`, `MfdsEasyDrugClient.java`, `DrugSafetyWarningEvaluator.java` | 개발 자체 검증 완료 ([TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)) |
 
 ---
 
@@ -30,6 +31,7 @@
 
 ### 2026-11-10
 
+- `TASK-P03-DEV-01`: 식약처 'e약은요' 공공데이터 OpenAPI 연동(`@HttpExchange`), `DrugCache`(JSONB) 로컬 캐싱/폴백, 프로필 맞춤형 주의 배지(`warnings`) 평가기 및 의약품 검색·상세 조회 API 구현 완료.
 - `TASK-P02-QA-01`: 인증(JWT/OAuth2) 및 다중 프로필·공유 권한(RBAC: `OWNER`, `CAREGIVER_EDITOR`, `VIEWER`, 제3자 `403 FORBIDDEN` 차단) E2E 통합 테스트 검증 완료.
 
 ### 2026-11-09

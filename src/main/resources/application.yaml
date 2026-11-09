@@ -50,6 +50,14 @@ oauth2:
     token-uri: https://oauth2.googleapis.com/token
     user-info-uri: https://www.googleapis.com/oauth2/v3/userinfo
 
+mfds:
+  easy-drug:
+    base-url: ${MFDS_API_BASE_URL:https://apis.data.go.kr/1471000/DrbEasyDrugInfoService}
+    service-key: ${MFDS_API_SERVICE_KEY:${MFDS_API_ServiceKey:local-mfds-service-key}}
+    connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:5000}
+    cache-ttl-hours: ${MFDS_CACHE_TTL_HOURS:168}
+
 ---
 spring:
   config:

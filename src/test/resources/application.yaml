@@ -44,3 +44,11 @@ oauth2:
     redirect-uri: http://localhost:3000/auth/callback/google
     token-uri: https://oauth2.googleapis.com/token
     user-info-uri: https://www.googleapis.com/oauth2/v3/userinfo
+
+mfds:
+  easy-drug:
+    base-url: https://apis.data.go.kr/1471000/DrbEasyDrugInfoService
+    service-key: test-mfds-service-key
+    connect-timeout-ms: 3000
+    read-timeout-ms: 5000
+    cache-ttl-hours: 168

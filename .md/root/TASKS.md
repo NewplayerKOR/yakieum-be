@@ -40,17 +40,6 @@
 
 #### Phase 03: 공공데이터 의약품 연동, 복용약 및 하이브리드 스케줄·복약 체크
 
-- [ ] `TASK-P03-DEV-01` 식약처 'e약은요' 공공데이터 OpenAPI 연동 및 `DrugCache`(JSONB) 캐싱 구현
-  - 우선순위: P1
-  - Phase: 03
-  - 담당: DEV
-  - 선행 조건: `TASK-P02-DEV-03`
-  - 목표: Spring Framework 7 Declarative HTTP Client(`@HttpExchange`)를 사용하여 식품의약품안전처 'e약은요' API를 연동하고, 온디맨드 검색 결과를 `DrugCache`(PostgreSQL JSONB 포함)에 로컬 캐싱하며 프로필 맞춤형 주의 배지(`warnings`)를 생성한다.
-  - 완료 기준(DoD):
-    - 식약처 e약은요 HTTP Client 및 타임아웃/예외 격리 핸들링 구현
-    - 의약품 검색(`GET /api/v1/drugs/search?keyword=...`) 및 품목기준코드 상세 조회(`GET /api/v1/drugs/{itemSeq}`) API 구현
-    - 로컬 DB(`drug_caches`) 우선 조회 및 미존재/만료 시 외부 API 호출 후 Upsert 캐싱 로직, 소아/고령자/알레르기 키워드 주의 매칭 로직 구현 및 Mock 테스트 통과
-
 - [ ] `TASK-P03-DEV-02` 프로필별 복용 약물(`Medication`) CRUD 및 잔여 수량 관리 API 구현
   - 우선순위: P1
   - Phase: 03
@@ -147,6 +136,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P03-DEV-01` 식약처 'e약은요' 공공데이터 OpenAPI 연동 및 `DrugCache`(JSONB) 캐싱 구현 (완료일: 2026-11-10)
+  - 핵심 결과: Spring Framework 7 Declarative HTTP Client(`@HttpExchange`) 기반 식약처 'e약은요' API 클라이언트(`MfdsEasyDrugApi`, `MfdsEasyDrugClient`), 로컬 DB(`drug_caches`, JSONB `raw_payload`) 우선 조회·Upsert 캐싱 및 Stale 캐시 폴백(`DrugService`), 소아/고령자/알레르기 맞춤형 주의 배지 생성기(`DrugSafetyWarningEvaluator`), 의약품 검색·상세 조회 API(`DrugController`)를 구현함.
+  - 검증 범위: `MfdsEasyDrugClientTest`, `DrugSafetyWarningEvaluatorTest`, `DrugServiceTest`, `DrugControllerTest` 16개 테스트 케이스 신규 추가, 전체 21개 테스트 클래스 93개 케이스 100% 통과(통과 93, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
+
 - [x] `TASK-P02-QA-01` 인증(JWT/OAuth2) 및 다중 프로필·공유 권한(RBAC) 통합 테스트 검증 (완료일: 2026-11-10)
   - 핵심 결과: `@SpringBootTest` + `SecurityFilterChain` + JPA(H2 PostgreSQL 모드) 전체 컨텍스트 기반 통합 QA 테스트(`AuthAndProfileRbacIntegrationTest`)를 작성하여 회원가입 -> 로그인 -> Refresh Token 회전(탈취 감지) -> 카카오 OAuth2 가입 -> 프로필 생성 -> 초대 발급/수락 E2E 시나리오 및 `OWNER`/`CAREGIVER_EDITOR`/`VIEWER`/제3자 간 `403 FORBIDDEN` RBAC 차단을 검증함.
   - 검증 범위: `./gradlew clean test check --no-daemon` 성공 및 신규 통합 테스트 4건 포함 전체 17개 테스트 클래스 77개 케이스 100% 통과(통과 77, 실패 0, 건너뜀 0) 확인 완료.
@@ -167,14 +161,10 @@
   - 검증 범위: `MockRestServiceServer` 기반 OAuth2 클라이언트 단위 테스트 및 서비스·컨트롤러 테스트 8개 신규 추가, 전체 11개 테스트 클래스 45개 케이스 100% 통과(통과 45, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
 
-- [x] `TASK-P02-DEV-01` Spring Security + JWT 인증/인가 및 이메일 회원가입·로그인 API 구현 (완료일: 2026-11-09)
-  - 핵심 결과: Stateless JWT 기반 Spring Security 7 필터 체인(`SecurityConfig`, `JwtTokenProvider`, `JwtAuthenticationFilter`), Redis Refresh Token 회전 저장소(`RedisRefreshTokenRepository`), `HttpOnly` 쿠키 유틸리티, 이메일 회원가입(기본 `SELF` 프로필 자동 생성)·로그인·토큰 재발급·로그아웃(`AuthController`) 및 내 정보 조회/수정(`UserController`) API를 구현함.
-  - 검증 범위: JWT·Redis·Service 단위 테스트 및 `@WebMvcTest` Security 슬라이스 테스트 22개 신규 추가, 전체 10개 테스트 클래스 37개 케이스 100% 통과(통과 37, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
-  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
-
 ---
 
 ## 4. Phase Archives (Phase별 보관 목록)
 
 - [Phase 01 완료 보관 기록 (TASKS_PHASE_01.md)](archive/TASKS_PHASE_01.md)
 - [Phase 02 완료 보관 기록 (TASKS_PHASE_02.md)](archive/TASKS_PHASE_02.md)
+- [Phase 03 완료 보관 기록 (TASKS_PHASE_03.md)](archive/TASKS_PHASE_03.md)

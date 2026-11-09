@@ -1,0 +1,52 @@
+# TASKS_PHASE_03.md - Phase 03 Completed Task Archive
+
+본 문서는 `AGENTS.md` 문서 관리 체계에 따라 Phase 03에서 완료된 작업의 상세 원문과 검증 이력을 보관한다.
+
+---
+
+## [x] `TASK-P03-DEV-01` 식약처 'e약은요' 공공데이터 OpenAPI 연동 및 `DrugCache`(JSONB) 캐싱 구현
+
+- **우선순위**: P1
+- **Phase**: 03
+- **담당**: DEV
+- **선행 조건**: `TASK-P02-DEV-03` (완료)
+- **완료일**: 2026-11-10
+- **목표**: Spring Framework 7 Declarative HTTP Client(`@HttpExchange`)를 사용하여 식품의약품안전처 'e약은요' API를 연동하고, 온디맨드 검색 결과를 `DrugCache`(PostgreSQL JSONB 포함)에 로컬 캐싱하며 프로필 맞춤형 주의 배지(`warnings`)를 생성한다.
+- **완료 기준(DoD)**:
+  - [x] 식약처 e약은요 HTTP Client 및 타임아웃/예외 격리 핸들링 구현
+  - [x] 의약품 검색(`GET /api/v1/drugs/search?keyword=...`) 및 품목기준코드 상세 조회(`GET /api/v1/drugs/{itemSeq}`) API 구현
+  - [x] 로컬 DB(`drug_caches`) 우선 조회 및 미존재/만료 시 외부 API 호출 후 Upsert 캐싱 로직, 소아/고령자/알레르기 키워드 주의 매칭 로직 구현 및 Mock 테스트 통과
+
+### 진행 결과 및 판단 이력
+1. **Spring Framework 7 Declarative HTTP Client(`@HttpExchange`) 기반 식약처 OpenAPI 연동 (`domain/drug/client`)**:
+   - 식약처 OpenAPI 활용가이드(`IROS_239_의약품개요정보(e약은요) 서비스_v1.0.pdf`) 규격에 맞춰 `GET /getDrbEasyDrugList`를 선언한 `@HttpExchange` 인터페이스 `MfdsEasyDrugApi`와 응답 모델 `MfdsEasyDrugApiResponse`를 구현함.
+   - `MfdsEasyDrugClient`에서 `SimpleClientHttpRequestFactory` 기반 연결/읽기 타임아웃(기본 3초/5초), 공공데이터포털 Encoding/Decoding 인증키 자동 정규화, 문항 내 `<p>`, `</p>`, `<br>` HTML 태그 정제, 그리고 외부 서버 오류 및 비정상 `resultCode`(`00` 정상, `03` 데이터 없음 외 코드) 수신 시 `BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR)`(`502`) 격리 처리를 구현함.
+2. **로컬 DB(`drug_caches`) 우선 조회, JSONB 원본 보존 Upsert 캐싱 및 Stale 폴백 (`domain/drug/service/DrugService`)**:
+   - `searchDrugs()` 및 `getDrugDetail()`에서 로컬 `drug_caches` 테이블을 우선 조회하고, 캐시 유효기간(`cacheTtlHours`, 기본 168시간) 내 데이터가 존재하면 외부 API 호출 없이 즉시 반환함.
+   - 캐시 미존재 또는 만료 시 식약처 OpenAPI를 호출하여 정형 컬럼과 원본 JSON 맵(`DrugCache.rawPayload`, PostgreSQL 18 `JSONB`)을 `itemSeq` 기준으로 Upsert 저장함.
+   - 외부 공공데이터 서버 장애 발생 시 로컬 DB에 만료된(Stale) 캐시 데이터가 존재하면 이를 폴백 반환하여 외부 장애로부터 핵심 기능을 격리함.
+3. **프로필 맞춤형 주의 배지(`warnings`) 생성기 (`domain/drug/service/DrugSafetyWarningEvaluator`)**:
+   - `Profile.birthDate` 기준 `CHILD`(만 12세 미만) 또는 `SENIOR`(만 65세 이상)이고 경고·주의사항 문항에 해당 연령 키워드(`소아`, `영아`, `유아`, `어린이`, `신생아` / `고령자`, `노인`)가 포함된 경우 `AGE_CAUTION` 배지를 생성함.
+   - `Profile.allergyMemo`에서 추출한 키워드가 경고·주의사항·상호작용 문항에 포함될 경우 `ALLERGY_CONTRAINDICATION` 배지를 생성하여 반환함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-10
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`MockRestServiceServer`, Mockito, `@WebMvcTest`)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat clean test check
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL` (전체 21개 테스트 클래스, 93개 테스트 케이스 중 통과 93, 실패 0, 건너뜀 0)
+  - `MfdsEasyDrugClientTest` (4건 통과): `@HttpExchange` 기반 JSON 파싱 및 `rawPayload` 변환, `resultCode=03` 빈 결과 처리, 5xx 및 비정상 `resultCode=22` 시 `DRUG_EXTERNAL_API_ERROR(502)` 변환, HTML 태그 정제 및 인증키 디코딩 정규화 검증
+  - `DrugSafetyWarningEvaluatorTest` (3건 통과): 고령자(`SENIOR`), 소아(`CHILD`), 일반 성인(`ADULT`) 연령 주의 매칭 및 `allergyMemo` 키워드 매칭 검증
+  - `DrugServiceTest` (6건 통과): 검색어 2자 미만 `400` 검증, 로컬 캐시 Hit 시 외부 API 미호출, 캐시 Miss 시 외부 API 호출 및 Upsert 저장, 외부 API 장애 시 Stale 캐시 폴백 및 미존재 시 `502`, 상세 조회 `profileId` 주의사항 포함 및 `404 DRUG_NOT_FOUND` 검증
+  - `DrugControllerTest` (3건 통과): `GET /api/v1/drugs/search`, `GET /api/v1/drugs/{itemSeq}` 및 외부 장애 `502` 응답 규격 검증
+- **증거 경로**:
+  - 클라이언트 및 설정: `src/main/java/com/phillog/domain/drug/client/`, `src/main/resources/application.yaml`, `.env.example`
+  - 도메인 코드: `src/main/java/com/phillog/domain/drug/{repository,dto,service,controller}/`
+  - 테스트 코드: `src/test/java/com/phillog/domain/drug/client/MfdsEasyDrugClientTest.java`, `src/test/java/com/phillog/domain/drug/service/DrugSafetyWarningEvaluatorTest.java`, `src/test/java/com/phillog/domain/drug/service/DrugServiceTest.java`, `src/test/java/com/phillog/domain/drug/controller/DrugControllerTest.java`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: `@HttpExchange` 클라이언트 `MockRestServiceServer` 테스트, 맞춤형 주의 배지 평가기 단위 테스트, 캐시 Hit/Miss/Stale 폴백 단위 테스트, 컨트롤러 슬라이스 테스트 및 전체 빌드 검증 완료.
+  - 미실행 사항: 실제 식약처 운영 OpenAPI 실네트워크 호출은 사용자의 `MFDS_API_SERVICE_KEY` 환경 변수 주입 후 로컬 구동 시 동작하며, 자동화 테스트에서는 `MockRestServiceServer`로 격리 검증함.
