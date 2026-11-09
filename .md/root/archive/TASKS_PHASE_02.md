@@ -177,3 +177,45 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: `ProfileAccessValidator`, `ProfileService` 단위 테스트, `ProfileController` Security 슬라이스 테스트 및 전체 회귀 테스트 통과 확인 완료.
   - 미실행 사항: 초대 코드 발급·수락 API(`TASK-P02-DEV-04`) 및 공유 시나리오 전체 통합 테스트(`TASK-P02-QA-01`)는 후속 작업에서 수행 예정.
+
+---
+
+## [x] `TASK-P02-DEV-04` 보호자 간 프로필 공유(`ProfileShare`) 초대 코드 및 권한 관리 API 구현
+
+- **우선순위**: P1
+- **Phase**: 02
+- **담당**: DEV
+- **선행 조건**: `TASK-P02-DEV-03` (완료)
+- **완료일**: 2026-11-09
+- **목표**: 초대 코드를 통해 다른 보호자(배우자, 형제, 간병인)에게 프로필을 공유하고 권한(`CAREGIVER_EDITOR`, `VIEWER`) 및 미복용 알림 수신 여부를 관리하는 API를 구현한다.
+- **완료 기준(DoD)**:
+  - [x] 초대 코드 생성(`POST /api/v1/profiles/{profileId}/shares/invite`), 초대 코드 수락(`POST /api/v1/profiles/shares/accept`), 공유 보호자 목록 조회(`GET /api/v1/profiles/{profileId}/shares`), 권한 및 알림 설정 수정(`PATCH /api/v1/profiles/{profileId}/shares/{shareId}`), 공유 회수/탈퇴(`DELETE /api/v1/profiles/{profileId}/shares/{shareId}`) API 구현
+  - [x] 만료된 초대 코드(`inviteExpiresAt`) 및 중복 수락 예외 처리, `VIEWER`의 쓰기 요청 차단(`403 FORBIDDEN`) 단위 테스트 통과
+
+### 진행 결과 및 판단 이력
+1. **고유 초대 코드 발급 및 만료·중복 수락 검증 (`domain/profile/service/ProfileShareService`)**:
+   - `createInvite()`: `ProfileAccessValidator.validateOwner`로 소유자 권한을 검증한 뒤 `SecureRandom` 기반 `PL-XXXX-XXXX` 형식의 고유 초대 코드를 생성하고, `validHours`(기본 24시간) 만료 시각(`inviteExpiresAt`)과 `PENDING` 상태로 저장함.
+   - `acceptInvite()`: 대소문자/공백 정규화 후 `PENDING` 상태 및 `inviteExpiresAt` 유효성을 검증(위반 시 `400 SHARE_INVITE_INVALID`)하고, 소유자 본인 또는 이미 `ACCEPTED` 상태인 회원의 중복 수락 시 `409 SHARE_ALREADY_MEMBER`를 반환함. 과거 `REVOKED` 이력이 남아 있는 회원이 재초대를 수락할 때는 기존 `REVOKED` 레코드를 먼저 정리하여 `(profile_id, shared_user_id)` Unique 제약 충돌을 방지함.
+2. **공유 목록 조회 및 소유자/공유자 역할별 수정·해제 분리 (`domain/profile/{service,controller}`)**:
+   - `getProfileShares()`: `VIEWER` 이상 권한을 가진 사용자에게 `ACCEPTED` 및 만료 전 `PENDING` 목록을 반환하되, 대기 중인 `inviteCode`는 `OWNER` 조회 시에만 노출하여 열람 전용 보호자를 통한 초대 코드 유출을 차단함.
+   - `updateProfileShare()`: `OWNER`는 `shareRole`(`CAREGIVER_EDITOR` | `VIEWER`) 및 `receiveMissedAlert`를 모두 변경할 수 있고, 공유받은 본인(`sharedUser`)은 자신의 `receiveMissedAlert`만 변경 가능하도록 구현함(공유자가 `shareRole` 변경 요청 시 `403 PROFILE_OWNER_ONLY`).
+   - `revokeOrLeaveShare()`: `OWNER` 또는 공유받은 본인이 호출 시 `share.revoke()`(`status = REVOKED`)로 전환함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-10
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`@WebMvcTest`, Mockito)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat clean test check
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL` (전체 16개 테스트 클래스, 73개 테스트 케이스 중 통과 73, 실패 0, 건너뜀 0)
+  - `ProfileShareServiceTest` (7건 통과): 초대 코드 발급(`PL-XXXX-XXXX`), 정상 수락(`ACCEPTED`), 만료 코드(`400 SHARE_INVITE_INVALID`), 소유자/중복 수락(`409 SHARE_ALREADY_MEMBER`), 목록 조회 시 만료 필터링 및 비소유자 `inviteCode` 마스킹, `OWNER`/공유자 본인 수정 권한 분리(`403 PROFILE_OWNER_ONLY`), 공유 회수/탈퇴(`REVOKED`) 및 제3자 차단(`403 PROFILE_ACCESS_DENIED`) 검증
+  - `ProfileShareControllerTest` (5건 통과): 5개 공유 API 엔드포인트 HTTP 상태 코드(`201`, `200`, `403`) 및 JSON 응답 규격 검증
+- **증거 경로**:
+  - 도메인 코드: `src/main/java/com/phillog/domain/profile/{repository,dto,service,controller}/`
+  - 테스트 코드: `src/test/java/com/phillog/domain/profile/service/ProfileShareServiceTest.java`, `src/test/java/com/phillog/domain/profile/controller/ProfileShareControllerTest.java`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: `ProfileShareService` 단위 테스트, `ProfileShareController` Security 슬라이스 테스트 및 전체 73개 테스트 통과 확인 완료.
+  - 미실행 사항: 회원가입부터 프로필 공유까지의 전체 E2E RBAC 시나리오 통합 테스트는 `TASK-P02-QA-01`에서 수행 예정.

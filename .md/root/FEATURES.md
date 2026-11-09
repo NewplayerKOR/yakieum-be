@@ -22,6 +22,7 @@
 | **Auth & User** | 카카오/구글 OAuth2 소셜 로그인 | 프론트엔드 인가 코드(`authorizationCode`)로 카카오/구글 사용자 정보를 조회하고 미가입 회원은 기본 `SELF` 프로필과 함께 자동 가입 처리 후 JWT 및 `HttpOnly` Refresh 쿠키 발급 | `POST /api/v1/auth/oauth2/{provider}` | `AuthController.java`, `AuthService.java`, `KakaoOAuth2Client.java`, `GoogleOAuth2Client.java` | 개발 자체 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
 | **Auth & User** | 내 계정 정보 조회 및 수정 | 인증된 사용자의 계정 정보(`email`, `name`, `authProvider`, `pushEnabled`, `timezone`) 조회 및 부분 수정 | `GET /api/v1/users/me`, `PATCH /api/v1/users/me` | `UserController.java`, `UserService.java` | 개발 자체 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
 | **Profile & Share** | 다중 복용 대상자 프로필 CRUD 및 생활 슬롯 설정 | 본인·부모님·자녀 등 복용 대상자별 프로필 생성, 소유+공유 프로필 목록 조회, 상세 조회, 생활 시간대 슬롯(`morning`, `lunch`, `dinner`, `bedtime`) 및 미복용 유예 시간(`missedThresholdMinutes`) 수정, 삭제(기본 `SELF` 삭제 차단) 및 권한 검증(`ProfileAccessValidator`) 제공 | `POST /api/v1/profiles`, `GET /api/v1/profiles`, `GET /api/v1/profiles/{profileId}`, `PATCH /api/v1/profiles/{profileId}`, `DELETE /api/v1/profiles/{profileId}` | `ProfileController.java`, `ProfileService.java`, `ProfileAccessValidator.java` | 개발 자체 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
+| **Profile & Share** | 보호자 간 프로필 공유 초대 코드 및 권한 관리 | 초대 코드(`PL-XXXX-XXXX`) 발급·수락, 공유 보호자 목록 조회, 공유 권한(`CAREGIVER_EDITOR`, `VIEWER`) 및 미복용 알림 수신 여부(`receiveMissedAlert`) 수정, 공유 회수/나가기(`REVOKED`) 제공 | `POST /api/v1/profiles/{profileId}/shares/invite`, `POST /api/v1/profiles/shares/accept`, `GET /api/v1/profiles/{profileId}/shares`, `PATCH /api/v1/profiles/{profileId}/shares/{shareId}`, `DELETE /api/v1/profiles/{profileId}/shares/{shareId}` | `ProfileShareController.java`, `ProfileShareService.java` | 개발 자체 검증 완료 ([TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)) |
 
 ---
 
@@ -29,6 +30,7 @@
 
 ### 2026-11-09
 
+- `TASK-P02-DEV-04`: 보호자 간 프로필 공유(`ProfileShare`) 초대 코드 발급·수락, 공유 보호자 목록 조회, 권한(`CAREGIVER_EDITOR`/`VIEWER`) 및 미복용 알림 설정 수정, 공유 회수/나가기 API 구현 완료.
 - `TASK-P02-DEV-03`: 다중 복용 대상자 프로필(`Profile`) CRUD, 생활 시간대 슬롯(`morning`, `lunch`, `dinner`, `bedtime`) 기준 시각 설정 API 및 프로필 접근 권한 검증기(`ProfileAccessValidator`) 구현 완료.
 - `TASK-P02-DEV-02`: 카카오(`KAKAO`) 및 구글(`GOOGLE`) OAuth2 인가 코드 교환 소셜 로그인 API(`POST /api/v1/auth/oauth2/{provider}`) 및 미가입자 자동 회원가입(기본 `SELF` 프로필 생성) 구현 완료.
 - `TASK-P02-DEV-01`: Stateless JWT 기반 Spring Security 7 인증/인가 필터 체인, Redis Refresh Token 회전(Rotation), 이메일 회원가입(기본 `SELF` 프로필 자동 생성)·로그인·토큰 재발급·로그아웃 및 내 계정 조회/수정 API 구현 완료.

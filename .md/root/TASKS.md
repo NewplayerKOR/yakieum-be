@@ -38,18 +38,6 @@
 
 ### [DEV]
 
-#### Phase 02: 인증/인가 및 다중 프로필·공유 관리
-
-- [ ] `TASK-P02-DEV-04` 보호자 간 프로필 공유(`ProfileShare`) 초대 코드 및 권한 관리 API 구현
-  - 우선순위: P1
-  - Phase: 02
-  - 담당: DEV
-  - 선행 조건: `TASK-P02-DEV-03`
-  - 목표: 초대 코드를 통해 다른 보호자(배우자, 형제, 간병인)에게 프로필을 공유하고 권한(`CAREGIVER_EDITOR`, `VIEWER`) 및 미복용 알림 수신 여부를 관리하는 API를 구현한다.
-  - 완료 기준(DoD):
-    - 초대 코드 생성(`POST /api/v1/profiles/{profileId}/shares/invite`), 초대 코드 수락(`POST /api/v1/profiles/shares/accept`), 공유 보호자 목록 조회(`GET /api/v1/profiles/{profileId}/shares`), 권한 및 알림 설정 수정(`PATCH /api/v1/profiles/{profileId}/shares/{shareId}`), 공유 회수/탈퇴(`DELETE /api/v1/profiles/{profileId}/shares/{shareId}`) API 구현
-    - 만료된 초대 코드(`inviteExpiresAt`) 및 중복 수락 예외 처리, `VIEWER`의 쓰기 요청 차단(`403 FORBIDDEN`) 단위 테스트 통과
-
 #### Phase 03: 공공데이터 의약품 연동, 복용약 및 하이브리드 스케줄·복약 체크
 
 - [ ] `TASK-P03-DEV-01` 식약처 'e약은요' 공공데이터 OpenAPI 연동 및 `DrugCache`(JSONB) 캐싱 구현
@@ -169,6 +157,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P02-DEV-04` 보호자 간 프로필 공유(`ProfileShare`) 초대 코드 및 권한 관리 API 구현 (완료일: 2026-11-09)
+  - 핵심 결과: 보호자 공유 초대 코드 발급(`PL-XXXX-XXXX`, `POST /api/v1/profiles/{profileId}/shares/invite`), 초대 수락(`POST /api/v1/profiles/shares/accept`), 공유 보호자 목록 조회(`GET /api/v1/profiles/{profileId}/shares`), 권한 및 미복용 알림 수신 수정(`PATCH .../{shareId}`), 공유 회수/나가기(`DELETE .../{shareId}`) API(`ProfileShareController`, `ProfileShareService`)를 구현함.
+  - 검증 범위: `ProfileShareServiceTest`, `ProfileShareControllerTest` 12개 테스트 케이스 신규 추가, 전체 16개 테스트 클래스 73개 케이스 100% 통과(통과 73, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
+
 - [x] `TASK-P02-DEV-03` 다중 프로필(`Profile`) CRUD 및 생활 슬롯 기준 시각 설정 API 구현 (완료일: 2026-11-09)
   - 핵심 결과: 프로필 접근 권한 검증 컴포넌트(`ProfileAccessValidator`: `OWNER`, `CAREGIVER_EDITOR`, `VIEWER`), 연령대 주의 대상 판정(`AgeGroupWarningTarget`), 다중 프로필 생성·목록 조회(소유+공유 합산)·상세 조회·부분 수정·삭제(`SELF` 기본 프로필 삭제 차단) API(`ProfileController`, `ProfileService`)를 구현함.
   - 검증 범위: `ProfileAccessValidatorTest`, `ProfileServiceTest`, `ProfileControllerTest` 16개 테스트 케이스 신규 추가, 전체 14개 테스트 클래스 61개 케이스 100% 통과(통과 61, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
@@ -187,11 +180,6 @@
 - [x] `TASK-P01-DEV-02` 핵심 도메인 엔티티 및 PostgreSQL 18 DDL 매핑 구현 (완료일: 2026-11-09)
   - 핵심 결과: 도메인별 하위 계층(`entity`, `repository`) 분리 구조로 7개 핵심 JPA 엔티티(`User`, `Profile`, `ProfileShare`, `DrugCache`, `Medication`, `IntakeSchedule`, `IntakeLog`), 10개 Enum, 7개 Spring Data JPA Repository(`JOIN FETCH` 및 `JpaSpecificationExecutor` 포함)를 구현함.
   - 검증 범위: `@DataJpaTest` 슬라이스 테스트 4개 포함 전체 JUnit 5 테스트 5개 클래스 15개 케이스 100% 통과(통과 15, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
-  - 원문 링크: [TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)
-
-- [x] `TASK-P01-QA-01` 로컬 개발 인프라(`docker-compose.yml`) 구성, Gradle 테스트 환경 점검 및 CI 파이프라인 구축 (완료일: 2026-11-09)
-  - 핵심 결과: PostgreSQL 18 + Redis 7 기반 `docker-compose.yml` 구성, Java 25 / Gradle 기반 GitHub Actions CI 워크플로(`.github/workflows/ci.yml`) 작성, `build.gradle.kts` 테스트 로깅 강화 및 전체 `WebApplicationContext` 기반 통합 QA 테스트(`PhillLogBackApplicationTests`) 보강을 완료함.
-  - 검증 범위: `docker compose --env-file .env.example config` 정합성 검증 완료 및 `SPRING_PROFILES_ACTIVE=test` 격리 환경에서 `./gradlew clean test check --no-daemon` 성공, JUnit 5 테스트 4개 클래스 11개 케이스 전체 통과(통과 11, 실패 0, 건너뜀 0) 확인 완료 (로컬 Docker 데몬 미실행으로 실 컨테이너 기동 및 원격 GitHub Actions 러너 실행은 미실행).
   - 원문 링크: [TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)
 
 ---

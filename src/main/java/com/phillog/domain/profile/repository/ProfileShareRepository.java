@@ -15,6 +15,31 @@ public interface ProfileShareRepository extends JpaRepository<ProfileShare, Long
 
 	Optional<ProfileShare> findByInviteCode(String inviteCode);
 
+	boolean existsByInviteCode(String inviteCode);
+
+	@Query("""
+			SELECT ps
+			FROM ProfileShare ps
+			JOIN FETCH ps.profile p
+			JOIN FETCH p.ownerUser
+			WHERE ps.inviteCode = :inviteCode
+			""")
+	Optional<ProfileShare> findWithProfileAndOwnerByInviteCode(@Param("inviteCode") String inviteCode);
+
+	@Query("""
+			SELECT ps
+			FROM ProfileShare ps
+			JOIN FETCH ps.profile p
+			JOIN FETCH p.ownerUser
+			LEFT JOIN FETCH ps.sharedUser
+			WHERE ps.id = :shareId
+			  AND ps.profile.id = :profileId
+			""")
+	Optional<ProfileShare> findWithDetailsByIdAndProfileId(
+			@Param("shareId") Long shareId,
+			@Param("profileId") Long profileId
+	);
+
 	Optional<ProfileShare> findByProfileIdAndSharedUserId(Long profileId, Long sharedUserId);
 
 	Optional<ProfileShare> findByProfileIdAndSharedUserIdAndStatus(
