@@ -23,6 +23,10 @@ public interface ProfileShareRepository extends JpaRepository<ProfileShare, Long
 			ShareStatus status
 	);
 
+	boolean existsByProfileIdAndStatus(Long profileId, ShareStatus status);
+
+	void deleteByProfileId(Long profileId);
+
 	@Query("""
 			SELECT ps
 			FROM ProfileShare ps

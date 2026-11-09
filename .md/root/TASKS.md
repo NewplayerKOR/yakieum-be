@@ -40,16 +40,6 @@
 
 #### Phase 02: 인증/인가 및 다중 프로필·공유 관리
 
-- [ ] `TASK-P02-DEV-03` 다중 프로필(`Profile`) CRUD 및 생활 슬롯 기준 시각 설정 API 구현
-  - 우선순위: P1
-  - Phase: 02
-  - 담당: DEV
-  - 선행 조건: `TASK-P02-DEV-01`
-  - 목표: 단일 계정 내 본인·부모님·자녀 등 다중 복용 대상자 프로필을 생성·관리하고 프로필별 생활 시간대 슬롯(`morning`, `lunch`, `dinner`, `bedtime`)과 미복용 판정 유예 시간을 설정하는 API를 구현한다.
-  - 완료 기준(DoD):
-    - 프로필 생성(`POST /api/v1/profiles`), 목록 조회(`GET /api/v1/profiles` - 소유 및 공유받은 프로필 포함), 상세 조회(`GET /api/v1/profiles/{profileId}`), 수정(`PATCH /api/v1/profiles/{profileId}`), 삭제(`DELETE /api/v1/profiles/{profileId}` - 기본 `SELF` 삭제 차단) API 구현
-    - 프로필 접근 권한 검증 컴포넌트(`ProfileAccessValidator`: 소유자 및 공유 권한 확인) 구현 및 단위 테스트 통과
-
 - [ ] `TASK-P02-DEV-04` 보호자 간 프로필 공유(`ProfileShare`) 초대 코드 및 권한 관리 API 구현
   - 우선순위: P1
   - Phase: 02
@@ -179,6 +169,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P02-DEV-03` 다중 프로필(`Profile`) CRUD 및 생활 슬롯 기준 시각 설정 API 구현 (완료일: 2026-11-09)
+  - 핵심 결과: 프로필 접근 권한 검증 컴포넌트(`ProfileAccessValidator`: `OWNER`, `CAREGIVER_EDITOR`, `VIEWER`), 연령대 주의 대상 판정(`AgeGroupWarningTarget`), 다중 프로필 생성·목록 조회(소유+공유 합산)·상세 조회·부분 수정·삭제(`SELF` 기본 프로필 삭제 차단) API(`ProfileController`, `ProfileService`)를 구현함.
+  - 검증 범위: `ProfileAccessValidatorTest`, `ProfileServiceTest`, `ProfileControllerTest` 16개 테스트 케이스 신규 추가, 전체 14개 테스트 클래스 61개 케이스 100% 통과(통과 61, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_02.md](archive/TASKS_PHASE_02.md)
+
 - [x] `TASK-P02-DEV-02` 카카오/구글 OAuth2 소셜 로그인 연동 API 구현 (완료일: 2026-11-09)
   - 핵심 결과: `OAuth2Properties` 및 전략 패턴 기반 `KakaoOAuth2Client`·`GoogleOAuth2Client` 구현, 소셜 사용자 조회 및 미가입자 자동 회원가입(기본 `SELF` 프로필 생성)·JWT 발급(`AuthService.oauth2Login`), `POST /api/v1/auth/oauth2/{provider}` 엔드포인트(`AuthController`)를 구현함.
   - 검증 범위: `MockRestServiceServer` 기반 OAuth2 클라이언트 단위 테스트 및 서비스·컨트롤러 테스트 8개 신규 추가, 전체 11개 테스트 클래스 45개 케이스 100% 통과(통과 45, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
@@ -197,11 +192,6 @@
 - [x] `TASK-P01-QA-01` 로컬 개발 인프라(`docker-compose.yml`) 구성, Gradle 테스트 환경 점검 및 CI 파이프라인 구축 (완료일: 2026-11-09)
   - 핵심 결과: PostgreSQL 18 + Redis 7 기반 `docker-compose.yml` 구성, Java 25 / Gradle 기반 GitHub Actions CI 워크플로(`.github/workflows/ci.yml`) 작성, `build.gradle.kts` 테스트 로깅 강화 및 전체 `WebApplicationContext` 기반 통합 QA 테스트(`PhillLogBackApplicationTests`) 보강을 완료함.
   - 검증 범위: `docker compose --env-file .env.example config` 정합성 검증 완료 및 `SPRING_PROFILES_ACTIVE=test` 격리 환경에서 `./gradlew clean test check --no-daemon` 성공, JUnit 5 테스트 4개 클래스 11개 케이스 전체 통과(통과 11, 실패 0, 건너뜀 0) 확인 완료 (로컬 Docker 데몬 미실행으로 실 컨테이너 기동 및 원격 GitHub Actions 러너 실행은 미실행).
-  - 원문 링크: [TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)
-
-- [x] `TASK-P01-DEV-01` Spring Boot 4.1.2 + Java 25 백엔드 프로젝트 빌드 검증 및 기본 개발 환경 구성 (완료일: 2026-11-09)
-  - 핵심 결과: `.gitignore` 보안 강화, `.env.example` 및 `application.yaml`(PostgreSQL 18/Redis 및 `test` 프로파일 H2 PostgreSQL 호환 모드) 설정, 공통 모듈(`BaseTimeEntity`, `ApiResponse<T>`, `PageResponse<T>`, 23개 `ErrorCode`, `BusinessException`, `GlobalExceptionHandler`) 및 헬스체크 API(`GET /api/health`)를 구현함.
-  - 검증 범위: `./gradlew clean build` 성공 및 JUnit 5 단위 테스트 9개 전체 통과(통과 9, 실패 0, 건너뜀 0) 확인 완료 (Docker 컨테이너 실연동은 `TASK-P01-QA-01` 대상).
   - 원문 링크: [TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)
 
 ---

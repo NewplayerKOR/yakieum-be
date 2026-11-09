@@ -12,6 +12,10 @@ import org.springframework.data.repository.query.Param;
  */
 public interface MedicationRepository extends JpaRepository<Medication, Long> {
 
+	long countByProfileIdAndActiveTrue(Long profileId);
+
+	void deleteByProfileId(Long profileId);
+
 	@Query("""
 			SELECT m
 			FROM Medication m

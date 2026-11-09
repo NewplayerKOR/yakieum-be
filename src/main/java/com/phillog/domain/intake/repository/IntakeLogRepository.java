@@ -22,6 +22,8 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 
 	Optional<IntakeLog> findByScheduleIdAndScheduledDate(Long scheduleId, LocalDate scheduledDate);
 
+	void deleteByProfileId(Long profileId);
+
 	@Query("""
 			SELECT l
 			FROM IntakeLog l

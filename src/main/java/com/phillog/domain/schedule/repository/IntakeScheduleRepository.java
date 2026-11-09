@@ -16,6 +16,8 @@ public interface IntakeScheduleRepository extends JpaRepository<IntakeSchedule, 
 
 	List<IntakeSchedule> findByMedicationId(Long medicationId);
 
+	void deleteByProfileId(Long profileId);
+
 	@Query("""
 			SELECT s
 			FROM IntakeSchedule s

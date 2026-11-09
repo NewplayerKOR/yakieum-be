@@ -133,3 +133,47 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: `MockRestServiceServer` 기반 외부 OAuth2 API 교환 단위 테스트, 서비스 자동 가입/기존 회원 분기 단위 테스트, Security 필터 체인 슬라이스 테스트 및 전체 Gradle `check` 빌드 완료.
   - 미실행 사항: 실제 외부 카카오/구글 운영 OAuth2 서버와의 실네트워크 연동은 프론트엔드 인가 코드 발급이 필요하므로 Mock 서버로 격리 검증함.
+
+---
+
+## [x] `TASK-P02-DEV-03` 다중 프로필(`Profile`) CRUD 및 생활 슬롯 기준 시각 설정 API 구현
+
+- **우선순위**: P1
+- **Phase**: 02
+- **담당**: DEV
+- **선행 조건**: `TASK-P02-DEV-01` (완료)
+- **완료일**: 2026-11-09
+- **목표**: 단일 계정 내 본인·부모님·자녀 등 다중 복용 대상자 프로필을 생성·관리하고 프로필별 생활 시간대 슬롯(`morning`, `lunch`, `dinner`, `bedtime`)과 미복용 판정 유예 시간을 설정하는 API를 구현한다.
+- **완료 기준(DoD)**:
+  - [x] 프로필 생성(`POST /api/v1/profiles`), 목록 조회(`GET /api/v1/profiles` - 소유 및 공유받은 프로필 포함), 상세 조회(`GET /api/v1/profiles/{profileId}`), 수정(`PATCH /api/v1/profiles/{profileId}`), 삭제(`DELETE /api/v1/profiles/{profileId}` - 기본 `SELF` 삭제 차단) API 구현
+  - [x] 프로필 접근 권한 검증 컴포넌트(`ProfileAccessValidator`: 소유자 및 공유 권한 확인) 구현 및 단위 테스트 통과
+
+### 진행 결과 및 판단 이력
+1. **프로필 접근 권한 검증기(`ProfileAccessValidator`) 및 역할/연령대 모델 구현 (`domain/profile/entity`, `domain/profile/service`)**:
+   - `ProfileRole`(`OWNER`, `CAREGIVER_EDITOR`, `VIEWER`)을 도입하여 소유자 여부와 `ProfileShare`(`ACCEPTED`)의 `ShareRole`을 통합 판별하고, `validateViewerOrAbove`, `validateEditorOrAbove`, `validateOwner` 3단계 검증 메서드를 구현함.
+   - `AgeGroupWarningTarget`(`CHILD`: 만 12세 미만, `SENIOR`: 만 65세 이상, `ADULT`: 일반 성인, `UNKNOWN`: 생년월일 미입력)을 구현하여 생년월일로부터 만 나이와 연령대 주의 대상을 일관되게 산출함.
+2. **다중 프로필 CRUD 및 생활 시간대 슬롯 설정 API 구현 (`domain/profile/{dto,service,controller}`)**:
+   - `POST /api/v1/profiles`: 슬롯 시각 미입력 시 기본값(`08:00`, `12:30`, `18:30`, `22:30`)과 `missedThresholdMinutes`(`120`분)를 자동 적용하여 생성함.
+   - `GET /api/v1/profiles`: 내 소유 프로필(`myRole = OWNER`)과 공유 수락(`ACCEPTED`) 프로필(`myRole = CAREGIVER_EDITOR | VIEWER`)을 합산 조회하며, 각 프로필의 `isShared`, `ownerName`, `activeMedicationCount`를 함께 반환함.
+   - `GET /api/v1/profiles/{profileId}` (`VIEWER` 이상) 및 `PATCH /api/v1/profiles/{profileId}` (`EDITOR` 이상)를 구현하고, `LocalTime` 필드를 `HH:mm:ss` 형식으로 직렬화함.
+   - `DELETE /api/v1/profiles/{profileId}` (`OWNER` 전용): 기본 본인(`RelationshipType.SELF`) 프로필 삭제 시 `PROFILE_SELF_DELETE_FORBIDDEN`(`400`) 예외로 차단하며, 일반 가족 프로필 삭제 시 연관 하위 엔티티(`IntakeLog`, `IntakeSchedule`, `Medication`, `ProfileShare`)를 순차 정리한 뒤 삭제하도록 구현함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-09
+- **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`@WebMvcTest`, Mockito)
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat clean test check
+  ```
+- **실제 결과**: `BUILD SUCCESSFUL` (전체 14개 테스트 클래스, 61개 테스트 케이스 중 통과 61, 실패 0, 건너뜀 0)
+  - `ProfileAccessValidatorTest` (5건 통과): `OWNER`, `CAREGIVER_EDITOR`, `VIEWER`, 무권한 제3자(`403 PROFILE_ACCESS_DENIED`), 비소유자(`403 PROFILE_OWNER_ONLY`), 미존재 프로필(`404 PROFILE_NOT_FOUND`) 검증
+  - `ProfileServiceTest` (6건 통과): 슬롯 기본값 및 연령대(`SENIOR`, `CHILD`, `ADULT`, `UNKNOWN`) 계산, 소유+공유 프로필 합산 목록 조회, 부분 수정(`PATCH`), `SELF` 프로필 삭제 차단(`400`) 및 일반 프로필 삭제 검증
+  - `ProfileControllerTest` (5건 통과): 5개 엔드포인트(`POST`, `GET` 목록, `GET` 상세, `PATCH`, `DELETE`) HTTP 상태 코드 및 JSON 응답(`HH:mm:ss` 슬롯 포맷 등) 검증
+- **증거 경로**:
+  - 도메인 코드: `src/main/java/com/phillog/domain/profile/{entity,repository,dto,service,controller}/`
+  - 테스트 코드: `src/test/java/com/phillog/domain/profile/service/ProfileAccessValidatorTest.java`, `src/test/java/com/phillog/domain/profile/service/ProfileServiceTest.java`, `src/test/java/com/phillog/domain/profile/controller/ProfileControllerTest.java`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: `ProfileAccessValidator`, `ProfileService` 단위 테스트, `ProfileController` Security 슬라이스 테스트 및 전체 회귀 테스트 통과 확인 완료.
+  - 미실행 사항: 초대 코드 발급·수락 API(`TASK-P02-DEV-04`) 및 공유 시나리오 전체 통합 테스트(`TASK-P02-QA-01`)는 후속 작업에서 수행 예정.
