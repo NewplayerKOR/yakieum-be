@@ -15,8 +15,8 @@
 
 | 도메인 / 분류 | 기능명 | 설명 | 엔드포인트 / 컴포넌트 | 주요 파일 | 상태 |
 |---|---|---|---|---|---|
-| **System / Common** | 서버 헬스체크 API | 서버 구동 상태(`UP`) 및 서비스 식별자(`phill-log-back`)를 표준 `ApiResponse` 규격으로 반환 | `GET /api/health` | `HealthController.java` | 개발 자체 검증 완료 ([TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)) |
-| **System / Common** | 공통 응답 및 전역 예외 처리 | 모든 API의 성공/실패 단일 JSON 포맷(`ApiResponse<T>`, `PageResponse<T>`) 및 23개 표준 `ErrorCode` 기반 예외 응답 제공 | `GlobalExceptionHandler`, `ApiResponse`, `ErrorCode` | `ApiResponse.java`, `PageResponse.java`, `ErrorCode.java`, `GlobalExceptionHandler.java` | 개발 자체 검증 완료 ([TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)) |
+| **System / Common** | 서버 헬스체크 API | 서버 구동 상태(`UP`) 및 서비스 식별자(`phill-log-back`)를 표준 `ApiResponse` 규격으로 반환 | `GET /api/health` | `HealthController.java` | 독립 QA 검증 완료 ([TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)) |
+| **System / Common** | 공통 응답 및 전역 예외 처리 | 모든 API의 성공/실패 단일 JSON 포맷(`ApiResponse<T>`, `PageResponse<T>`) 및 23개 표준 `ErrorCode` 기반 예외 응답 제공 | `GlobalExceptionHandler`, `ApiResponse`, `ErrorCode` | `ApiResponse.java`, `PageResponse.java`, `ErrorCode.java`, `GlobalExceptionHandler.java` | 독립 QA 검증 완료 ([TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)) |
 
 ---
 
@@ -24,6 +24,7 @@
 
 ### 2026-11-09
 
+- `TASK-P01-QA-01`: 로컬 컨테이너 인프라(`docker-compose.yml`), GitHub Actions CI(`.github/workflows/ci.yml`) 구축 및 헬스체크/전역 예외 처리 통합 QA 검증 완료.
 - `TASK-P01-DEV-01`: 시스템 헬스체크 API(`GET /api/health`), 공통 응답 래퍼(`ApiResponse<T>`, `PageResponse<T>`), 공통 감사 엔티티(`BaseTimeEntity`) 및 전역 예외 처리기(`GlobalExceptionHandler`) 구현 완료.
 
 ### v0.0.0 (초기화)

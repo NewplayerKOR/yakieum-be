@@ -43,4 +43,9 @@ tasks.withType<JavaCompile> {
 tasks.withType<Test> {
 	useJUnitPlatform()
 	systemProperty("file.encoding", "UTF-8")
+	testLogging {
+		events("passed", "skipped", "failed")
+		showStandardStreams = false
+		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+	}
 }

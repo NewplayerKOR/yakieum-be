@@ -78,14 +78,17 @@
 
 ### 요구 사양
 - JDK 25 이상
-- PostgreSQL 18 이상
+- Docker & Docker Compose (PostgreSQL 18 + Redis 7 로컬 컨테이너 구동용)
 
 ### 주요 명령어
 ```bash
+# 로컬 인프라(PostgreSQL 18 + Redis 7) 컨테이너 실행
+docker compose --env-file .env.example up -d
+
 # 프로젝트 빌드
 ./gradlew build
 
-# 단위 및 통합 테스트 실행
+# 단위 및 통합 테스트 실행 (H2 PostgreSQL 호환 모드 격리 실행)
 ./gradlew test
 
 # 로컬 개발 서버 실행

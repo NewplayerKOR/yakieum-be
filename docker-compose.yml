@@ -1,0 +1,53 @@
+name: phill-log-local
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: phillog-postgres
+    restart: unless-stopped
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${DB_NAME:-phillog}
+      POSTGRES_USER: ${DB_USERNAME:-phillog_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change_me_local_db_password}
+      TZ: Asia/Seoul
+      PGTZ: Asia/Seoul
+    volumes:
+      - phillog_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: phillog-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    command: >
+      sh -c '
+      if [ -n "$$REDIS_PASSWORD" ]; then
+        exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+      else
+        exec redis-server --appendonly yes
+      fi
+      '
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      TZ: Asia/Seoul
+    volumes:
+      - phillog_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "if [ -n \"$$REDIS_PASSWORD\" ]; then redis-cli -a \"$$REDIS_PASSWORD\" ping; else redis-cli ping; fi | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  phillog_postgres_data:
+  phillog_redis_data:

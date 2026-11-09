@@ -180,17 +180,6 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P01-QA-01` 로컬 개발 인프라(`docker-compose.yml`) 구성, Gradle 테스트 환경 점검 및 CI 파이프라인 구축
-  - 우선순위: P2
-  - Phase: 01
-  - 담당: QA_DEVOPS
-  - 선행 조건: `TASK-P01-DEV-01`
-  - 목표: PostgreSQL 18 및 Redis 로컬 개발용 Docker Compose 환경을 구성하고, Java 25 / Gradle Kotlin DSL 기반 자동화 테스트 및 GitHub Actions CI 워크플로를 구축한다.
-  - 완료 기준(DoD):
-    - `docker-compose.yml` (PostgreSQL 18 + Redis 7+) 및 `.env.example` 정합성 검증
-    - `./gradlew test` 및 `./gradlew check` 정상 실행 확인, 테스트 통과·실패·건너뜀 수 기록
-    - `.github/workflows/ci.yml` 작성 및 환경 변수 격리 검증 완료
-
 - [ ] `TASK-P02-QA-01` 인증(JWT/OAuth2) 및 다중 프로필·공유 권한(RBAC) 통합 테스트 검증
   - 우선순위: P1
   - Phase: 02
@@ -225,6 +214,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P01-QA-01` 로컬 개발 인프라(`docker-compose.yml`) 구성, Gradle 테스트 환경 점검 및 CI 파이프라인 구축 (완료일: 2026-11-09)
+  - 핵심 결과: PostgreSQL 18 + Redis 7 기반 `docker-compose.yml` 구성, Java 25 / Gradle 기반 GitHub Actions CI 워크플로(`.github/workflows/ci.yml`) 작성, `build.gradle.kts` 테스트 로깅 강화 및 전체 `WebApplicationContext` 기반 통합 QA 테스트(`PhillLogBackApplicationTests`) 보강을 완료함.
+  - 검증 범위: `docker compose --env-file .env.example config` 정합성 검증 완료 및 `SPRING_PROFILES_ACTIVE=test` 격리 환경에서 `./gradlew clean test check --no-daemon` 성공, JUnit 5 테스트 4개 클래스 11개 케이스 전체 통과(통과 11, 실패 0, 건너뜀 0) 확인 완료 (로컬 Docker 데몬 미실행으로 실 컨테이너 기동 및 원격 GitHub Actions 러너 실행은 미실행).
+  - 원문 링크: [TASKS_PHASE_01.md](archive/TASKS_PHASE_01.md)
 
 - [x] `TASK-P01-DEV-01` Spring Boot 4.1.2 + Java 25 백엔드 프로젝트 빌드 검증 및 기본 개발 환경 구성 (완료일: 2026-11-09)
   - 핵심 결과: `.gitignore` 보안 강화, `.env.example` 및 `application.yaml`(PostgreSQL 18/Redis 및 `test` 프로파일 H2 PostgreSQL 호환 모드) 설정, 공통 모듈(`BaseTimeEntity`, `ApiResponse<T>`, `PageResponse<T>`, 23개 `ErrorCode`, `BusinessException`, `GlobalExceptionHandler`) 및 헬스체크 API(`GET /api/health`)를 구현함.

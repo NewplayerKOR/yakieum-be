@@ -94,3 +94,57 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: Gradle 전체 빌드(`compileJava`, `bootJar`, `test`, `check`), H2 PostgreSQL 호환 모드 기반 컨텍스트 로드, 헬스체크 API 및 글로벌 예외 처리 슬라이스/단위 테스트 검증 완료.
   - 미실행 사항: 실제 Docker Compose 기반 PostgreSQL 18 및 Redis 컨테이너 구동 연동 검증은 `TASK-P01-QA-01` 범위이므로 본 작업에서는 수행하지 않음.
+
+
+---
+
+## [x] `TASK-P01-QA-01` 로컬 개발 인프라(`docker-compose.yml`) 구성, Gradle 테스트 환경 점검 및 CI 파이프라인 구축
+
+- **우선순위**: P2
+- **Phase**: 01
+- **담당**: QA_DEVOPS
+- **선행 조건**: `TASK-P01-DEV-01` (완료)
+- **완료일**: 2026-11-09
+- **목표**: PostgreSQL 18 및 Redis 로컬 개발용 Docker Compose 환경을 구성하고, Java 25 / Gradle Kotlin DSL 기반 자동화 테스트 및 GitHub Actions CI 워크플로를 구축한다.
+- **완료 기준(DoD)**:
+  - [x] `docker-compose.yml` (PostgreSQL 18 + Redis 7+) 및 `.env.example` 정합성 검증
+  - [x] `./gradlew test` 및 `./gradlew check` 정상 실행 확인, 테스트 통과·실패·건너뜀 수 기록
+  - [x] `.github/workflows/ci.yml` 작성 및 환경 변수 격리 검증 완료
+
+### 진행 결과 및 판단 이력
+1. **로컬 개발 컨테이너 인프라(`docker-compose.yml`) 구성 및 환경 변수 정합성 확보**:
+   - `postgres:18-alpine`(`phillog-postgres`) 및 `redis:7-alpine`(`phillog-redis`) 서비스를 정의하고, `.env.example` 및 `src/main/resources/application.yaml`의 환경 변수 키(`DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_PORT`, `REDIS_PASSWORD`) 및 기본값과 100% 일치하도록 구성함.
+   - 컨테이너 타임존(`Asia/Seoul`), 영속 볼륨(`phillog_postgres_data`, `phillog_redis_data`), 상태 체크(`pg_isready`, `redis-cli ping`)를 설정함.
+2. **Gradle 테스트 로깅 강화 및 독립 QA 통합 테스트(`PhillLogBackApplicationTests`) 보강**:
+   - `QA_DEVOPS` 역할 제약 사항에 따라 `src/main/java` 프로덕션 코드는 일절 수정하지 않음.
+   - `build.gradle.kts`의 `tasks.withType<Test>`에 `testLogging`(`passed`, `skipped`, `failed`, `TestExceptionFormat.FULL`)을 추가하여 테스트 결과를 명확히 추적하도록 개선함.
+   - `PhillLogBackApplicationTests`를 보강하여 전체 Spring `WebApplicationContext`(`@SpringBootTest`, `@ActiveProfiles("test")`)에서 H2 PostgreSQL 호환 모드 격리, Virtual Threads(`spring.threads.virtual.enabled=true`), JPA Auditing(`DateTimeProvider`), `GET /api/health` 200 OK 응답, 그리고 `POST /api/health` 요청 시 `GlobalExceptionHandler`의 `405 Method Not Allowed` 표준 응답을 통합 검증함.
+3. **GitHub Actions CI 워크플로(`.github/workflows/ci.yml`) 구축**:
+   - `main`, `develop` 브랜치 `push`/`pull_request` 및 `workflow_dispatch` 트리거, 최소 권한(`contents: read`), 중복 실행 취소(`concurrency`), Java 25(`temurin`), `gradle/actions/setup-gradle@v4`를 적용함.
+   - `SPRING_PROFILES_ACTIVE: test` 환경 변수를 주입하여 외부 시크릿이나 `.env` 파일 없이 격리된 상태에서 `./gradlew check --no-daemon`이 실행되고 테스트 리포트 아티팩트가 업로드되도록 구성함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-09
+- **검증 방법 및 실행 명령**:
+  ```powershell
+  docker compose --env-file .env.example config
+  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  $env:SPRING_PROFILES_ACTIVE = "test"
+  .\gradlew.bat clean test check --no-daemon
+  ```
+- **실제 결과**:
+  - `docker compose --env-file .env.example config`: 종료 코드 0, PostgreSQL 18(`postgres:18-alpine`) 및 Redis 7(`redis:7-alpine`) 서비스 스키마·포트·볼륨·환경변수 치환 정합성 확인 완료.
+  - `./gradlew clean test check --no-daemon`: `BUILD SUCCESSFUL in 12s` (종료 코드 0).
+  - JUnit 5 테스트 결과 (`build/test-results/test/TEST-*.xml` 기준): 총 4개 테스트 클래스, **11개 테스트 케이스 중 통과 11, 실패 0, 건너뜀 0, 에러 0** (중복 실행 없음).
+    - `com.phillog.PhillLogBackApplicationTests`: 3 passed (통합 컨텍스트/프로파일 격리, `GET /api/health` 200 OK, `POST /api/health` 405 예외 응답 검증)
+    - `com.phillog.global.common.BaseTimeEntityTest`: 2 passed
+    - `com.phillog.global.common.HealthControllerTest`: 1 passed
+    - `com.phillog.global.error.GlobalExceptionHandlerTest`: 5 passed
+  - 환경 변수 및 UTF-8 교차 검증: `.env.example`, `docker-compose.yml`, `src/main/resources/application.yaml`, `.github/workflows/ci.yml` 간 변수 누락 없음 확인 완료.
+- **증거 경로**:
+  - 인프라 및 CI 설정: `docker-compose.yml`, `.github/workflows/ci.yml`, `.env.example`, `build.gradle.kts`, `README.md`
+  - 테스트 코드 및 리포트: `src/test/java/com/phillog/PhillLogBackApplicationTests.java`, `build/test-results/test/TEST-*.xml`, `build/reports/tests/test/index.html`
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: `docker compose config` 기반 컨테이너 명세 및 `.env.example` 변수 치환 검증, `SPRING_PROFILES_ACTIVE=test` 환경 격리 상태에서의 `./gradlew clean test check` 전체 실행 및 통합 QA 테스트 검증, GitHub Actions CI 워크플로 구성 검증 완료.
+  - 미실행 사항: 로컬 호스트 환경에서 Docker Desktop Linux Engine 데몬(`//./pipe/dockerDesktopLinuxEngine`)이 실행 중이지 않아 실제 `docker compose up -d` 컨테이너 기동과 GitHub 원격 저장소 Push 기반 Actions 러너 실행은 수행하지 않음.
