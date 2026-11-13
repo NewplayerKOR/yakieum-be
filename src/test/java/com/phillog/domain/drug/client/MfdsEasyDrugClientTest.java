@@ -156,6 +156,41 @@ class MfdsEasyDrugClientTest {
 	}
 
 	@Test
+	@DisplayName("header·body가 모두 없거나 비표준 게이트웨이 JSON 응답 수신 시 빈 결과 대신 DRUG_EXTERNAL_API_ERROR(502) 예외를 던진다")
+	void throwsDrugExternalApiErrorOnNonStandardGatewayJson() {
+		String[] nonStandardPayloads = {
+				"{}",
+				"""
+				{"OpenAPI_ServiceResponse":{"cmmMsgHeader":{"errMsg":"LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR","returnReasonCode":"22"}}}
+				""",
+				"""
+				{"header":{"resultMsg":"GATEWAY ERROR"}}
+				""",
+				"""
+				{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."}}
+				"""
+		};
+
+		for (String payload : nonStandardPayloads) {
+			RestClient.Builder builder = RestClient.builder();
+			MockRestServiceServer mockServer = MockRestServiceServer.bindTo(builder).build();
+			MfdsEasyDrugClient client = new MfdsEasyDrugClient(TEST_PROPERTIES, builder);
+
+			mockServer.expect(requestTo(Matchers.startsWith(
+							"https://apis.data.go.kr/1471000/DrbEasyDrugInfoService/getDrbEasyDrugList")))
+					.andRespond(withSuccess(payload, MediaType.APPLICATION_JSON));
+
+			assertThatThrownBy(() -> client.findByItemSeq("199201802"))
+					.as("Payload should throw DRUG_EXTERNAL_API_ERROR: %s", payload)
+					.isInstanceOf(BusinessException.class)
+					.extracting("errorCode")
+					.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
+
+			mockServer.verify();
+		}
+	}
+
+	@Test
 	@DisplayName("HTML 태그 정제 및 URL 인코딩된 인증키 디코딩 정규화가 정확히 동작한다")
 	void cleanHtmlAndNormalizeServiceKey() {
 		String rawHtml = "<p>성인은 1회 1정 복용합니다.</p><p>충분한 물과 함께<br/>복용하십시오.</p>";

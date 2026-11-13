@@ -17,6 +17,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -63,6 +64,7 @@ public class DrugCache extends BaseTimeEntity {
 	private String cancelName;
 
 	@Enumerated(EnumType.STRING)
+	@ColumnDefault("'EASY_DRUG'")
 	@Column(name = "data_source", nullable = false, length = 30)
 	private DrugDataSource dataSource = DrugDataSource.EASY_DRUG;
 

@@ -37,6 +37,7 @@
 
 ### 2026-11-13
 
+- `TASK-P05-QA-01`: 다중 식약처 OpenAPI(`e약은요` + 제품 허가정보 + DUR 9종) 통합 검색/Redis 캐시/하이브리드 동기화, `Profile.pregnantOrNursing` 임부금기(`DANGER`), 활성 약물·후보군 `POST .../medications/dur-check` 교차검증, 기존 `phillog` DB DDL 호환(`DEV-04`) 및 비표준 게이트웨이 JSON `502` 격리(`DEV-05`) E2E 회귀 검증 완료.
 - `TASK-P04-PM-01`: Phase 01~04 전체 20개 완료 산출물·보관 원문 전수 검수 및 백엔드 MVP 기능 카탈로그(`FEATURES.md`) 릴리스 반영 완료.
 - `TASK-P04-QA-01`: PWA Web Push 구독·Virtual Threads 비동기 발송(`GONE` 만료 구독 비활성화 포함), 자정 선생성·정시/Snooze 알림·유예 시간 경과 `MISSED` 자동 전환 및 보호자 케어 알림 필터링, 월간 캘린더·순응도 통계 정합성 및 Phase 01~04 전체 E2E 회귀 검증 완료.
 - `TASK-P04-DEV-03`: 프로필별 월간 복약 캘린더 요약(`GET .../intake-logs/calendar`) 및 기간별 전체·약물별 복약 순응도 통계 리포트(`GET .../statistics/adherence`) API 구현 완료.

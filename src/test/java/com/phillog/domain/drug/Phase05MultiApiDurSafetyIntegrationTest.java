@@ -658,6 +658,23 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 								"""))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value(ErrorCode.DRUG_NOT_FOUND.getCode()));
+		assertThat(drugDurCacheRepository.findByItemSeq("999999999")).isEmpty();
+
+		when(mfdsPermitClient.findPermitDetailByItemSeq("999999998"))
+				.thenThrow(new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR));
+		when(mfdsEasyDrugClient.findByItemSeq("999999998")).thenReturn(Optional.empty());
+		when(mfdsDurClient.fetchSafetyBundleByItemSeq("999999998")).thenReturn(emptyDurBundle());
+		mockMvc.perform(post("/api/v1/profiles/{profileId}/medications/dur-check", profileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "itemSeqs": ["999999998"]
+								}
+								"""))
+				.andExpect(status().isBadGateway())
+				.andExpect(jsonPath("$.code").value(ErrorCode.DRUG_EXTERNAL_API_ERROR.getCode()));
+		assertThat(drugDurCacheRepository.findByItemSeq("999999998")).isEmpty();
 	}
 
 	private void stubPermitAndDurDrug(

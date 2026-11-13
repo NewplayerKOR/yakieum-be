@@ -308,21 +308,22 @@ public class DrugService {
 			durOutcome = durFuture.join();
 		}
 
-		if (durOutcome.isPresent()) {
-			upsertDurCache(normalizedItemSeq, durOutcome.value(), cachedDurOpt.orElse(null));
-		}
-
 		Optional<MfdsPermitDetailItem> permitOpt = permitOutcome.optionalValue();
 		Optional<MfdsDrugItem> easyOpt = easyOutcome.optionalValue();
 
-		if (permitOpt.isEmpty() && easyOpt.isEmpty()) {
-			if (cachedDrugOpt.isPresent()) {
-				return cachedDrugOpt.get();
-			}
+		if (permitOpt.isEmpty() && easyOpt.isEmpty() && cachedDrugOpt.isEmpty()) {
 			if (permitOutcome.isError() || easyOutcome.isError()) {
 				throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 			}
 			throw new BusinessException(ErrorCode.DRUG_NOT_FOUND);
+		}
+
+		if (durOutcome.isPresent()) {
+			upsertDurCache(normalizedItemSeq, durOutcome.value(), cachedDurOpt.orElse(null));
+		}
+
+		if (permitOpt.isEmpty() && easyOpt.isEmpty()) {
+			return cachedDrugOpt.get();
 		}
 
 		String fallbackPermitImage = resolveMissingImageFromPermitList(

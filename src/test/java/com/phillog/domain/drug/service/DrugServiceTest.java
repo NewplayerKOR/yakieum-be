@@ -446,4 +446,27 @@ class DrugServiceTest {
 				.extracting("errorCode")
 				.isEqualTo(ErrorCode.DRUG_NOT_FOUND);
 	}
+
+	@Test
+	@DisplayName("로컬 캐시가 없는 상태에서 허가상세/e약은요 조회 중 외부 API 오류가 발생하면 DUR 응답 여부와 무관하게 DRUG_EXTERNAL_API_ERROR(502)를 던진다")
+	void getDrugDetailThrowsExternalApiErrorWhenPrimarySourcesFail() {
+		when(drugCacheRepository.findByItemSeq("199201802")).thenReturn(Optional.empty());
+		when(drugDurCacheRepository.findByItemSeq("199201802")).thenReturn(Optional.empty());
+		when(mfdsPermitClient.findPermitDetailByItemSeq("199201802"))
+				.thenThrow(new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR));
+		when(mfdsEasyDrugClient.findByItemSeq("199201802"))
+				.thenThrow(new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR));
+		when(mfdsDurClient.fetchSafetyBundleByItemSeq("199201802"))
+				.thenReturn(new DurSafetyBundle(
+						List.of(), List.of(), List.of(), List.of(),
+						List.of(), List.of(), List.of(), List.of()
+				));
+
+		assertThatThrownBy(() -> drugService.getDrugDetail(1L, "199201802", null))
+				.isInstanceOf(BusinessException.class)
+				.extracting("errorCode")
+				.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
+
+		verify(drugDurCacheRepository, never()).save(any());
+	}
 }
