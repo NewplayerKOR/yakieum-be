@@ -56,6 +56,7 @@ public class ProfileService {
 				.relationship(request.relationship())
 				.birthDate(request.birthDate())
 				.gender(request.gender())
+				.pregnantOrNursing(request.pregnantOrNursing())
 				.allergyMemo(request.allergyMemo())
 				.morningSlotTime(request.morningSlotTime())
 				.lunchSlotTime(request.lunchSlotTime())
@@ -130,6 +131,7 @@ public class ProfileService {
 				request.relationship(),
 				request.birthDate(),
 				request.gender(),
+				request.pregnantOrNursing(),
 				request.allergyMemo(),
 				request.morningSlotTime(),
 				request.lunchSlotTime(),

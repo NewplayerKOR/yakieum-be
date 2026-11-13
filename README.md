@@ -58,19 +58,24 @@
 
 ## 5. 단계별 로드맵 (Roadmap)
 
-- **Phase 01: 프로젝트 초기화 및 기반 구축 (현재 진행 중)**
+- **Phase 01: 프로젝트 초기화 및 기반 구축 (완료)**
   - 도메인 상세 요구사항 정의서(SRS) 및 ERD 명세 작성 (`TASK-P01-PM-01`)
   - Spring Initializr 기반 프로젝트 배치 및 기본 빌드/실행 환경 구성 (`TASK-P01-DEV-01`)
   - 핵심 7개 엔티티 및 PostgreSQL 18 DDL 매핑 (`TASK-P01-DEV-02`)
-  - 빌드 및 테스트 환경 점검 (`TASK-P01-QA-01`)
-- **Phase 02: 인증 및 다중 프로필/복약 스케줄 API**
-  - 이메일/소셜 로그인(JWT) 및 프로필 CRUD/공유 초대코드 API
-  - 하이브리드 스케줄링 및 3단계 일일 복약 체크 API
-- **Phase 03: 공공데이터 e약은요 연동 및 Web Push 알림**
-  - 식약처 e약은요 온디맨드 검색/캐싱
-  - Spring Virtual Threads 기반 Web Push 발송 및 Snooze 스케줄러
-- **Phase 04: 보호자 간병 공유 및 복약 순응도 통계**
-  - 복약 달력(캘린더), 복약 순응도(Adherence Rate) 통계 리포트
+  - 로컬 컨테이너(`docker-compose.yml`), 테스트 환경 점검 및 CI 파이프라인 구축 (`TASK-P01-QA-01`)
+- **Phase 02: 인증 및 다중 프로필·공유 관리 (완료)**
+  - 전체 도메인 REST API 상세 명세서(`API_SPEC.md`) 작성 (`TASK-P02-PM-01`)
+  - JWT/Redis 이메일 인증 및 카카오/구글 OAuth2 소셜 로그인 (`TASK-P02-DEV-01`, `TASK-P02-DEV-02`)
+  - 다중 프로필 CRUD 및 보호자 공유 초대코드·권한 관리 (`TASK-P02-DEV-03`, `TASK-P02-DEV-04`, `TASK-P02-QA-01`)
+- **Phase 03: 공공데이터 의약품 및 복약 스케줄·체크 (완료)**
+  - 식약처 e약은요 온디맨드 검색 및 `DrugCache`(JSONB) 캐싱 (`TASK-P03-DEV-01`)
+  - 복용 약물 관리, 하이브리드 스케줄링 및 3단계 일일 복약 체크/Snooze (`TASK-P03-DEV-02` ~ `TASK-P03-QA-01`)
+- **Phase 04: Web Push 알림, 미복용 스케줄러 및 복약 통계 (완료)**
+  - PWA Web Push 구독 및 Java 25 Virtual Threads 비동기 발송 (`TASK-P04-DEV-01`)
+  - Redis 분산 락 기반 자정 선생성·정시/Snooze 알림·미복용(`MISSED`) 자동 판정 및 보호자 케어 알림 스케줄러 (`TASK-P04-DEV-02`)
+  - 월간 복약 캘린더·순응도 통계 리포트, 전체 E2E 회귀 검증 및 릴리스 반영 (`TASK-P04-DEV-03`, `TASK-P04-QA-01`, `TASK-P04-PM-01`)
+- **Phase 05: 의약품 제품 허가정보 · DUR 안전성 검증 확장 (기획/명세 완료 · 개발 대기)**
+  - 식약처 제품 허가정보(`DrugPrdtPrmsnInfoService08`)·DUR(`DURPrdlstInfoService03`) 하이브리드 연동, `Profile.pregnantOrNursing` 임부금기·병용금기·효능중복 교차 검증 및 `dur-check` 사전 점검 API (`TASK-P05-PM-01` 완료, `TASK-P05-DEV-01~03` / `QA-01` 대기)
 
 ---
 

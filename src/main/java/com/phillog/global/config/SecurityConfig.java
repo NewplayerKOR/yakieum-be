@@ -1,6 +1,8 @@
 package com.phillog.global.config;
 
+import com.phillog.domain.drug.client.MfdsDurProperties;
 import com.phillog.domain.drug.client.MfdsEasyDrugProperties;
+import com.phillog.domain.drug.client.MfdsPermitProperties;
 import com.phillog.global.security.JwtAccessDeniedHandler;
 import com.phillog.global.security.JwtAuthenticationEntryPoint;
 import com.phillog.global.security.JwtAuthenticationFilter;
@@ -25,7 +27,13 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  */
 @Configuration
 @EnableWebSecurity
-@EnableConfigurationProperties({JwtProperties.class, OAuth2Properties.class, MfdsEasyDrugProperties.class})
+@EnableConfigurationProperties({
+		JwtProperties.class,
+		OAuth2Properties.class,
+		MfdsEasyDrugProperties.class,
+		MfdsPermitProperties.class,
+		MfdsDurProperties.class
+})
 @RequiredArgsConstructor
 public class SecurityConfig {
 

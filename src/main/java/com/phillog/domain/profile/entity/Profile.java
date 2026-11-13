@@ -63,6 +63,9 @@ public class Profile extends BaseTimeEntity {
 	@Column(name = "gender", length = 20)
 	private Gender gender;
 
+	@Column(name = "pregnant_or_nursing", nullable = false)
+	private boolean pregnantOrNursing = false;
+
 	@Column(name = "allergy_memo", columnDefinition = "TEXT")
 	private String allergyMemo;
 
@@ -88,6 +91,7 @@ public class Profile extends BaseTimeEntity {
 			RelationshipType relationship,
 			LocalDate birthDate,
 			Gender gender,
+			Boolean pregnantOrNursing,
 			String allergyMemo,
 			LocalTime morningSlotTime,
 			LocalTime lunchSlotTime,
@@ -100,6 +104,7 @@ public class Profile extends BaseTimeEntity {
 		this.relationship = relationship != null ? relationship : RelationshipType.SELF;
 		this.birthDate = birthDate;
 		this.gender = gender;
+		this.pregnantOrNursing = Boolean.TRUE.equals(pregnantOrNursing);
 		this.allergyMemo = allergyMemo;
 		this.morningSlotTime = morningSlotTime != null ? morningSlotTime : DEFAULT_MORNING_SLOT;
 		this.lunchSlotTime = lunchSlotTime != null ? lunchSlotTime : DEFAULT_LUNCH_SLOT;
@@ -118,6 +123,7 @@ public class Profile extends BaseTimeEntity {
 			RelationshipType relationship,
 			LocalDate birthDate,
 			Gender gender,
+			Boolean pregnantOrNursing,
 			String allergyMemo,
 			LocalTime morningSlotTime,
 			LocalTime lunchSlotTime,
@@ -136,6 +142,9 @@ public class Profile extends BaseTimeEntity {
 		}
 		if (gender != null) {
 			this.gender = gender;
+		}
+		if (pregnantOrNursing != null) {
+			this.pregnantOrNursing = pregnantOrNursing;
 		}
 		if (allergyMemo != null) {
 			this.allergyMemo = allergyMemo;

@@ -37,6 +37,7 @@
 
 ### 2026-11-13
 
+- `TASK-P04-PM-01`: Phase 01~04 전체 20개 완료 산출물·보관 원문 전수 검수 및 백엔드 MVP 기능 카탈로그(`FEATURES.md`) 릴리스 반영 완료.
 - `TASK-P04-QA-01`: PWA Web Push 구독·Virtual Threads 비동기 발송(`GONE` 만료 구독 비활성화 포함), 자정 선생성·정시/Snooze 알림·유예 시간 경과 `MISSED` 자동 전환 및 보호자 케어 알림 필터링, 월간 캘린더·순응도 통계 정합성 및 Phase 01~04 전체 E2E 회귀 검증 완료.
 - `TASK-P04-DEV-03`: 프로필별 월간 복약 캘린더 요약(`GET .../intake-logs/calendar`) 및 기간별 전체·약물별 복약 순응도 통계 리포트(`GET .../statistics/adherence`) API 구현 완료.
 - `TASK-P04-DEV-02`: Redis 분산 락 기반 자정(`00:00`) 일일 `IntakeLog` 선생성, 1분 주기 정시/Snooze 복약 알림 및 유예 시간 경과 시 `MISSED` 자동 전환·보호자 케어 알림 스케줄러 구현 완료.

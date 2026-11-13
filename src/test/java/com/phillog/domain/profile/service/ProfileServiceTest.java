@@ -87,6 +87,7 @@ class ProfileServiceTest {
 				RelationshipType.PARENT,
 				LocalDate.now().minusYears(74),
 				Gender.FEMALE,
+				null,
 				"페니실린 발진",
 				null,
 				null,
@@ -103,6 +104,7 @@ class ProfileServiceTest {
 		assertThat(response.relationship()).isEqualTo(RelationshipType.PARENT);
 		assertThat(response.age()).isEqualTo(74);
 		assertThat(response.ageGroupWarningTarget()).isEqualTo(AgeGroupWarningTarget.SENIOR);
+		assertThat(response.pregnantOrNursing()).isFalse();
 		assertThat(response.morningSlotTime()).isEqualTo(LocalTime.of(8, 0));
 		assertThat(response.lunchSlotTime()).isEqualTo(LocalTime.of(12, 30));
 		assertThat(response.dinnerSlotTime()).isEqualTo(LocalTime.of(18, 30));
@@ -127,6 +129,7 @@ class ProfileServiceTest {
 				RelationshipType.CHILD,
 				LocalDate.now().minusYears(7),
 				Gender.MALE,
+				false,
 				null,
 				LocalTime.of(8, 30),
 				LocalTime.of(12, 30),
@@ -144,6 +147,7 @@ class ProfileServiceTest {
 				RelationshipType.PATIENT,
 				null,
 				null,
+				true,
 				null,
 				null,
 				null,
@@ -155,6 +159,7 @@ class ProfileServiceTest {
 		ProfileDetailResponse unknownResponse = profileService.createProfile(1L, unknownRequest);
 		assertThat(unknownResponse.age()).isNull();
 		assertThat(unknownResponse.ageGroupWarningTarget()).isEqualTo(AgeGroupWarningTarget.UNKNOWN);
+		assertThat(unknownResponse.pregnantOrNursing()).isTrue();
 	}
 
 	@Test
@@ -238,6 +243,7 @@ class ProfileServiceTest {
 				null,
 				null,
 				null,
+				true,
 				"페니실린 알레르기 추가",
 				LocalTime.of(7, 30),
 				null,
@@ -250,6 +256,7 @@ class ProfileServiceTest {
 
 		assertThat(response.name()).isEqualTo("어머니(본가)");
 		assertThat(response.relationship()).isEqualTo(RelationshipType.PARENT);
+		assertThat(response.pregnantOrNursing()).isTrue();
 		assertThat(response.allergyMemo()).isEqualTo("페니실린 알레르기 추가");
 		assertThat(response.morningSlotTime()).isEqualTo(LocalTime.of(7, 30));
 		assertThat(response.lunchSlotTime()).isEqualTo(LocalTime.of(12, 30));

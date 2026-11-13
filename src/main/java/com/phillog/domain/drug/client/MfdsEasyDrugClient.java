@@ -5,13 +5,9 @@ import com.phillog.domain.drug.client.MfdsEasyDrugApiResponse.Header;
 import com.phillog.domain.drug.client.MfdsEasyDrugApiResponse.MfdsDrugItem;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -89,18 +85,7 @@ public class MfdsEasyDrugClient {
 	 * 사용자가 Encoding 인증키 또는 Decoding 인증키 중 어떤 형태를 입력하더라도 이중 인코딩을 방지하기 위해 디코딩 정규화한다.
 	 */
 	static String normalizeServiceKey(String rawServiceKey) {
-		if (rawServiceKey == null) {
-			return "";
-		}
-		String trimmed = rawServiceKey.trim();
-		if (trimmed.contains("%")) {
-			try {
-				return URLDecoder.decode(trimmed, StandardCharsets.UTF_8);
-			} catch (IllegalArgumentException ignored) {
-				return trimmed;
-			}
-		}
-		return trimmed;
+		return MfdsResponseSupport.normalizeServiceKey(rawServiceKey);
 	}
 
 	private MfdsEasyDrugApiResponse executeRequest(
@@ -151,12 +136,10 @@ public class MfdsEasyDrugClient {
 	}
 
 	private static RestClient.Builder createConfiguredBuilder(MfdsEasyDrugProperties properties) {
-		SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-		int connectTimeout = properties.connectTimeoutMs() > 0 ? properties.connectTimeoutMs() : 3000;
-		int readTimeout = properties.readTimeoutMs() > 0 ? properties.readTimeoutMs() : 5000;
-		requestFactory.setConnectTimeout(Duration.ofMillis(connectTimeout));
-		requestFactory.setReadTimeout(Duration.ofMillis(readTimeout));
-		return RestClient.builder().requestFactory(requestFactory);
+		return MfdsResponseSupport.createRestClientBuilder(
+				properties.connectTimeoutMs(),
+				properties.readTimeoutMs()
+		);
 	}
 
 	/**
