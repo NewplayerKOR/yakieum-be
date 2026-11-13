@@ -113,4 +113,42 @@ class MfdsResponseSupportTest {
 				.extracting("errorCode")
 				.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 	}
+
+	@Test
+	@DisplayName("header·body 동시 누락 또는 비표준 게이트웨이 JSON 응답 수신 시 DRUG_EXTERNAL_API_ERROR(502)를 발생시킨다")
+	void parseItemsRejectsNonStandardGatewayJson() {
+		String[] malformedPayloads = {
+				"{}",
+				"""
+				{"OpenAPI_ServiceResponse":{"cmmMsgHeader":{"errMsg":"SERVICE ERROR","returnReasonCode":"22"}}}
+				""",
+				"""
+				{"message":"Too many requests"}
+				""",
+				"""
+				{"header":{"resultMsg":"UNKNOWN ERROR"}}
+				""",
+				"""
+				{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."}}
+				""",
+				"""
+				{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."},"body":""}
+				""",
+				"""
+				{"header":"invalid","body":{"totalCount":0,"items":[]}}
+				"""
+		};
+
+		for (String payload : malformedPayloads) {
+			assertThatThrownBy(() -> MfdsResponseSupport.parseItems(
+					jsonMapper,
+					payload,
+					MfdsPermitListItem.class
+			))
+					.as("Payload should throw DRUG_EXTERNAL_API_ERROR: %s", payload)
+					.isInstanceOf(BusinessException.class)
+					.extracting("errorCode")
+					.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
+		}
+	}
 }

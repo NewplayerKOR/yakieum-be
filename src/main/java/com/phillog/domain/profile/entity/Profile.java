@@ -20,6 +20,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 
 /**
  * 실제 약물을 복용하는 대상자(본인, 부모님, 자녀 등)의 프로필 및 생활 시간대 슬롯 기준 시각 엔티티.
@@ -63,6 +64,7 @@ public class Profile extends BaseTimeEntity {
 	@Column(name = "gender", length = 20)
 	private Gender gender;
 
+	@ColumnDefault("false")
 	@Column(name = "pregnant_or_nursing", nullable = false)
 	private boolean pregnantOrNursing = false;
 

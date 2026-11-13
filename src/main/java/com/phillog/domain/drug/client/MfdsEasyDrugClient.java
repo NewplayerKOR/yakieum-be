@@ -22,8 +22,6 @@ import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 public class MfdsEasyDrugClient {
 
 	private static final String RESPONSE_TYPE_JSON = "json";
-	private static final String RESULT_CODE_OK = "00";
-	private static final String RESULT_CODE_NO_DATA = "03";
 
 	private final MfdsEasyDrugProperties properties;
 	private final MfdsEasyDrugApi mfdsEasyDrugApi;
@@ -118,12 +116,12 @@ public class MfdsEasyDrugClient {
 			throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 		}
 		Header header = response.header();
-		if (header != null && header.resultCode() != null) {
-			String code = header.resultCode().trim();
-			if (!RESULT_CODE_OK.equals(code) && !RESULT_CODE_NO_DATA.equals(code)) {
-				throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
-			}
-		}
+		Body body = response.body();
+		MfdsResponseSupport.isNoDataOrValidateEnvelope(
+				header != null,
+				header != null ? header.resultCode() : null,
+				body != null
+		);
 	}
 
 	private MfdsSearchResult toSearchResult(MfdsEasyDrugApiResponse response) {

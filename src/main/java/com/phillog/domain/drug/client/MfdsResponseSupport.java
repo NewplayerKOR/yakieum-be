@@ -75,20 +75,15 @@ public final class MfdsResponseSupport {
 			}
 
 			JsonNode header = root.path("header");
-			if (!header.isMissingNode() && !header.isNull()) {
-				String resultCode = header.path("resultCode").asString("").trim();
-				if (!resultCode.isEmpty()) {
-					if (RESULT_CODE_NO_DATA.equals(resultCode)) {
-						return MfdsPageResult.empty();
-					}
-					if (!RESULT_CODE_OK.equals(resultCode)) {
-						throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
-					}
-				}
+			boolean hasHeader = !header.isMissingNode() && !header.isNull();
+			if (hasHeader && !header.isObject()) {
+				throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 			}
+			String rawResultCode = hasHeader ? header.path("resultCode").asString("") : null;
 
 			JsonNode body = root.path("body");
-			if (body.isMissingNode() || body.isNull() || !body.isObject()) {
+			boolean hasBodyObject = !body.isMissingNode() && !body.isNull() && body.isObject();
+			if (isNoDataOrValidateEnvelope(hasHeader, rawResultCode, hasBodyObject)) {
 				return MfdsPageResult.empty();
 			}
 
@@ -100,6 +95,34 @@ public final class MfdsResponseSupport {
 		} catch (JacksonException ex) {
 			throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 		}
+	}
+
+	/**
+	 * 식약처 OpenAPI 응답 헤더(resultCode) 및 본문(body) 존재 여부를 공용 검증한다.
+	 * 정상 무데이터 응답(resultCode="03")인 경우에만 {@code true}를 반환하고,
+	 * header·body 동시 누락, resultCode 누락·오류, body 부재 비표준 JSON은 {@code DRUG_EXTERNAL_API_ERROR}를 발생시킨다.
+	 */
+	static boolean isNoDataOrValidateEnvelope(
+			boolean hasHeader,
+			String rawResultCode,
+			boolean hasBodyObject
+	) {
+		if (hasHeader) {
+			String resultCode = rawResultCode == null ? "" : rawResultCode.trim();
+			if (resultCode.isEmpty()) {
+				throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
+			}
+			if (RESULT_CODE_NO_DATA.equals(resultCode)) {
+				return true;
+			}
+			if (!RESULT_CODE_OK.equals(resultCode)) {
+				throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
+			}
+		}
+		if (!hasBodyObject) {
+			throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
+		}
+		return false;
 	}
 
 	private static <T> List<T> extractItems(
