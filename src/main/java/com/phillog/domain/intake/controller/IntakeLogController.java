@@ -5,7 +5,9 @@ import com.phillog.domain.intake.dto.IntakeSnoozeRequest;
 import com.phillog.domain.intake.dto.IntakeSnoozeResponse;
 import com.phillog.domain.intake.dto.IntakeStatusUpdateRequest;
 import com.phillog.domain.intake.dto.IntakeStatusUpdateResponse;
+import com.phillog.domain.intake.dto.MonthlyIntakeCalendarResponse;
 import com.phillog.domain.intake.service.IntakeLogService;
+import com.phillog.domain.intake.service.IntakeStatisticsService;
 import com.phillog.global.common.ApiResponse;
 import com.phillog.global.security.CustomUserPrincipal;
 import jakarta.validation.Valid;
@@ -32,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class IntakeLogController {
 
 	private final IntakeLogService intakeLogService;
+	private final IntakeStatisticsService intakeStatisticsService;
 
 	/**
 	 * 일자별 복약 체크리스트 조회 (GET /api/v1/profiles/{profileId}/intake-logs?date=YYYY-MM-DD).
@@ -88,5 +91,24 @@ public class IntakeLogController {
 		);
 		String message = request.snoozeMinutes() + "분 후 다시 알림이 설정되었습니다.";
 		return ResponseEntity.ok(ApiResponse.ok(message, response));
+	}
+
+	/**
+	 * 월간 복약 캘린더 달성 요약 조회 (GET /api/v1/profiles/{profileId}/intake-logs/calendar?year=...&month=...).
+	 */
+	@GetMapping("/calendar")
+	public ResponseEntity<ApiResponse<MonthlyIntakeCalendarResponse>> getMonthlyCalendar(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@RequestParam("year") int year,
+			@RequestParam("month") int month
+	) {
+		MonthlyIntakeCalendarResponse response = intakeStatisticsService.getMonthlyCalendar(
+				principal.userId(),
+				profileId,
+				year,
+				month
+		);
+		return ResponseEntity.ok(ApiResponse.ok("조회 성공", response));
 	}
 }

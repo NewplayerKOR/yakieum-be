@@ -37,3 +37,22 @@
     - `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 35개 테스트 클래스 142개 케이스 100% 통과(통과 142, 실패 0, 오류 0, 건너뜀 0).
   - 미실행/유의 사항:
     - 실제 Redis 서버를 띄운 다중 인스턴스 동시 크론 경합 테스트는 로컬 단위 테스트(`StringRedisTemplate` Mock)로 검증되었으며, 실제 VAPID Push 발송은 `MockWebPushSender`로 대체됨.
+
+- [x] `TASK-P04-DEV-03` 프로필별 월간 복약 캘린더 및 복약 순응도(Adherence Rate) 통계 리포트 API 구현
+  - 우선순위: P2
+  - Phase: 04
+  - 담당: DEV
+  - 선행 조건: `TASK-P03-DEV-04`
+  - 완료일: 2026-11-13
+  - 목표: 기간별(주간/월간) 일자별 복약 달성 현황(캘린더 요약)과 약물별·전체 복약 순응도(`TAKEN / 전체 대상 로그` 비율, `MISSED`/`SKIPPED` 집계) 통계 API를 구현한다.
+  - 구현 결과:
+    - Repository 기간 조회 쿼리: `IntakeLogRepository.findAllWithMedicationByProfileIdAndScheduledDateBetween` (`JOIN FETCH l.medication`) 추가.
+    - 통계 DTO 및 서비스: `DailyCalendarBadge`, `MonthlyCalendarDayResponse`, `MonthlyIntakeCalendarResponse`, `MedicationAdherenceResponse`, `AdherenceStatisticsResponse`, `IntakeStatisticsService` 구현.
+    - API 엔드포인트:
+      - `GET /api/v1/profiles/{profileId}/intake-logs/calendar?year=...&month=...` (`IntakeLogController`) — 1일~말일 전체 일자 요약 및 `ALL_TAKEN`/`PARTIAL`/`HAS_MISSED`/`NONE` 배지 산출
+      - `GET /api/v1/profiles/{profileId}/statistics/adherence?startDate=...&endDate=...` (`IntakeStatisticsController`) — 전체 및 약물별 순응도 집계
+  - 검증 범위 및 결과:
+    - 신규 테스트 6건 추가 (`IntakeStatisticsServiceTest` 3건, `IntakeStatisticsControllerTest` 2건, `IntakeLogControllerTest` 캘린더 테스트 1건).
+    - `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 37개 테스트 클래스 148개 케이스 100% 통과(통과 148, 실패 0, 오류 0, 건너뜀 0).
+  - 미실행/유의 사항:
+    - 실제 PostgreSQL 환경에서의 대량 이력 통계 쿼리 성능 프로파일링은 미실행(H2 PostgreSQL 모드 및 단위 테스트로 검증 완료).

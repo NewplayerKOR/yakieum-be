@@ -16,8 +16,12 @@ import com.phillog.domain.intake.dto.IntakeSnoozeRequest;
 import com.phillog.domain.intake.dto.IntakeSnoozeResponse;
 import com.phillog.domain.intake.dto.IntakeStatusUpdateRequest;
 import com.phillog.domain.intake.dto.IntakeStatusUpdateResponse;
+import com.phillog.domain.intake.dto.MonthlyCalendarDayResponse;
+import com.phillog.domain.intake.dto.MonthlyIntakeCalendarResponse;
+import com.phillog.domain.intake.dto.DailyCalendarBadge;
 import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.service.IntakeLogService;
+import com.phillog.domain.intake.service.IntakeStatisticsService;
 import com.phillog.domain.medication.entity.DosageUnit;
 import com.phillog.domain.schedule.entity.MealTiming;
 import com.phillog.domain.schedule.entity.TimeSlot;
@@ -67,6 +71,9 @@ class IntakeLogControllerTest {
 
 	@MockitoBean
 	private IntakeLogService intakeLogService;
+
+	@MockitoBean
+	private IntakeStatisticsService intakeStatisticsService;
 
 	@Test
 	@DisplayName("GET /api/v1/profiles/{profileId}/intake-logs 호출 시 일간 체크리스트와 상태 요약 정보를 반환한다")
@@ -180,5 +187,38 @@ class IntakeLogControllerTest {
 						.content("{\"snoozeMinutes\": 30}"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INTAKE_SNOOZE_LIMIT_EXCEEDED"));
+	}
+
+	@Test
+	@DisplayName("GET /api/v1/profiles/{profileId}/intake-logs/calendar 호출 시 월간 복약 캘린더 요약을 반환한다")
+	void getMonthlyCalendarReturns200() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		MonthlyIntakeCalendarResponse response = new MonthlyIntakeCalendarResponse(
+				12L,
+				2026,
+				11,
+				List.of(
+						new MonthlyCalendarDayResponse(
+								LocalDate.of(2026, 11, 1), 3, 3, 0, 0, 100.0, DailyCalendarBadge.ALL_TAKEN
+						),
+						new MonthlyCalendarDayResponse(
+								LocalDate.of(2026, 11, 2), 3, 2, 1, 0, 66.7, DailyCalendarBadge.HAS_MISSED
+						)
+				)
+		);
+
+		when(intakeStatisticsService.getMonthlyCalendar(1L, 12L, 2026, 11)).thenReturn(response);
+
+		mockMvc.perform(get("/api/v1/profiles/12/intake-logs/calendar")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.param("year", "2026")
+						.param("month", "11"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.profileId").value(12))
+				.andExpect(jsonPath("$.data.year").value(2026))
+				.andExpect(jsonPath("$.data.month").value(11))
+				.andExpect(jsonPath("$.data.days[0].dailyBadge").value("ALL_TAKEN"))
+				.andExpect(jsonPath("$.data.days[1].adherenceRate").value(66.7))
+				.andExpect(jsonPath("$.data.days[1].dailyBadge").value("HAS_MISSED"));
 	}
 }

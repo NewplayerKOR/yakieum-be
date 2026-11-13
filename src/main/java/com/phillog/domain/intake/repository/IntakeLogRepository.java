@@ -96,4 +96,17 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 			@Param("statuses") Collection<IntakeStatus> statuses,
 			@Param("thresholdTime") OffsetDateTime thresholdTime
 	);
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			JOIN FETCH l.medication m
+			WHERE l.profile.id = :profileId
+			  AND l.scheduledDate BETWEEN :startDate AND :endDate
+			ORDER BY l.scheduledDate ASC, l.scheduledDateTime ASC, l.id ASC
+			""")
+	List<IntakeLog> findAllWithMedicationByProfileIdAndScheduledDateBetween(
+			@Param("profileId") Long profileId,
+			@Param("startDate") LocalDate startDate,
+			@Param("endDate") LocalDate endDate
+	);
 }

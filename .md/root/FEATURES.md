@@ -29,6 +29,7 @@
 | **IntakeLog** | 일자별 복약 체크리스트 조회, 3단계 상태 전이(`TAKEN`/`SKIPPED`/`PENDING` 롤백) 및 다시 알림(Snooze) | 일자별 체크리스트 조회 시 On-Demand 보정 생성 및 상태 요약 집계, 복용 완료(`TAKEN`)·건너뜀(`SKIPPED`)·체크 취소(`PENDING` 롤백) 시 `checkedByUser` 기록 및 `Medication.remainingQuantity` 자동 차감/복원, 다시 알림(`SNOOZED`: 10분/30분, 최대 3회 제한) 제공 | `GET /api/v1/profiles/{profileId}/intake-logs`, `PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status`, `POST /api/v1/profiles/{profileId}/intake-logs/{logId}/snooze` | `IntakeLogController.java`, `IntakeLogService.java`, `DailyIntakeChecklistResponse.java` | 독립 QA 검증 완료 ([TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)) |
 | **Notification** | PWA Web Push 구독 관리 및 Virtual Threads 비동기 알림 발송 | PWA 단말 Web Push 구독(`endpoint`, `p256dh`, `auth`) 등록(Upsert)·해제(멱등 비활성화) API, Java 25 Virtual Threads 기반 비동기 병렬 알림 발송(`VapidWebPushSender` / 로컬 `MockWebPushSender`) 및 `404`/`410` 만료 구독 자동 비활성화 제공 | `POST /api/v1/notifications/subscriptions`, `DELETE /api/v1/notifications/subscriptions` | `NotificationController.java`, `PushSubscriptionService.java`, `WebPushNotificationService.java`, `VapidWebPushSender.java`, `MockWebPushSender.java` | 개발 자체 검증 완료 ([TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)) |
 | **Scheduler** | 자정 로그 선생성, 정시/Snooze 복약 알림 및 미복용(`MISSED`) 자동 판정·보호자 케어 알림 | Redis 분산 락(`SET NX EX` + Lua 해제) 기반 다중 인스턴스 중복 방지, 자정(`00:00 KST`) 일일 `IntakeLog` 선생성, 1분 주기 정시/Snooze 복약 알림(`reminder_sent`, `snooze_reminder_sent` 중복 방지), 유예 시간(`missedThresholdMinutes`) 경과 시 `MISSED` 전환 및 `ProfileShare(ACCEPTED, receiveMissedAlert=true)` 보호자 케어 알림 발송 | `IntakeReminderScheduler`, `IntakeNotificationBatchService`, `RedisSchedulerLockManager` | `IntakeReminderScheduler.java`, `IntakeNotificationBatchService.java`, `RedisSchedulerLockManager.java`, `SchedulingConfig.java` | 개발 자체 검증 완료 ([TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)) |
+| **Statistics** | 월간 복약 캘린더 요약 및 기간별 복약 순응도 통계 리포트 | 해당 월 1일~말일 일자별 복약 건수·달성률·배지(`ALL_TAKEN`, `PARTIAL`, `HAS_MISSED`, `NONE`) 캘린더 요약 및 지정 기간(`startDate`~`endDate`) 전체·약물별 복약 순응도(`adherenceRate`) 통계 제공 | `GET /api/v1/profiles/{profileId}/intake-logs/calendar`, `GET /api/v1/profiles/{profileId}/statistics/adherence` | `IntakeLogController.java`, `IntakeStatisticsController.java`, `IntakeStatisticsService.java` | 개발 자체 검증 완료 ([TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)) |
 
 ---
 
@@ -36,6 +37,7 @@
 
 ### 2026-11-13
 
+- `TASK-P04-DEV-03`: 프로필별 월간 복약 캘린더 요약(`GET .../intake-logs/calendar`) 및 기간별 전체·약물별 복약 순응도 통계 리포트(`GET .../statistics/adherence`) API 구현 완료.
 - `TASK-P04-DEV-02`: Redis 분산 락 기반 자정(`00:00`) 일일 `IntakeLog` 선생성, 1분 주기 정시/Snooze 복약 알림 및 유예 시간 경과 시 `MISSED` 자동 전환·보호자 케어 알림 스케줄러 구현 완료.
 - `TASK-P04-DEV-01`: PWA Web Push 구독 등록/해제 API(`POST`/`DELETE /api/v1/notifications/subscriptions`), Java 25 Virtual Threads 기반 비동기 알림 발송 서비스(`WebPushNotificationService`), VAPID/Mock 발송기 및 만료 구독 자동 비활성화 구현 완료.
 

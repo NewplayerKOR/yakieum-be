@@ -40,17 +40,6 @@
 
 #### Phase 04: Web Push 알림, 미복용 자동 판정 스케줄러 및 복약 통계
 
-- [ ] `TASK-P04-DEV-03` 프로필별 월간 복약 캘린더 및 복약 순응도(Adherence Rate) 통계 리포트 API 구현
-  - 우선순위: P2
-  - Phase: 04
-  - 담당: DEV
-  - 선행 조건: `TASK-P03-DEV-04`
-  - 목표: 기간별(주간/월간) 일자별 복약 달성 현황(캘린더 요약)과 약물별·전체 복약 순응도(`TAKEN / 전체 대상 로그` 비율, `MISSED`/`SKIPPED` 집계) 통계 API를 구현한다.
-  - 완료 기준(DoD):
-    - 월간 복약 캘린더 요약 조회(`GET /api/v1/profiles/{profileId}/intake-logs/calendar?year=...&month=...`) API 구현
-    - 기간별 복약 순응도 통계 리포트(`GET /api/v1/profiles/{profileId}/statistics/adherence?startDate=...&endDate=...`) API 구현
-    - 통계 집계 쿼리 정확성 단위 테스트 통과
-
 ---
 
 ### [QA / DevOps]
@@ -70,6 +59,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P04-DEV-03` 프로필별 월간 복약 캘린더 및 복약 순응도(Adherence Rate) 통계 리포트 API 구현 (완료일: 2026-11-13)
+  - 핵심 결과: `IntakeStatisticsService`, `IntakeStatisticsController` 및 `IntakeLogController` 캘린더 엔드포인트를 구현하여 월간 캘린더 일자별 달성 배지(`ALL_TAKEN`, `PARTIAL`, `HAS_MISSED`, `NONE`)·달성률 요약(`GET .../intake-logs/calendar`) 및 기간별 전체·약물별 복약 순응도 통계(`GET .../statistics/adherence`)를 제공함.
+  - 검증 범위: `IntakeStatisticsServiceTest`, `IntakeStatisticsControllerTest`, `IntakeLogControllerTest` 6개 테스트 케이스 신규 추가, 전체 37개 테스트 클래스 148개 케이스 100% 통과(통과 148, 실패 0, 오류 0, 건너뜀 0) 및 `./gradlew test check --no-daemon` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)
+
 - [x] `TASK-P04-DEV-02` 자정 로그 선생성, 정시/Snooze 알림 및 미복용(`MISSED`) 자동 판정·보호자 케어 알림 스케줄러 구현 (완료일: 2026-11-13)
   - 핵심 결과: Redis 분산 락(`RedisSchedulerLockManager`: `SET NX EX` + Lua 스크립트 해제), `SchedulingConfig`(`test` 프로파일 비활성화), 자정(`00:00 KST`) `IntakeLog` 일괄 선생성 및 1분 주기 정시/Snooze 복약 알림(`reminder_sent`, `snooze_reminder_sent` 중복 방지)·유예 시간(`missedThresholdMinutes`) 경과 시 `MISSED` 전환 및 `ProfileShare(ACCEPTED, receiveMissedAlert=true)` 보호자 케어 알림 스케줄러(`IntakeReminderScheduler`, `IntakeNotificationBatchService`)를 구현함.
   - 검증 범위: `RedisSchedulerLockManagerTest`, `IntakeNotificationBatchServiceTest` 5개 테스트 케이스 신규 추가, 전체 35개 테스트 클래스 142개 케이스 100% 통과(통과 142, 실패 0, 오류 0, 건너뜀 0) 및 `./gradlew test check --no-daemon` 성공 확인 완료.
@@ -88,11 +82,6 @@
 - [x] `TASK-P03-DEV-04` 일일 복약 기록(`IntakeLog`) 생성 및 3단계 상태 전이(`TAKEN`/`SKIPPED`/`SNOOZED`) API 구현 (완료일: 2026-11-10)
   - 핵심 결과: 일자별 복약 체크리스트 조회 시 On-Demand 보정 생성 및 `JOIN FETCH` 조회(`GET /api/v1/profiles/{profileId}/intake-logs`), 복용 완료(`TAKEN`)·건너뜀(`SKIPPED`)·체크 취소(`PENDING` 롤백) 상태 전이 및 `checkedByUser` 기록·`Medication.remainingQuantity` 자동 차감/복원(`PATCH .../{logId}/status`), 그리고 다시 알림 요청(`POST .../{logId}/snooze`, 10분/30분, 최대 3회 제한) API(`IntakeLogController`, `IntakeLogService`)를 구현함.
   - 검증 범위: `IntakeLogServiceTest`, `IntakeLogControllerTest` 8개 테스트 케이스 신규 추가, 전체 28개 테스트 클래스 123개 케이스 100% 통과(통과 123, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
-  - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
-
-- [x] `TASK-P03-DEV-03` 하이브리드 복약 스케줄(`IntakeSchedule`) 생성·수정·조회 API 구현 (완료일: 2026-11-10)
-  - 핵심 결과: 하이브리드 스케줄 시각(`TIME_SLOT` + 식전/식후 오프셋, `EXACT_TIME`, `INTERVAL_HOURS`) 산출 및 요일 마스크 검증 컴포넌트(`ScheduleTimeCalculator`), 스케줄 등록·목록 조회(`activeOnly`, `medicationId` 필터)·수정·비활성화 API(`IntakeScheduleController`, `IntakeScheduleService`) 및 당일 `IntakeLog`(`PENDING`) 즉시 보정 생성·시각 동기화·미체크 로그 정리 로직을 구현함.
-  - 검증 범위: `ScheduleTimeCalculatorTest`, `IntakeScheduleServiceTest`, `IntakeScheduleControllerTest` 12개 테스트 케이스 신규 추가, 전체 26개 테스트 클래스 115개 케이스 100% 통과(통과 115, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
 
 ---
