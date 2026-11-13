@@ -40,17 +40,6 @@
 
 #### Phase 04: Web Push 알림, 미복용 자동 판정 스케줄러 및 복약 통계
 
-- [ ] `TASK-P04-DEV-02` 자정 로그 선생성, 정시/Snooze 알림 및 미복용(`MISSED`) 자동 판정·보호자 케어 알림 스케줄러 구현
-  - 우선순위: P1
-  - Phase: 04
-  - 담당: DEV
-  - 선행 조건: `TASK-P04-DEV-01`
-  - 목표: 자정(`00:00`) 일일 `IntakeLog` 선생성 배치, 정시 복약 알림, `nextSnoozeAt` 도래 재알림, 그리고 `scheduledDateTime + missedThresholdMinutes` 경과 시 `MISSED` 자동 전환 및 보호자(`ProfileShare.receiveMissedAlert == true`) 알림 스케줄러를 구현한다.
-  - 완료 기준(DoD):
-    - 다중 인스턴스 중복 실행 방지를 위한 Redis 분산 락(또는 원자적 상태 전이) 적용
-    - 자정 일일 로그 선생성 스케줄러 및 1분 주기 알림/Snooze/`MISSED` 일괄 전환 스케줄러 구현
-    - 스케줄러 상태 전이 및 보호자 알림 대상 추출 단위 테스트 통과
-
 - [ ] `TASK-P04-DEV-03` 프로필별 월간 복약 캘린더 및 복약 순응도(Adherence Rate) 통계 리포트 API 구현
   - 우선순위: P2
   - Phase: 04
@@ -81,6 +70,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P04-DEV-02` 자정 로그 선생성, 정시/Snooze 알림 및 미복용(`MISSED`) 자동 판정·보호자 케어 알림 스케줄러 구현 (완료일: 2026-11-13)
+  - 핵심 결과: Redis 분산 락(`RedisSchedulerLockManager`: `SET NX EX` + Lua 스크립트 해제), `SchedulingConfig`(`test` 프로파일 비활성화), 자정(`00:00 KST`) `IntakeLog` 일괄 선생성 및 1분 주기 정시/Snooze 복약 알림(`reminder_sent`, `snooze_reminder_sent` 중복 방지)·유예 시간(`missedThresholdMinutes`) 경과 시 `MISSED` 전환 및 `ProfileShare(ACCEPTED, receiveMissedAlert=true)` 보호자 케어 알림 스케줄러(`IntakeReminderScheduler`, `IntakeNotificationBatchService`)를 구현함.
+  - 검증 범위: `RedisSchedulerLockManagerTest`, `IntakeNotificationBatchServiceTest` 5개 테스트 케이스 신규 추가, 전체 35개 테스트 클래스 142개 케이스 100% 통과(통과 142, 실패 0, 오류 0, 건너뜀 0) 및 `./gradlew test check --no-daemon` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)
+
 - [x] `TASK-P04-DEV-01` PWA Web Push 구독 관리 및 Java 25 Virtual Threads 기반 비동기 알림 발송 서비스 구현 (완료일: 2026-11-13)
   - 핵심 결과: `PushSubscription` 엔티티·저장소, PWA Web Push 구독 등록/해제 API(`POST`/`DELETE /api/v1/notifications/subscriptions`), Java 25 Virtual Threads(`Executors.newVirtualThreadPerTaskExecutor()`) 기반 비동기 알림 발송 서비스(`WebPushNotificationService`) 및 환경 분기 발송기(`MockWebPushSender` / `VapidWebPushSender`)를 구현하고 만료(`404`/`410`) 구독 자동 비활성화 로직을 추가함.
   - 검증 범위: `PushSubscriptionRepositoryTest`, `PushSubscriptionServiceTest`, `WebPushNotificationServiceTest`, `NotificationControllerTest` 11개 테스트 케이스 신규 추가, 전체 33개 테스트 클래스 137개 케이스 100% 통과(통과 137, 실패 0, 건너뜀 0) 및 `./gradlew clean test check --no-daemon` 성공 확인 완료.
@@ -99,11 +93,6 @@
 - [x] `TASK-P03-DEV-03` 하이브리드 복약 스케줄(`IntakeSchedule`) 생성·수정·조회 API 구현 (완료일: 2026-11-10)
   - 핵심 결과: 하이브리드 스케줄 시각(`TIME_SLOT` + 식전/식후 오프셋, `EXACT_TIME`, `INTERVAL_HOURS`) 산출 및 요일 마스크 검증 컴포넌트(`ScheduleTimeCalculator`), 스케줄 등록·목록 조회(`activeOnly`, `medicationId` 필터)·수정·비활성화 API(`IntakeScheduleController`, `IntakeScheduleService`) 및 당일 `IntakeLog`(`PENDING`) 즉시 보정 생성·시각 동기화·미체크 로그 정리 로직을 구현함.
   - 검증 범위: `ScheduleTimeCalculatorTest`, `IntakeScheduleServiceTest`, `IntakeScheduleControllerTest` 12개 테스트 케이스 신규 추가, 전체 26개 테스트 클래스 115개 케이스 100% 통과(통과 115, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
-  - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
-
-- [x] `TASK-P03-DEV-02` 프로필별 복용 약물(`Medication`) CRUD 및 잔여 수량 관리 API 구현 (완료일: 2026-11-10)
-  - 핵심 결과: 식약처 공공데이터(`itemSeq`) 연동 약물 및 수기 입력 약물/영양제 등록(`POST /api/v1/profiles/{profileId}/medications`), `activeOnly` 목록 조회(`GET`), 상세 조회(`GET`), 부분 수정(`PATCH`), 그리고 복용 기록 보존을 위한 약물·연결 스케줄 Soft Delete 비활성화(`DELETE`) API(`MedicationController`, `MedicationService`)와 잔여 수량 부족 경고(`lowStockWarning`)·프로필 맞춤형 주의 배지(`warnings`) 응답을 구현함.
-  - 검증 범위: `MedicationServiceTest`, `MedicationControllerTest` 10개 테스트 케이스 신규 추가, 전체 23개 테스트 클래스 103개 케이스 100% 통과(통과 103, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
 
 ---

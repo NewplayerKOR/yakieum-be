@@ -86,6 +86,12 @@ public class IntakeLog extends BaseTimeEntity {
 	@Column(name = "note", length = 500)
 	private String note;
 
+	@Column(name = "reminder_sent", nullable = false)
+	private boolean reminderSent = false;
+
+	@Column(name = "snooze_reminder_sent", nullable = false)
+	private boolean snoozeReminderSent = false;
+
 	@Builder
 	public IntakeLog(
 			IntakeSchedule schedule,
@@ -147,6 +153,7 @@ public class IntakeLog extends BaseTimeEntity {
 		this.actualTakenAt = null;
 		this.checkedByUser = null;
 		this.nextSnoozeAt = null;
+		this.snoozeReminderSent = false;
 	}
 
 	/**
@@ -156,6 +163,21 @@ public class IntakeLog extends BaseTimeEntity {
 		this.status = IntakeStatus.SNOOZED;
 		this.snoozeCount += 1;
 		this.nextSnoozeAt = nextSnoozeAt;
+		this.snoozeReminderSent = false;
+	}
+
+	/**
+	 * 정시 복약 알림 발송 완료 여부를 기록한다.
+	 */
+	public void markReminderSent() {
+		this.reminderSent = true;
+	}
+
+	/**
+	 * 현재 회차의 Snooze 재알림 발송 완료 여부를 기록한다.
+	 */
+	public void markSnoozeReminderSent() {
+		this.snoozeReminderSent = true;
 	}
 
 	/**

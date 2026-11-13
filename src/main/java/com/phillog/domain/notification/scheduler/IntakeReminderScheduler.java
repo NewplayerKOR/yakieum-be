@@ -1,0 +1,58 @@
+package com.phillog.domain.notification.scheduler;
+
+import com.phillog.domain.notification.service.IntakeNotificationBatchService;
+import com.phillog.domain.notification.service.SchedulerLockManager;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/**
+ * 자정 일일 복약 기록 선생성 및 1분 주기 정시/Snooze 알림·미복용(MISSED) 판정 스케줄러.
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class IntakeReminderScheduler {
+
+	public static final String LOCK_DAILY_MATERIALIZE = "lock:scheduler:daily-materialize";
+	public static final String LOCK_INTAKE_REMINDER = "lock:scheduler:intake-reminder";
+
+	private static final ZoneId KST_ZONE = ZoneId.of("Asia/Seoul");
+	private static final Duration DAILY_LOCK_TTL = Duration.ofMinutes(5);
+	private static final Duration REMINDER_LOCK_TTL = Duration.ofSeconds(50);
+
+	private final SchedulerLockManager schedulerLockManager;
+	private final IntakeNotificationBatchService batchService;
+
+	/**
+	 * 매일 자정(00:00 KST) 활성 스케줄의 당일 IntakeLog를 일괄 선생성한다.
+	 */
+	@Scheduled(cron = "0 0 0 * * *", zone = "Asia/Seoul")
+	public void runDailyMaterialize() {
+		schedulerLockManager.executeWithLock(
+				LOCK_DAILY_MATERIALIZE,
+				DAILY_LOCK_TTL,
+				() -> batchService.materializeDailyIntakeLogs(OffsetDateTime.now(KST_ZONE))
+		);
+	}
+
+	/**
+	 * 매 분 정각 정시/Snooze 복약 알림 발송 및 유예 시간 경과 미복용(MISSED) 전환을 수행한다.
+	 */
+	@Scheduled(cron = "0 * * * * *")
+	public void runIntakeReminderAndMissedCheck() {
+		schedulerLockManager.executeWithLock(
+				LOCK_INTAKE_REMINDER,
+				REMINDER_LOCK_TTL,
+				() -> {
+					OffsetDateTime now = OffsetDateTime.now(KST_ZONE);
+					batchService.processDueReminders(now);
+					batchService.processMissedIntakeLogs(now);
+				}
+		);
+	}
+}

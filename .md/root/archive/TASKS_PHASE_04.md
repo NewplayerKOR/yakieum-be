@@ -20,3 +20,20 @@
     - `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat clean test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 33개 테스트 클래스 137개 케이스 100% 통과(통과 137, 실패 0, 오류 0, 건너뜀 0).
   - 미실행/유의 사항:
     - 실제 VAPID 키를 이용한 외부 브라우저 Push 서버(`fcm.googleapis.com` 등) 실발송 테스트는 `VAPID_ENABLED=false` 환경에서 `MockWebPushSender`로 대체됨.
+
+- [x] `TASK-P04-DEV-02` 자정 로그 선생성, 정시/Snooze 알림 및 미복용(`MISSED`) 자동 판정·보호자 케어 알림 스케줄러 구현
+  - 우선순위: P1
+  - Phase: 04
+  - 담당: DEV
+  - 선행 조건: `TASK-P04-DEV-01`
+  - 완료일: 2026-11-13
+  - 목표: 자정(`00:00`) 일일 `IntakeLog` 선생성 배치, 정시 복약 알림, `nextSnoozeAt` 도래 재알림, 그리고 `scheduledDateTime + missedThresholdMinutes` 경과 시 `MISSED` 자동 전환 및 보호자(`ProfileShare.receiveMissedAlert == true`) 알림 스케줄러를 구현한다.
+  - 구현 결과:
+    - 스케줄링 설정 및 분산 락: `SchedulingConfig`(`@EnableScheduling`, `test` 프로파일 비활성화 격리) 및 `RedisSchedulerLockManager`(`SET NX EX` + Lua 스크립트 안전 해제) 구현.
+    - 중복 알림 방지 및 쿼리 보강: `IntakeLog`에 `reminder_sent`, `snooze_reminder_sent` 플래그 추가, `IntakeScheduleRepository.findAllActiveWithProfileAndMedication()` 및 `IntakeLogRepository`의 정시·Snooze·MISSED 후보 조회 쿼리 추가.
+    - 배치 서비스 및 크론 스케줄러: `IntakeNotificationBatchService` 및 `IntakeReminderScheduler`(`0 0 0 * * *` 자정 선생성, `0 * * * * *` 1분 주기 정시/Snooze 발송 및 `Profile.missedThresholdMinutes` 경과 시 `MISSED` 전환·`ProfileShare(ACCEPTED, receiveMissedAlert=true)` 보호자 케어 알림 발송) 구현.
+  - 검증 범위 및 결과:
+    - 신규 단위 테스트 2개 클래스 5건 추가 (`RedisSchedulerLockManagerTest` 2건, `IntakeNotificationBatchServiceTest` 3건).
+    - `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 35개 테스트 클래스 142개 케이스 100% 통과(통과 142, 실패 0, 오류 0, 건너뜀 0).
+  - 미실행/유의 사항:
+    - 실제 Redis 서버를 띄운 다중 인스턴스 동시 크론 경합 테스트는 로컬 단위 테스트(`StringRedisTemplate` Mock)로 검증되었으며, 실제 VAPID Push 발송은 `MockWebPushSender`로 대체됨.

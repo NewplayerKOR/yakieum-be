@@ -51,4 +51,16 @@ public interface IntakeScheduleRepository extends JpaRepository<IntakeSchedule, 
 			@Param("scheduleId") Long scheduleId,
 			@Param("profileId") Long profileId
 	);
+
+	@Query("""
+			SELECT s
+			FROM IntakeSchedule s
+			JOIN FETCH s.profile p
+			JOIN FETCH p.ownerUser u
+			JOIN FETCH s.medication m
+			WHERE s.active = true
+			  AND m.active = true
+			ORDER BY p.id ASC, s.plannedTime ASC, s.id ASC
+			""")
+	List<IntakeSchedule> findAllActiveWithProfileAndMedication();
 }

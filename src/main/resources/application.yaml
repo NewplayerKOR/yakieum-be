@@ -68,6 +68,10 @@ web-push:
     subject: ${VAPID_SUBJECT:mailto:admin@phillog.com}
     ttl-seconds: ${VAPID_TTL_SECONDS:3600}
 
+phillog:
+  scheduling:
+    enabled: ${SCHEDULING_ENABLED:true}
+
 ---
 spring:
   config:
@@ -102,3 +106,7 @@ spring:
         format_sql: true
         jdbc:
           time_zone: Asia/Seoul
+
+phillog:
+  scheduling:
+    enabled: false

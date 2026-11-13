@@ -57,6 +57,37 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 			SELECT l
 			FROM IntakeLog l
 			JOIN FETCH l.profile p
+			JOIN FETCH p.ownerUser u
+			JOIN FETCH l.medication m
+			WHERE l.status = com.phillog.domain.intake.entity.IntakeStatus.PENDING
+			  AND l.reminderSent = false
+			  AND l.scheduledDateTime BETWEEN :fromTime AND :toTime
+			ORDER BY l.scheduledDateTime ASC, l.id ASC
+			""")
+	List<IntakeLog> findPendingDueForReminder(
+			@Param("fromTime") OffsetDateTime fromTime,
+			@Param("toTime") OffsetDateTime toTime
+	);
+
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			JOIN FETCH l.profile p
+			JOIN FETCH p.ownerUser u
+			JOIN FETCH l.medication m
+			WHERE l.status = com.phillog.domain.intake.entity.IntakeStatus.SNOOZED
+			  AND l.snoozeReminderSent = false
+			  AND l.nextSnoozeAt IS NOT NULL
+			  AND l.nextSnoozeAt <= :now
+			ORDER BY l.nextSnoozeAt ASC, l.id ASC
+			""")
+	List<IntakeLog> findSnoozedDueForReminder(@Param("now") OffsetDateTime now);
+
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			JOIN FETCH l.profile p
+			JOIN FETCH p.ownerUser u
 			JOIN FETCH l.medication m
 			WHERE l.status IN :statuses
 			  AND l.scheduledDateTime <= :thresholdTime
