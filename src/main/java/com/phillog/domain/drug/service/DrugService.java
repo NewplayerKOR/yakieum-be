@@ -635,16 +635,34 @@ public class DrugService {
 	}
 
 	private Map<String, DrugDurCache> findDurCacheMapByMedications(List<Medication> medications) {
+		if (medications == null || medications.isEmpty()) {
+			return Map.of();
+		}
 		List<String> itemSeqs = medications.stream()
 				.map(Medication::getDrugCache)
 				.filter(cache -> cache != null && hasText(cache.getItemSeq()))
 				.map(DrugCache::getItemSeq)
 				.distinct()
 				.toList();
-		if (itemSeqs.isEmpty()) {
+		return findDurCacheMapByItemSeqs(itemSeqs);
+	}
+
+	/**
+	 * 다건 품목기준코드에 해당하는 DUR 캐시를 배치 조회하여 itemSeq 기준 맵으로 반환한다.
+	 */
+	public Map<String, DrugDurCache> findDurCacheMapByItemSeqs(Collection<String> itemSeqs) {
+		if (itemSeqs == null || itemSeqs.isEmpty()) {
 			return Map.of();
 		}
-		List<DrugDurCache> caches = drugDurCacheRepository.findByItemSeqIn(itemSeqs);
+		List<String> normalized = itemSeqs.stream()
+				.filter(DrugService::hasText)
+				.map(String::trim)
+				.distinct()
+				.toList();
+		if (normalized.isEmpty()) {
+			return Map.of();
+		}
+		List<DrugDurCache> caches = drugDurCacheRepository.findByItemSeqIn(normalized);
 		if (caches == null || caches.isEmpty()) {
 			return Map.of();
 		}

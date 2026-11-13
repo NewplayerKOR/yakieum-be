@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 식약처 e약은요 의약품 검색 및 품목 상세 조회 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 6.1~6.2절).
+ * 식약처 허가정보·e약은요·DUR 하이브리드 의약품 검색 및 품목 상세 조회 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 6.1~6.2절).
  */
 @RestController
 @RequestMapping("/api/v1/drugs")
@@ -26,15 +26,23 @@ public class DrugController {
 	private final DrugService drugService;
 
 	/**
-	 * 식약처 e약은요 의약품 검색 (GET /api/v1/drugs/search?keyword=...&page=0&size=10).
+	 * 식약처 제품 허가정보 + e약은요 통합 의약품 검색 (GET /api/v1/drugs/search).
 	 */
 	@GetMapping("/search")
 	public ResponseEntity<ApiResponse<PageResponse<DrugSearchItemResponse>>> searchDrugs(
 			@RequestParam("keyword") String keyword,
+			@RequestParam(value = "etcOtc", defaultValue = "ALL") String etcOtc,
+			@RequestParam(value = "includeCanceled", defaultValue = "false") boolean includeCanceled,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size
 	) {
-		PageResponse<DrugSearchItemResponse> response = drugService.searchDrugs(keyword, page, size);
+		PageResponse<DrugSearchItemResponse> response = drugService.searchDrugs(
+				keyword,
+				etcOtc,
+				includeCanceled,
+				page,
+				size
+		);
 		return ResponseEntity.ok(ApiResponse.ok("조회 성공", response));
 	}
 

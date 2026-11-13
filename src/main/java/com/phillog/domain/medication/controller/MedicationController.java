@@ -1,6 +1,8 @@
 package com.phillog.domain.medication.controller;
 
 import com.phillog.domain.medication.dto.MedicationCreateRequest;
+import com.phillog.domain.medication.dto.MedicationDurCheckRequest;
+import com.phillog.domain.medication.dto.MedicationDurCheckResponse;
 import com.phillog.domain.medication.dto.MedicationResponse;
 import com.phillog.domain.medication.dto.MedicationUpdateRequest;
 import com.phillog.domain.medication.service.MedicationService;
@@ -23,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 프로필별 복용 약물(Medication) CRUD 및 잔여 수량 관리 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 7.1~7.2절).
+ * 프로필별 복용 약물(Medication) CRUD, 잔여 수량 관리 및 일괄 DUR 사전 점검 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 7.1~7.3절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/medications")
@@ -31,6 +33,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class MedicationController {
 
 	private final MedicationService medicationService;
+
+	/**
+	 * 다건 약물 등록 전 DUR·병용금기·효능군중복 일괄 사전 체크 (POST /api/v1/profiles/{profileId}/medications/dur-check).
+	 */
+	@PostMapping("/dur-check")
+	public ResponseEntity<ApiResponse<MedicationDurCheckResponse>> checkDurSafety(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@Valid @RequestBody MedicationDurCheckRequest request
+	) {
+		MedicationDurCheckResponse response = medicationService.checkDurSafety(
+				principal.userId(),
+				profileId,
+				request
+		);
+		return ResponseEntity.ok(ApiResponse.ok("DUR 사전 안전 점검이 완료되었습니다.", response));
+	}
 
 	/**
 	 * 복용 약물 등록 (POST /api/v1/profiles/{profileId}/medications).

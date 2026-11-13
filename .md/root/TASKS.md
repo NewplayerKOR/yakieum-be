@@ -31,18 +31,6 @@
     - `FEATURES.md`에 Phase 05 신규/확장 기능(`Profile.pregnantOrNursing`, 허가정보+DUR 하이브리드 연동, `POST .../dur-check`) 반영 및 모든 파일 링크 실존 검증
     - `README.md` Phase 05 로드맵 `(완료)` 전환 및 `front/.md/docs/*` 최종 동기화 완료
 
-### [DEV]
-
-- [ ] `TASK-P05-DEV-03` 검색 필터 확장, `POST .../medications/dur-check` 일괄 사전 체크 API 및 기존 API 연동 구현
-  - 우선순위: P1 | Phase: 05 | 담당: DEV | 선행 조건: `TASK-P05-DEV-02`
-  - 목표: `API_SPEC.md` v1.1.0의 6.1~6.2절 및 7.1~7.3절 계약대로 `DrugController`, `MedicationController`, `MedicationService`를 확장·구현한다.
-  - 상세 구현 지침:
-    - `DrugController`: `GET /api/v1/drugs/search`에 `etcOtc`(`ALL`/`ETC`/`OTC`), `includeCanceled`(`false`) 쿼리 파라미터 추가 및 `DrugSearchItemResponse`/`DrugDetailResponse` 확장 필드(`etcOtcName`, `mainIngredient`, `chart`, `cancelName`, `pnDocText`, `durSummary`, `consultationNotice`, `dataSource`) 매핑.
-    - `MedicationService` & `MedicationController`: `POST/GET /api/v1/profiles/{profileId}/medications` 응답의 `warnings`에 프로필 내 다른 활성 약물과의 병용금기·효능군중복 교차 검증 반영.
-    - `POST /api/v1/profiles/{profileId}/medications/dur-check` (`VIEWER` 이상 권한, `itemSeqs` 1~20건 검증, `includeActiveMedications` 기본 `true`) 구현 — 신규 약물 간 상호 충돌 + 기존 활성 약물 충돌 + `consultationNotice` 반환.
-  - 완료 기준 (DoD):
-    - `DrugControllerTest`, `MedicationControllerTest`, `MedicationServiceTest` 확장 테스트 작성 및 전체 Gradle 빌드/테스트 통과
-
 ### [QA / DevOps]
 
 - [ ] `TASK-P05-QA-01` 다중 식약처 OpenAPI 통합 검색·DUR 교차검증·임부금기·사전체크 E2E 회귀 검증
@@ -55,6 +43,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P05-DEV-03` 검색 필터 확장, `POST .../medications/dur-check` 일괄 사전 체크 API 및 기존 API 연동 구현 (완료일: 2026-11-13, GitHub Issue #5)
+  - 핵심 결과: `DrugController` 검색 엔드포인트(`GET /api/v1/drugs/search`)에 `etcOtc`(`ALL`/`ETC`/`OTC`), `includeCanceled` 필터를 추가하고, `MedicationDrugInfoResponse`에 `etcOtcName`을 추가(하위 호환 유지)함. `DrugService.findDurCacheMapByItemSeqs` 배치 조회 헬퍼를 공용화하여 `MedicationService`의 등록·목록·상세·수정 전체 경로에 활성 약물 간 DUR 교차 경고를 N+1 없이 연동함. 또한 `POST /api/v1/profiles/{profileId}/medications/dur-check`(`VIEWER` 이상, `itemSeqs` 1~20건·`includeActiveMedications` 기본 `true`)를 구현해 신규 약물 상호 충돌 + 기존 활성 약물 충돌 + 단일 DUR/알레르기 경고 + `consultationNotice`를 반환함.
+  - 검증 범위: `DrugControllerTest`(5건), `MedicationControllerTest`(6건), `MedicationServiceTest`(11건) 확장 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 42개 테스트 클래스 175개 케이스 100% 통과(통과 175, 실패 0, 오류 0, 건너뜀 0) 확인 완료 (Phase 05 통합 E2E 회귀 및 실 OpenAPI 스모크 검증은 후속 `TASK-P05-QA-01`에서 진행).
+  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
 
 - [x] `TASK-P05-DEV-02` `DrugCache`/`DrugDurCache` 하이브리드 동기화·검색 캐싱 및 DUR 교차 검증 엔진 고도화 (완료일: 2026-11-13, GitHub Issue #3)
   - 핵심 결과: `DrugDataSource`, `DurContraindicatedTarget`, `DrugDurCache`(`drug_dur_caches` JSONB) 및 `DrugCache` 허가 메타·`pnDocText`·`permitRawPayload`·`permitSyncedAt` 확장을 구현함. `DrugService.searchDrugs`에 허가 목록 중심 검색·취소 필터링·Redis 6시간 fail-open 캐시(`drug:search:...`)·로컬 `e약은요` 요약 병합을 적용하고, `getOrSyncDrugCacheByItemSeq`에 `Executors.newVirtualThreadPerTaskExecutor()` 기반 허가상세/`e약은요`/DUR 번들 병렬 동기화 및 부분 장애 격리를 구현함. `DrugSafetyWarningEvaluator`에 DUR 7규칙 + 알레르기 교차 검증 8종, 양방향 병용·효능중복 매칭 및 `"담당 의사 또는 약사"` 상담 권고 문구 정책을 반영함.
@@ -74,11 +67,6 @@
 - [x] `TASK-P04-PM-01` 전체 Phase(01~04) 완료 산출물 종합 검수 및 `FEATURES.md` 릴리스 반영 (완료일: 2026-11-13)
   - 핵심 결과: Phase 01~04 전체 20개 일감의 아카이브 원문(`TASKS_PHASE_01.md`~`04.md`) 누락 여부, `Recent Completions` 5개 제한 준수, `FEATURES.md` 내 15개 기능 그룹·43개 Java 파일·36개 API 엔드포인트 정합성 및 `README.md` 로드맵 최신화를 완료함.
   - 검증 범위: 전체 20개 Task ID 아카이브 존재, `FEATURES.md` 파일/링크 유효성, UTF-8 인코딩 자동 검증 완료 (제품 코드 및 테스트는 선행 `TASK-P04-QA-01`에서 151건 전원 통과 검증 완료).
-  - 원문 링크: [TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)
-
-- [x] `TASK-P04-QA-01` 미복용(`MISSED`) 자동 전환·Snooze 스케줄러 및 전체 사용자 플로우 E2E 회귀 검증 (완료일: 2026-11-13)
-  - 핵심 결과: `@SpringBootTest` + Virtual Threads + H2(PostgreSQL 모드) 기반 통합 QA 테스트(`NotificationSchedulerStatisticsIntegrationTest`)를 작성하여 Web Push 구독 Upsert/해제 및 `GONE` 만료 구독 자동 비활성화, 자정 선생성·정시/Snooze 알림, 유예 시간(`missedThresholdMinutes`) 경과 시 `MISSED` 자동 전환 및 `receiveMissedAlert=true` 보호자 케어 알림 필터링, 월간 캘린더·순응도 통계 정합성 및 RBAC 차단을 검증함.
-  - 검증 범위: `.\gradlew.bat test check --no-daemon --rerun-tasks` 성공 및 신규 통합 테스트 3건 포함 전체 38개 테스트 클래스 151개 케이스 100% 통과(통과 151, 실패 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)
 
 ---
