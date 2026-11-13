@@ -314,4 +314,48 @@ class DomainEntityMappingTest {
 				.build()))
 				.isInstanceOf(DataIntegrityViolationException.class);
 	}
+
+	@Test
+	@DisplayName("Profile.pregnantOrNursing 및 DrugCache.dataSource DB @ColumnDefault 적용 시 컬럼 생략 Native INSERT도 기본값으로 저장된다")
+	void columnDefaultsPopulateOmittedNotNullColumns() {
+		User user = userRepository.saveAndFlush(User.builder()
+				.email("default-col@phillog.com")
+				.name("기본값검증")
+				.build());
+
+		entityManager.createNativeQuery("""
+				INSERT INTO profiles (
+				    owner_user_id, name, relationship,
+				    morning_slot_time, lunch_slot_time, dinner_slot_time, bedtime_slot_time,
+				    missed_threshold_minutes, created_at, updated_at
+				) VALUES (
+				    :ownerUserId, '기본값프로필', 'SELF',
+				    TIME '08:00:00', TIME '12:30:00', TIME '18:30:00', TIME '22:30:00',
+				    120, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+				)
+				""")
+				.setParameter("ownerUserId", user.getId())
+				.executeUpdate();
+
+		entityManager.createNativeQuery("""
+				INSERT INTO drug_caches (
+				    item_seq, item_name, last_synced_at, created_at, updated_at
+				) VALUES (
+				    '202600999', '기본출처약물', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+				)
+				""")
+				.executeUpdate();
+
+		entityManager.flush();
+		entityManager.clear();
+
+		Profile loadedProfile = profileRepository.findAll().stream()
+				.filter(p -> "기본값프로필".equals(p.getName()))
+				.findFirst()
+				.orElseThrow();
+		assertThat(loadedProfile.isPregnantOrNursing()).isFalse();
+
+		DrugCache loadedDrug = drugCacheRepository.findByItemSeq("202600999").orElseThrow();
+		assertThat(loadedDrug.getDataSource()).isEqualTo(DrugDataSource.EASY_DRUG);
+	}
 }
