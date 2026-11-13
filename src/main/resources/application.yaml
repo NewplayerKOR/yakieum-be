@@ -60,6 +60,14 @@ mfds:
     read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:5000}
     cache-ttl-hours: ${MFDS_CACHE_TTL_HOURS:168}
 
+web-push:
+  vapid:
+    enabled: ${VAPID_ENABLED:false}
+    public-key: ${VAPID_PUBLIC_KEY:}
+    private-key: ${VAPID_PRIVATE_KEY:}
+    subject: ${VAPID_SUBJECT:mailto:admin@phillog.com}
+    ttl-seconds: ${VAPID_TTL_SECONDS:3600}
+
 ---
 spring:
   config:

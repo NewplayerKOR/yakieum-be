@@ -1,0 +1,22 @@
+# TASKS_PHASE_04.md - Phase 04 완료 보관 기록
+
+본 문서는 `TASKS.md`의 Phase 04 완료 작업 원문과 검증 근거를 보관한다.
+
+---
+
+- [x] `TASK-P04-DEV-01` PWA Web Push 구독 관리 및 Java 25 Virtual Threads 기반 비동기 알림 발송 서비스 구현
+  - 우선순위: P1
+  - Phase: 04
+  - 담당: DEV
+  - 선행 조건: `TASK-P03-DEV-04`
+  - 완료일: 2026-11-13
+  - 목표: 클라이언트(PWA)의 Web Push Subscription(Endpoint, p256dh, auth 키)을 등록·관리하고, Java 25 Virtual Threads를 활용해 대량의 복약 알림을 비동기로 발송하는 인프라를 구현한다.
+  - 구현 결과:
+    - Web Push 구독 엔티티/저장소: `PushSubscription`(`push_subscriptions` 테이블, `endpoint` Unique 제약 및 `(user_id, active)` 복합 인덱스) 및 `PushSubscriptionRepository`(`findActiveEnabledByUserIds` `JOIN FETCH` 쿼리 포함) 구현.
+    - 구독 관리 API: `NotificationController`, `PushSubscriptionService` 구현 (`POST /api/v1/notifications/subscriptions` 등록/Upsert 및 재활성화, `DELETE /api/v1/notifications/subscriptions` 멱등 비활성화).
+    - Virtual Threads 비동기 발송 인프라: `NotificationConfig`(`notificationExecutor`: `Executors.newVirtualThreadPerTaskExecutor()`), `WebPushSender` 인터페이스, `MockWebPushSender`(`web-push.vapid.enabled=false` 기본), `VapidWebPushSender`(`web-push:5.1.2` + `BouncyCastleProvider` 기반 암호화·VAPID 발송, `404`/`410` 시 `GONE` 반환), `WebPushNotificationService`(Virtual Threads 병렬 발송 및 `GONE` 구독 자동 비활성화) 구현.
+  - 검증 범위 및 결과:
+    - 신규 테스트 4개 클래스 11개 케이스 작성 (`PushSubscriptionRepositoryTest` 1건, `PushSubscriptionServiceTest` 4건, `WebPushNotificationServiceTest` 2건, `NotificationControllerTest` 4건).
+    - `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat clean test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 33개 테스트 클래스 137개 케이스 100% 통과(통과 137, 실패 0, 오류 0, 건너뜀 0).
+  - 미실행/유의 사항:
+    - 실제 VAPID 키를 이용한 외부 브라우저 Push 서버(`fcm.googleapis.com` 등) 실발송 테스트는 `VAPID_ENABLED=false` 환경에서 `MockWebPushSender`로 대체됨.

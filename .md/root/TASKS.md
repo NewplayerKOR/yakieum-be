@@ -40,17 +40,6 @@
 
 #### Phase 04: Web Push 알림, 미복용 자동 판정 스케줄러 및 복약 통계
 
-- [ ] `TASK-P04-DEV-01` PWA Web Push 구독 관리 및 Java 25 Virtual Threads 기반 비동기 알림 발송 서비스 구현
-  - 우선순위: P1
-  - Phase: 04
-  - 담당: DEV
-  - 선행 조건: `TASK-P03-DEV-04`
-  - 목표: 클라이언트(PWA)의 Web Push Subscription(Endpoint, p256dh, auth 키)을 등록·관리하고, Java 25 Virtual Threads를 활용해 대량의 복약 알림을 비동기로 발송하는 인프라를 구현한다.
-  - 완료 기준(DoD):
-    - Web Push 구독 엔티티/저장소 구현 및 구독 등록(`POST /api/v1/notifications/subscriptions`), 해제(`DELETE /api/v1/notifications/subscriptions`) API 구현
-    - Virtual Thread Executor 기반 Web Push 발송 인터페이스 및 발송 모듈 구현 (로컬/테스트 환경용 Mock Sender 포함)
-    - 구독 등록 및 비동기 발송 단위 테스트 통과
-
 - [ ] `TASK-P04-DEV-02` 자정 로그 선생성, 정시/Snooze 알림 및 미복용(`MISSED`) 자동 판정·보호자 케어 알림 스케줄러 구현
   - 우선순위: P1
   - Phase: 04
@@ -92,6 +81,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P04-DEV-01` PWA Web Push 구독 관리 및 Java 25 Virtual Threads 기반 비동기 알림 발송 서비스 구현 (완료일: 2026-11-13)
+  - 핵심 결과: `PushSubscription` 엔티티·저장소, PWA Web Push 구독 등록/해제 API(`POST`/`DELETE /api/v1/notifications/subscriptions`), Java 25 Virtual Threads(`Executors.newVirtualThreadPerTaskExecutor()`) 기반 비동기 알림 발송 서비스(`WebPushNotificationService`) 및 환경 분기 발송기(`MockWebPushSender` / `VapidWebPushSender`)를 구현하고 만료(`404`/`410`) 구독 자동 비활성화 로직을 추가함.
+  - 검증 범위: `PushSubscriptionRepositoryTest`, `PushSubscriptionServiceTest`, `WebPushNotificationServiceTest`, `NotificationControllerTest` 11개 테스트 케이스 신규 추가, 전체 33개 테스트 클래스 137개 케이스 100% 통과(통과 137, 실패 0, 건너뜀 0) 및 `./gradlew clean test check --no-daemon` 성공 확인 완료.
+  - 원문 링크: [TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)
+
 - [x] `TASK-P03-QA-01` 식약처 공공데이터 Mock 격리, 하이브리드 스케줄 및 복약 체크·수량 증감 통합 테스트 검증 (완료일: 2026-11-10)
   - 핵심 결과: `@SpringBootTest` + `@AutoConfigureMockMvc` + H2(PostgreSQL 모드) 기반 통합 QA 테스트(`DrugMedicationScheduleIntakeIntegrationTest`)를 작성하여 식약처 OpenAPI 정상 캐싱(`DrugCache` JSONB)·Fresh 캐시 Hit 외부 미호출·Stale 캐시 장애 폴백·미캐싱 `502` 예외 응답, 하이브리드 스케줄 4종(`TIME_SLOT` 식전/식후, `EXACT_TIME`, `INTERVAL_HOURS`) 시각 산출, `IntakeLog` 상태 전이(`PENDING` -> `SNOOZED` 1~3회/4회차 차단 -> `TAKEN` 잔여 수량 차감 -> `PENDING` 롤백/`SKIPPED` 수량 복원) 및 `VIEWER` 쓰기 차단(`403`)·스케줄 비활성화 시 이력 보존을 통합 검증함.
   - 검증 범위: `./gradlew clean test check --no-daemon` 성공 및 신규 통합 테스트 3건 포함 전체 29개 테스트 클래스 126개 케이스 100% 통과(통과 126, 실패 0, 건너뜀 0) 확인 완료.
@@ -112,11 +106,6 @@
   - 검증 범위: `MedicationServiceTest`, `MedicationControllerTest` 10개 테스트 케이스 신규 추가, 전체 23개 테스트 클래스 103개 케이스 100% 통과(통과 103, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
 
-- [x] `TASK-P03-DEV-01` 식약처 'e약은요' 공공데이터 OpenAPI 연동 및 `DrugCache`(JSONB) 캐싱 구현 (완료일: 2026-11-10)
-  - 핵심 결과: Spring Framework 7 Declarative HTTP Client(`@HttpExchange`) 기반 식약처 'e약은요' API 클라이언트(`MfdsEasyDrugApi`, `MfdsEasyDrugClient`), 로컬 DB(`drug_caches`, JSONB `raw_payload`) 우선 조회·Upsert 캐싱 및 Stale 캐시 폴백(`DrugService`), 소아/고령자/알레르기 맞춤형 주의 배지 생성기(`DrugSafetyWarningEvaluator`), 의약품 검색·상세 조회 API(`DrugController`)를 구현함.
-  - 검증 범위: `MfdsEasyDrugClientTest`, `DrugSafetyWarningEvaluatorTest`, `DrugServiceTest`, `DrugControllerTest` 16개 테스트 케이스 신규 추가, 전체 21개 테스트 클래스 93개 케이스 100% 통과(통과 93, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
-  - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
-
 ---
 
 ## 4. Phase Archives (Phase별 보관 목록)
@@ -124,3 +113,4 @@
 - [Phase 01 완료 보관 기록 (TASKS_PHASE_01.md)](archive/TASKS_PHASE_01.md)
 - [Phase 02 완료 보관 기록 (TASKS_PHASE_02.md)](archive/TASKS_PHASE_02.md)
 - [Phase 03 완료 보관 기록 (TASKS_PHASE_03.md)](archive/TASKS_PHASE_03.md)
+- [Phase 04 완료 보관 기록 (TASKS_PHASE_04.md)](archive/TASKS_PHASE_04.md)
