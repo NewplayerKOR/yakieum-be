@@ -2,9 +2,15 @@ package com.phillog.domain.medication.service;
 
 import com.phillog.domain.drug.dto.DrugWarningResponse;
 import com.phillog.domain.drug.entity.DrugCache;
+import com.phillog.domain.drug.entity.DrugDurCache;
 import com.phillog.domain.drug.service.DrugSafetyWarningEvaluator;
+import com.phillog.domain.drug.service.DrugSafetyWarningEvaluator.CrossCheckCandidate;
 import com.phillog.domain.drug.service.DrugService;
+import com.phillog.domain.medication.dto.DurCheckItemResponse;
+import com.phillog.domain.medication.dto.DurConflictItemResponse;
 import com.phillog.domain.medication.dto.MedicationCreateRequest;
+import com.phillog.domain.medication.dto.MedicationDurCheckRequest;
+import com.phillog.domain.medication.dto.MedicationDurCheckResponse;
 import com.phillog.domain.medication.dto.MedicationResponse;
 import com.phillog.domain.medication.dto.MedicationUpdateRequest;
 import com.phillog.domain.medication.entity.Medication;
@@ -15,18 +21,28 @@ import com.phillog.domain.schedule.entity.IntakeSchedule;
 import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 프로필별 복용 약물(Medication) CRUD, 잔여 수량 및 맞춤형 주의 배지 관리 서비스 (SRS.md 4.5, 5.2, 5.6절, API_SPEC.md 7.1~7.2절).
+ * 프로필별 복용 약물(Medication) CRUD, 잔여 수량, DUR 교차 경고 및 다건 사전 점검 서비스 (SRS.md 4.5, 5.2, 5.6절, API_SPEC.md 7.1~7.3절).
  */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class MedicationService {
+
+	private static final int MAX_DUR_CHECK_ITEMS = 20;
+	private static final String DUR_CHECK_WARNING_NOTICE =
+			"금기·주의가 감지된 의약품은 임의로 복용하거나 중단하지 말고, 처방·복용 전 반드시 담당 의사 또는 약사와 상담하세요.";
 
 	private final MedicationRepository medicationRepository;
 	private final IntakeScheduleRepository intakeScheduleRepository;
@@ -67,7 +83,7 @@ public class MedicationService {
 				.build();
 
 		Medication saved = medicationRepository.save(medication);
-		List<DrugWarningResponse> warnings = drugSafetyWarningEvaluator.evaluate(drugCache, profile);
+		List<DrugWarningResponse> warnings = evaluateMedicationWarnings(saved, profile);
 		return MedicationResponse.of(saved, warnings);
 	}
 
@@ -80,11 +96,19 @@ public class MedicationService {
 		List<Medication> medications = activeOnly
 				? medicationRepository.findAllWithDrugCacheByProfileIdAndActive(profileId, true)
 				: medicationRepository.findAllWithDrugCacheByProfileId(profileId);
+		if (medications == null || medications.isEmpty()) {
+			return List.of();
+		}
+
+		List<Medication> activePeersPool = activeOnly
+				? medications
+				: medications.stream().filter(Medication::isActive).toList();
+		Map<String, DrugDurCache> durCacheMap = loadDurCacheMapForMedications(medications);
 
 		return medications.stream()
 				.map(medication -> MedicationResponse.of(
 						medication,
-						drugSafetyWarningEvaluator.evaluate(medication.getDrugCache(), profile)
+						evaluateSingleWithPeers(medication, profile, activePeersPool, durCacheMap)
 				))
 				.toList();
 	}
@@ -96,10 +120,7 @@ public class MedicationService {
 		Profile profile = profileAccessValidator.validateViewerOrAbove(profileId, userId).profile();
 		Medication medication = findMedicationOrThrow(medicationId, profileId);
 
-		List<DrugWarningResponse> warnings = drugSafetyWarningEvaluator.evaluate(
-				medication.getDrugCache(),
-				profile
-		);
+		List<DrugWarningResponse> warnings = evaluateMedicationWarnings(medication, profile);
 		return MedicationResponse.of(medication, warnings);
 	}
 
@@ -138,10 +159,7 @@ public class MedicationService {
 			deactivateLinkedSchedules(medicationId);
 		}
 
-		List<DrugWarningResponse> warnings = drugSafetyWarningEvaluator.evaluate(
-				medication.getDrugCache(),
-				profile
-		);
+		List<DrugWarningResponse> warnings = evaluateMedicationWarnings(medication, profile);
 		return MedicationResponse.of(medication, warnings);
 	}
 
@@ -157,6 +175,282 @@ public class MedicationService {
 		deactivateLinkedSchedules(medicationId);
 	}
 
+	/**
+	 * 다건 처방전 약물 등록 전 일괄 DUR·병용금기·효능군중복 사전 안전 점검을 수행한다 (POST /api/v1/profiles/{profileId}/medications/dur-check).
+	 */
+	@Transactional
+	public MedicationDurCheckResponse checkDurSafety(
+			Long userId,
+			Long profileId,
+			MedicationDurCheckRequest request
+	) {
+		Profile profile = profileAccessValidator.validateViewerOrAbove(profileId, userId).profile();
+		List<String> normalizedItemSeqs = validateAndNormalizeItemSeqs(request);
+
+		Map<String, DrugCache> candidateDrugs = new LinkedHashMap<>(normalizedItemSeqs.size());
+		for (String itemSeq : normalizedItemSeqs) {
+			DrugCache drugCache = drugService.getOrSyncDrugCacheByItemSeq(itemSeq);
+			candidateDrugs.put(drugCache.getItemSeq(), drugCache);
+		}
+
+		boolean includeActive = request.resolveIncludeActiveMedications();
+		List<Medication> activeMedications = includeActive
+				? safeList(medicationRepository.findAllWithDrugCacheByProfileIdAndActive(profileId, true))
+				: List.of();
+
+		Set<String> allItemSeqs = new LinkedHashSet<>(candidateDrugs.keySet());
+		for (Medication activeMed : activeMedications) {
+			if (activeMed.getDrugCache() != null && hasText(activeMed.getDrugCache().getItemSeq())) {
+				allItemSeqs.add(activeMed.getDrugCache().getItemSeq().trim());
+			}
+		}
+
+		Map<String, DrugDurCache> durCacheMap = safeMap(drugService.findDurCacheMapByItemSeqs(allItemSeqs));
+		List<CrossCheckCandidate> activeCandidates = toActiveCrossCheckCandidates(activeMedications, durCacheMap);
+		List<CrossCheckCandidate> candidateCrossChecks = toCandidateCrossCheckItems(candidateDrugs, durCacheMap);
+
+		List<DurCheckItemResponse> items = new ArrayList<>(candidateDrugs.size());
+		List<DurConflictItemResponse> conflicts = new ArrayList<>();
+		Set<String> conflictDedupeKeys = new LinkedHashSet<>();
+
+		for (DrugCache targetDrug : candidateDrugs.values()) {
+			DrugDurCache targetDur = durCacheMap.get(targetDrug.getItemSeq());
+			List<CrossCheckCandidate> peerCandidates = buildPeerCandidates(
+					targetDrug.getItemSeq(),
+					candidateCrossChecks,
+					activeCandidates
+			);
+
+			List<DrugWarningResponse> warnings = safeList(drugSafetyWarningEvaluator.evaluateWithCandidates(
+					targetDrug,
+					targetDur,
+					profile,
+					peerCandidates
+			));
+			items.add(new DurCheckItemResponse(
+					targetDrug.getItemSeq(),
+					targetDrug.getItemName(),
+					targetDrug.getEtcOtcName(),
+					warnings
+			));
+
+			collectCrossConflicts(targetDrug, warnings, conflicts, conflictDedupeKeys);
+		}
+
+		boolean hasDangerWarning = items.stream()
+				.flatMap(item -> item.warnings().stream())
+				.anyMatch(warning -> DrugSafetyWarningEvaluator.SEVERITY_DANGER.equalsIgnoreCase(warning.severity()));
+		boolean hasWarning = items.stream()
+				.anyMatch(item -> !item.warnings().isEmpty());
+		String consultationNotice = hasWarning
+				? DUR_CHECK_WARNING_NOTICE
+				: DrugSafetyWarningEvaluator.DEFAULT_CONSULTATION_NOTICE;
+
+		return new MedicationDurCheckResponse(
+				profile.getId(),
+				items.size(),
+				activeMedications.size(),
+				hasDangerWarning,
+				hasWarning,
+				consultationNotice,
+				conflicts,
+				items
+		);
+	}
+
+	private List<DrugWarningResponse> evaluateMedicationWarnings(Medication target, Profile profile) {
+		if (target == null || target.getDrugCache() == null) {
+			return List.of();
+		}
+		List<Medication> activeMeds = safeList(
+				medicationRepository.findAllWithDrugCacheByProfileIdAndActive(profile.getId(), true)
+		);
+		List<Medication> batchTargetAndPeers = new ArrayList<>(activeMeds.size() + 1);
+		batchTargetAndPeers.add(target);
+		batchTargetAndPeers.addAll(activeMeds);
+		Map<String, DrugDurCache> durCacheMap = loadDurCacheMapForMedications(batchTargetAndPeers);
+
+		return evaluateSingleWithPeers(target, profile, activeMeds, durCacheMap);
+	}
+
+	private List<DrugWarningResponse> evaluateSingleWithPeers(
+			Medication target,
+			Profile profile,
+			List<Medication> activePeersPool,
+			Map<String, DrugDurCache> durCacheMap
+	) {
+		if (target == null || target.getDrugCache() == null) {
+			return List.of();
+		}
+		DrugCache drugCache = target.getDrugCache();
+		DrugDurCache durCache = durCacheMap.get(drugCache.getItemSeq());
+		List<Medication> peerMedications = activePeersPool.stream()
+				.filter(peer -> peer != null && !Objects.equals(peer.getId(), target.getId()))
+				.toList();
+		return safeList(drugSafetyWarningEvaluator.evaluate(
+				drugCache,
+				durCache,
+				profile,
+				peerMedications,
+				durCacheMap
+		));
+	}
+
+	private Map<String, DrugDurCache> loadDurCacheMapForMedications(List<Medication> medications) {
+		if (medications == null || medications.isEmpty()) {
+			return Map.of();
+		}
+		Set<String> itemSeqs = new LinkedHashSet<>();
+		for (Medication med : medications) {
+			if (med != null && med.getDrugCache() != null && hasText(med.getDrugCache().getItemSeq())) {
+				itemSeqs.add(med.getDrugCache().getItemSeq().trim());
+			}
+		}
+		if (itemSeqs.isEmpty()) {
+			return Map.of();
+		}
+		return safeMap(drugService.findDurCacheMapByItemSeqs(itemSeqs));
+	}
+
+	private List<String> validateAndNormalizeItemSeqs(MedicationDurCheckRequest request) {
+		if (request == null || request.itemSeqs() == null || request.itemSeqs().isEmpty()) {
+			throw new BusinessException(
+					ErrorCode.COMMON_INVALID_INPUT,
+					"사전 점검할 품목기준코드 목록은 최소 1건 이상이어야 합니다."
+			);
+		}
+		if (request.itemSeqs().size() > MAX_DUR_CHECK_ITEMS) {
+			throw new BusinessException(
+					ErrorCode.COMMON_INVALID_INPUT,
+					"사전 점검 의약품은 한 번에 최대 20건까지 요청할 수 있습니다."
+			);
+		}
+		Set<String> deduplicated = new LinkedHashSet<>();
+		for (String rawItemSeq : request.itemSeqs()) {
+			if (!hasText(rawItemSeq)) {
+				throw new BusinessException(
+						ErrorCode.COMMON_INVALID_INPUT,
+						"품목기준코드는 공백일 수 없습니다."
+				);
+			}
+			deduplicated.add(rawItemSeq.trim());
+		}
+		return new ArrayList<>(deduplicated);
+	}
+
+	private List<CrossCheckCandidate> toActiveCrossCheckCandidates(
+			List<Medication> activeMedications,
+			Map<String, DrugDurCache> durCacheMap
+	) {
+		List<CrossCheckCandidate> candidates = new ArrayList<>();
+		for (Medication med : activeMedications) {
+			if (med == null || med.getDrugCache() == null || !hasText(med.getDrugCache().getItemSeq())) {
+				continue;
+			}
+			DrugCache drug = med.getDrugCache();
+			candidates.add(new CrossCheckCandidate(
+					med.getId(),
+					drug.getItemSeq(),
+					drug.getItemName(),
+					drug.getMainIngredient(),
+					durCacheMap.get(drug.getItemSeq()),
+					true
+			));
+		}
+		return candidates;
+	}
+
+	private List<CrossCheckCandidate> toCandidateCrossCheckItems(
+			Map<String, DrugCache> candidateDrugs,
+			Map<String, DrugDurCache> durCacheMap
+	) {
+		List<CrossCheckCandidate> candidates = new ArrayList<>(candidateDrugs.size());
+		for (DrugCache drug : candidateDrugs.values()) {
+			candidates.add(new CrossCheckCandidate(
+					null,
+					drug.getItemSeq(),
+					drug.getItemName(),
+					drug.getMainIngredient(),
+					durCacheMap.get(drug.getItemSeq()),
+					false
+			));
+		}
+		return candidates;
+	}
+
+	private List<CrossCheckCandidate> buildPeerCandidates(
+			String targetItemSeq,
+			List<CrossCheckCandidate> candidateCrossChecks,
+			List<CrossCheckCandidate> activeCandidates
+	) {
+		List<CrossCheckCandidate> peers = new ArrayList<>(candidateCrossChecks.size() + activeCandidates.size());
+		for (CrossCheckCandidate candidate : candidateCrossChecks) {
+			if (!targetItemSeq.equals(candidate.itemSeq())) {
+				peers.add(candidate);
+			}
+		}
+		peers.addAll(activeCandidates);
+		return peers;
+	}
+
+	private void collectCrossConflicts(
+			DrugCache sourceDrug,
+			List<DrugWarningResponse> warnings,
+			List<DurConflictItemResponse> conflicts,
+			Set<String> dedupeKeys
+	) {
+		for (DrugWarningResponse warning : warnings) {
+			boolean isCrossType = DrugSafetyWarningEvaluator.WARNING_TYPE_CONCOMITANT.equals(warning.type())
+					|| DrugSafetyWarningEvaluator.WARNING_TYPE_EFFICACY_DUPLICATION.equals(warning.type());
+			if (!isCrossType || !hasText(warning.conflictingItemSeq())) {
+				continue;
+			}
+
+			boolean existingMedication = warning.conflictingMedicationId() != null
+					|| (warning.message() != null && warning.message().startsWith("현재 복용 중인"));
+
+			String dedupeKey;
+			if (existingMedication) {
+				dedupeKey = warning.type() + "|EX|" + sourceDrug.getItemSeq() + "|"
+						+ (warning.conflictingMedicationId() != null
+						? warning.conflictingMedicationId()
+						: warning.conflictingItemSeq());
+			} else {
+				String a = sourceDrug.getItemSeq();
+				String b = warning.conflictingItemSeq();
+				String orderedPair = a.compareTo(b) <= 0 ? a + "|" + b : b + "|" + a;
+				dedupeKey = warning.type() + "|CAND|" + orderedPair;
+			}
+
+			if (!dedupeKeys.add(dedupeKey)) {
+				continue;
+			}
+
+			conflicts.add(new DurConflictItemResponse(
+					warning.type(),
+					warning.severity(),
+					sourceDrug.getItemSeq(),
+					sourceDrug.getItemName(),
+					warning.conflictingMedicationId(),
+					warning.conflictingItemSeq(),
+					warning.conflictingItemName(),
+					existingMedication,
+					formatConflictMessage(sourceDrug.getItemName(), warning)
+			));
+		}
+	}
+
+	private String formatConflictMessage(String sourceItemName, DrugWarningResponse warning) {
+		String raw = warning.message() == null ? "" : warning.message();
+		if (raw.startsWith("현재 복용 중인 ")) {
+			return "[" + sourceItemName + "]과 기존 복용 약물 " + raw.substring("현재 복용 중인 ".length());
+		}
+		if (raw.startsWith("동시 점검 약물 ")) {
+			return "[" + sourceItemName + "]과 동시 점검 약물 " + raw.substring("동시 점검 약물 ".length());
+		}
+		return "[" + sourceItemName + "] - " + raw;
+	}
+
 	private Medication findMedicationOrThrow(Long medicationId, Long profileId) {
 		return medicationRepository.findWithDrugCacheByIdAndProfileId(medicationId, profileId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.MEDICATION_NOT_FOUND));
@@ -167,5 +461,17 @@ public class MedicationService {
 		for (IntakeSchedule schedule : schedules) {
 			schedule.deactivate();
 		}
+	}
+
+	private static <T> List<T> safeList(List<T> input) {
+		return input != null ? input : List.of();
+	}
+
+	private static <K, V> Map<K, V> safeMap(Map<K, V> input) {
+		return input != null ? input : Map.of();
+	}
+
+	private static boolean hasText(String value) {
+		return value != null && !value.isBlank();
 	}
 }

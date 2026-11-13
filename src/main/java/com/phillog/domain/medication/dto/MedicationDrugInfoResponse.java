@@ -9,8 +9,21 @@ public record MedicationDrugInfoResponse(
 		Long drugCacheId,
 		String itemSeq,
 		String itemName,
+		String etcOtcName,
 		String itemImageUrl
 ) {
+
+	/**
+	 * 기존 4-인자 호출 호환용 보조 생성자.
+	 */
+	public MedicationDrugInfoResponse(
+			Long drugCacheId,
+			String itemSeq,
+			String itemName,
+			String itemImageUrl
+	) {
+		this(drugCacheId, itemSeq, itemName, null, itemImageUrl);
+	}
 
 	public static MedicationDrugInfoResponse from(DrugCache drugCache) {
 		if (drugCache == null) {
@@ -20,6 +33,7 @@ public record MedicationDrugInfoResponse(
 				drugCache.getId(),
 				drugCache.getItemSeq(),
 				drugCache.getItemName(),
+				drugCache.getEtcOtcName(),
 				drugCache.getItemImageUrl()
 		);
 	}

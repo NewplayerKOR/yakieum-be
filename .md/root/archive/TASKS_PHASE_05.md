@@ -67,3 +67,22 @@
   - 미실행/유의 사항:
     - `DrugController` 신규 필터 쿼리 파라미터(`etcOtc`, `includeCanceled`) 노출, `MedicationService` 등록 시 DUR 교차 경고 연동 및 `POST /api/v1/profiles/{profileId}/medications/dur-check` 신설은 후속 `TASK-P05-DEV-03`에서 구현한다.
     - 실 식약처 OpenAPI(`apis.data.go.kr`) 실측 응답 검증은 `TASK-P05-QA-01`에서 수행한다.
+
+---
+
+- [x] `TASK-P05-DEV-03` 검색 필터 확장, `POST .../medications/dur-check` 일괄 사전 체크 API 및 기존 API 연동 구현
+  - 우선순위: P1
+  - Phase: 05
+  - 담당: DEV
+  - 선행 조건: `TASK-P05-DEV-02`
+  - 완료일: 2026-11-13
+  - GitHub Issue: `#5` (`feat/task-p05-dev-03-dur-check-and-controllers` 브랜치 PR 연결)
+  - 목표: `API_SPEC.md` v1.1.0 6.1~6.2절 및 7.1~7.3절 계약대로 `DrugController`, `MedicationController`, `MedicationService`를 확장하고 다건 DUR 사전 체크 API를 구현한다.
+  - 구현 결과:
+    - **`DrugController` 검색 필터 확장 (6.1절)**: `GET /api/v1/drugs/search`에 `etcOtc`(`ALL`/`ETC`/`OTC`, 기본 `ALL`), `includeCanceled`(기본 `false`) 쿼리 파라미터를 추가하고 `DrugService.searchDrugs(keyword, etcOtc, includeCanceled, page, size)` 및 잘못된 필터 `400 COMMON_INVALID_INPUT` 예외 매핑을 연결 완료.
+    - **`MedicationDrugInfoResponse` & `MedicationService` 교차 경고 연동 (7.1~7.2절)**: `MedicationDrugInfoResponse`에 `etcOtcName`을 추가(기존 4-인자 호환 유지)하고, `createMedication`, `getMedications`, `getMedicationDetail`, `updateMedication`에서 프로필 내 다른 활성 복용 약물(`active=true`) 및 `DrugService.findDurCacheMapByItemSeqs(...)` 배치 조회를 연동해 N+1 없이 병용금기·효능군중복 교차 경고를 반환하도록 확장 완료.
+    - **다건 DUR 사전 체크 API 신설 (`POST /api/v1/profiles/{profileId}/medications/dur-check`, 7.3절)**: `MedicationDurCheckRequest`(`@NotEmpty`, `@Size(min = 1, max = 20)`, `List<@NotBlank>`, `includeActiveMedications` 기본 `true`), `MedicationDurCheckResponse`, `DurConflictItemResponse`, `DurCheckItemResponse`를 구현하고 `VIEWER` 이상 권한 검증, 신규 후보 약물 상호 충돌 + 기존 활성 약물 충돌 + 단일 DUR·알레르기 평가 + `consultationNotice` + `404 DRUG_NOT_FOUND`/`400 COMMON_INVALID_INPUT` 예외 처리를 완료.
+  - 검증 범위 및 결과:
+    - `DrugControllerTest`(5건), `MedicationControllerTest`(6건), `MedicationServiceTest`(11건) 확장 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 **42개 테스트 클래스 / 175개 테스트 케이스 100% 통과**(`failures=0, errors=0, skipped=0`) 확인.
+  - 미실행/유의 사항:
+    - Phase 05 전 구간 E2E 회귀 통합 테스트 및 실 OpenAPI 스모크 테스트는 후속 `TASK-P05-QA-01`에서 수행한다.

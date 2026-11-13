@@ -12,13 +12,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.phillog.domain.drug.dto.DrugWarningResponse;
+import com.phillog.domain.medication.dto.DurCheckItemResponse;
+import com.phillog.domain.medication.dto.DurConflictItemResponse;
 import com.phillog.domain.medication.dto.MedicationCreateRequest;
 import com.phillog.domain.medication.dto.MedicationDrugInfoResponse;
+import com.phillog.domain.medication.dto.MedicationDurCheckRequest;
+import com.phillog.domain.medication.dto.MedicationDurCheckResponse;
 import com.phillog.domain.medication.dto.MedicationResponse;
 import com.phillog.domain.medication.dto.MedicationUpdateRequest;
 import com.phillog.domain.medication.entity.DosageUnit;
 import com.phillog.domain.medication.service.MedicationService;
 import com.phillog.global.config.SecurityConfig;
+import com.phillog.global.error.BusinessException;
+import com.phillog.global.error.ErrorCode;
 import com.phillog.global.error.GlobalExceptionHandler;
 import com.phillog.global.security.JwtAccessDeniedHandler;
 import com.phillog.global.security.JwtAuthenticationEntryPoint;
@@ -26,6 +32,7 @@ import com.phillog.global.security.JwtAuthenticationFilter;
 import com.phillog.global.security.JwtTokenProvider;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,7 +69,7 @@ class MedicationControllerTest {
 	private MedicationService medicationService;
 
 	@Test
-	@DisplayName("POST /api/v1/profiles/{profileId}/medications 호출 시 201 Created와 등록된 약물 정보를 반환한다")
+	@DisplayName("POST /api/v1/profiles/{profileId}/medications 호출 시 201 Created와 확장된 drugInfo/warnings를 반환한다")
 	void createMedicationReturns201() throws Exception {
 		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
 		MedicationResponse response = new MedicationResponse(
@@ -72,6 +79,7 @@ class MedicationControllerTest {
 						101L,
 						"202106092",
 						"타이레놀정500밀리그람(아세트아미노펜)",
+						"일반의약품",
 						"https://nedrug.mfds.go.kr/itemImage/202106092"
 				),
 				"해열진통제 (타이레놀 500mg)",
@@ -84,8 +92,13 @@ class MedicationControllerTest {
 				true,
 				List.of(new DrugWarningResponse(
 						"AGE_CAUTION",
+						"WARNING",
+						"DUR",
 						"SENIOR",
-						"고령자(만 65세 이상) 복용 시 주의사항이 포함된 의약품입니다."
+						"고령자(만 65세 이상) 복용 시 주의사항이 포함된 의약품입니다. 복용 전 담당 의사 또는 약사와 반드시 상담하세요.",
+						null,
+						null,
+						null
 				))
 		);
 
@@ -112,8 +125,113 @@ class MedicationControllerTest {
 				.andExpect(jsonPath("$.success").value(true))
 				.andExpect(jsonPath("$.data.medicationId").value(201))
 				.andExpect(jsonPath("$.data.drugInfo.itemSeq").value("202106092"))
+				.andExpect(jsonPath("$.data.drugInfo.etcOtcName").value("일반의약품"))
 				.andExpect(jsonPath("$.data.lowStockWarning").value(false))
-				.andExpect(jsonPath("$.data.warnings[0].type").value("AGE_CAUTION"));
+				.andExpect(jsonPath("$.data.warnings[0].type").value("AGE_CAUTION"))
+				.andExpect(jsonPath("$.data.warnings[0].severity").value("WARNING"));
+	}
+
+	@Test
+	@DisplayName("POST /api/v1/profiles/{profileId}/medications/dur-check 호출 시 200 OK와 교차 충돌 및 상담 안내를 반환한다")
+	void checkDurSafetyReturns200() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		MedicationDurCheckResponse durResponse = new MedicationDurCheckResponse(
+				12L,
+				2,
+				3,
+				true,
+				true,
+				"금기·주의가 감지된 의약품은 임의로 복용하거나 중단하지 말고, 처방·복용 전 반드시 담당 의사 또는 약사와 상담하세요.",
+				List.of(new DurConflictItemResponse(
+						"CONCOMITANT_CONTRAINDICATION",
+						"DANGER",
+						"200001234",
+						"리피토정10밀리그램",
+						205L,
+						"201900123",
+						"스포라녹스캡슐",
+						true,
+						"[리피토정10밀리그램]과 기존 복용 약물 [스포라녹스캡슐]은 병용금기입니다: 횡문근융해증 위험. 복용 전 담당 의사 또는 약사와 반드시 상담하세요."
+				)),
+				List.of(new DurCheckItemResponse(
+						"200001234",
+						"리피토정10밀리그램",
+						"전문의약품",
+						List.of(new DrugWarningResponse(
+								"CONCOMITANT_CONTRAINDICATION",
+								"DANGER",
+								"DUR",
+								"201900123",
+								"현재 복용 중인 [스포라녹스캡슐]과 병용금기입니다: 횡문근융해증 위험. 복용 전 담당 의사 또는 약사와 반드시 상담하세요.",
+								205L,
+								"201900123",
+								"스포라녹스캡슐"
+						))
+				))
+		);
+
+		when(medicationService.checkDurSafety(eq(1L), eq(12L), any(MedicationDurCheckRequest.class)))
+				.thenReturn(durResponse);
+
+		String requestBody = """
+				{
+				  "itemSeqs": ["200001234", "202106092"],
+				  "includeActiveMedications": true
+				}
+				""";
+
+		mockMvc.perform(post("/api/v1/profiles/12/medications/dur-check")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestBody))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.message").value("DUR 사전 안전 점검이 완료되었습니다."))
+				.andExpect(jsonPath("$.data.profileId").value(12))
+				.andExpect(jsonPath("$.data.checkedCount").value(2))
+				.andExpect(jsonPath("$.data.activeMedicationCount").value(3))
+				.andExpect(jsonPath("$.data.hasDangerWarning").value(true))
+				.andExpect(jsonPath("$.data.conflicts[0].existingMedication").value(true))
+				.andExpect(jsonPath("$.data.items[0].etcOtcName").value("전문의약품"));
+	}
+
+	@Test
+	@DisplayName("POST .../dur-check 호출 시 itemSeqs가 비었거나 20건 초과이면 400, 미존재 약품이면 404를 반환한다")
+	void checkDurSafetyValidationAndNotFoundErrors() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+
+		// 1. 빈 itemSeqs -> 400
+		mockMvc.perform(post("/api/v1/profiles/12/medications/dur-check")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"itemSeqs": []}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("COMMON_INVALID_INPUT"));
+
+		// 2. 21건 초과 -> 400
+		String overLimitSeqs = IntStream.rangeClosed(1, 21)
+				.mapToObj(i -> "\"ITEM" + i + "\"")
+				.collect(java.util.stream.Collectors.joining(","));
+		mockMvc.perform(post("/api/v1/profiles/12/medications/dur-check")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"itemSeqs\": [" + overLimitSeqs + "]}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("COMMON_INVALID_INPUT"));
+
+		// 3. 미존재 품목코드 -> 404 DRUG_NOT_FOUND
+		when(medicationService.checkDurSafety(eq(1L), eq(12L), any(MedicationDurCheckRequest.class)))
+				.thenThrow(new BusinessException(ErrorCode.DRUG_NOT_FOUND));
+		mockMvc.perform(post("/api/v1/profiles/12/medications/dur-check")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"itemSeqs": ["UNKNOWN999"]}
+								"""))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("DRUG_NOT_FOUND"));
 	}
 
 	@Test
