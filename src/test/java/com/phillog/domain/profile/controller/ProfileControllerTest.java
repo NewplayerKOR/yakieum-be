@@ -80,6 +80,7 @@ class ProfileControllerTest {
 				74,
 				AgeGroupWarningTarget.SENIOR,
 				Gender.FEMALE,
+				false,
 				"페니실린 계열 항생제 발진 이력",
 				LocalTime.of(7, 30),
 				LocalTime.of(12, 0),
@@ -116,6 +117,7 @@ class ProfileControllerTest {
 				.andExpect(jsonPath("$.code").value("SUCCESS"))
 				.andExpect(jsonPath("$.message").value("프로필이 생성되었습니다."))
 				.andExpect(jsonPath("$.data.profileId").value(12))
+				.andExpect(jsonPath("$.data.pregnantOrNursing").value(false))
 				.andExpect(jsonPath("$.data.ageGroupWarningTarget").value("SENIOR"))
 				.andExpect(jsonPath("$.data.morningSlotTime").value("07:30:00"))
 				.andExpect(jsonPath("$.data.bedtimeSlotTime").value("21:30:00"))
@@ -133,6 +135,7 @@ class ProfileControllerTest {
 						RelationshipType.SELF,
 						LocalDate.of(1990, 5, 15),
 						AgeGroupWarningTarget.ADULT,
+						false,
 						ProfileRole.OWNER,
 						false,
 						null,
@@ -144,6 +147,7 @@ class ProfileControllerTest {
 						RelationshipType.PARENT,
 						LocalDate.of(1952, 3, 10),
 						AgeGroupWarningTarget.SENIOR,
+						false,
 						ProfileRole.CAREGIVER_EDITOR,
 						true,
 						"홍길동",
@@ -178,6 +182,7 @@ class ProfileControllerTest {
 				36,
 				AgeGroupWarningTarget.ADULT,
 				Gender.MALE,
+				false,
 				null,
 				LocalTime.of(8, 0),
 				LocalTime.of(12, 30),
@@ -210,6 +215,7 @@ class ProfileControllerTest {
 				74,
 				AgeGroupWarningTarget.SENIOR,
 				Gender.FEMALE,
+				false,
 				"고혈압 기저질환",
 				LocalTime.of(7, 0),
 				LocalTime.of(12, 0),

@@ -105,3 +105,34 @@
 - **검증 범위 및 미실행 사항**:
   - 검증 범위: Web Push 구독 등록/Upsert/해제, Virtual Threads 비동기 발송 및 `GONE` 만료 구독 비활성화, 자정 선생성·정시/Snooze 알림·`MISSED` 자동 전환 및 보호자 케어 알림 필터링, 월간 캘린더·순응도 통계 정합성 및 Phase 01~04 전체 회귀 테스트 완료.
   - 미실행 사항: `SchedulingConfig`(`@Profile("!test")`) 실 운영 cron 트리거 및 실제 Redis/PostgreSQL/VAPID 외부 Push 서버 연동은 로컬 테스트 프로파일에서 `@MockitoBean`/`Mock`으로 대체 검증됨.
+
+
+---
+
+## [x] `TASK-P04-PM-01` 전체 Phase(01~04) 완료 산출물 종합 검수 및 `FEATURES.md` 릴리스 반영
+
+- **우선순위**: P1
+- **Phase**: 04
+- **담당**: PM
+- **선행 조건**: `TASK-P04-QA-01` (완료)
+- **완료일**: 2026-11-13
+- **목표**: Phase 01~04의 모든 완료 작업 보관 원문과 검증 범위를 최종 검수하고, [FEATURES.md](../FEATURES.md)에 구현·검증 완료된 사용자 기능 카탈로그 및 변경 이력을 최신화한다.
+- **완료 기준(DoD)**:
+  - [x] `archive/TASKS_PHASE_01.md` ~ `TASKS_PHASE_04.md` 원문 누락·증거 링크·최근 완료 요약 5개 제한 준수 여부 검수 완료
+  - [x] `FEATURES.md`의 기능 카탈로그에 전체 도메인 엔드포인트·주요 파일·검증 상태 반영 완료
+  - [x] 문서 간 링크 및 UTF-8 인코딩 검증 완료
+
+### 진행 결과 및 판단 이력
+1. **아카이브 원문 및 일감 전수 검수**:
+   - `archive/TASKS_PHASE_01.md` (4건), `TASKS_PHASE_02.md` (6건), `TASKS_PHASE_03.md` (5건), `TASKS_PHASE_04.md` (5건, 본 작업 포함) 총 20개 일감이 모두 `[x]` 완료 상태로 누락 없이 보관됨을 확인함.
+   - `TASKS.md`의 `Recent Completions` 5개 제한 규칙에 따라 `TASK-P04-PM-01` 요약을 최상단에 등록하고, 가장 오래된 `TASK-P03-QA-01` 요약은 `TASKS.md`에서 제거함(원문은 `archive/TASKS_PHASE_03.md`에 보존됨).
+2. **`FEATURES.md` 및 `README.md` 정합성 검수·갱신**:
+   - `FEATURES.md` 기능 카탈로그에 등록된 15개 기능 그룹 및 43개 주요 Java 파일이 `src/main/java/com/phillog` 내 실제 파일과 100% 일치하고, `API_SPEC.md`의 전체 엔드포인트가 누락 없이 반영됨을 확인함.
+   - `FEATURES.md` 변경 이력에 `TASK-P04-PM-01` 최종 검수 및 백엔드 MVP(`v1.0.0`) 릴리스 마감 내역을 추가하고, `README.md`의 Phase 01~04 로드맵 상태를 완료 상태로 최신화함.
+
+### 검증 기록
+- **검증 시점**: 2026-11-13
+- **검증 방법**: Python 자동화 검증 스크립트를 통해 20개 Task ID 전수 존재 여부, `TASKS.md` Backlog 0건 및 `Recent Completions` 5건 유지 여부, `FEATURES.md` 내 Java 파일 실존 여부, 마크다운 상대 경로 링크 해석 및 UTF-8 인코딩을 점검함.
+- **검증 범위 및 미실행 사항**:
+  - 검증 범위: 거버넌스·기획·릴리스 문서 전체 정합성, 파일/링크 유효성, UTF-8 인코딩 검증 완료.
+  - 미실행 사항: 제품 소스 코드 및 테스트 실행은 선행 `TASK-P04-QA-01`에서 38개 클래스 151개 케이스 100% 통과로 검증 완료되었으며, 본 문서 작업에서는 재빌드하지 않음.

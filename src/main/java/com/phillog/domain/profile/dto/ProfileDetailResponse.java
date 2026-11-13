@@ -21,6 +21,7 @@ public record ProfileDetailResponse(
 		Integer age,
 		AgeGroupWarningTarget ageGroupWarningTarget,
 		Gender gender,
+		boolean pregnantOrNursing,
 		String allergyMemo,
 		@JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "HH:mm:ss")
 		LocalTime morningSlotTime,
@@ -49,6 +50,7 @@ public record ProfileDetailResponse(
 				age,
 				ageGroupWarningTarget,
 				profile.getGender(),
+				profile.isPregnantOrNursing(),
 				profile.getAllergyMemo(),
 				profile.getMorningSlotTime(),
 				profile.getLunchSlotTime(),

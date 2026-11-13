@@ -1,0 +1,116 @@
+package com.phillog.domain.drug.client;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.phillog.domain.drug.client.MfdsPermitModels.MfdsPermitListItem;
+import com.phillog.domain.drug.client.MfdsResponseSupport.MfdsPageResult;
+import com.phillog.global.error.BusinessException;
+import com.phillog.global.error.ErrorCode;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * MfdsResponseSupport 다형성 JSON 파싱 및 인증키 정규화 단위 테스트.
+ */
+class MfdsResponseSupportTest {
+
+	private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+	@Test
+	@DisplayName("body.items가 JSON Array, {item:[...]}, {item:{...}}, 빈 문자열(\"\") 어떤 형태여도 안전 파싱한다")
+	void parseItemsHandlesPolymorphicBodies() {
+		String arrayJson = """
+				{
+				  "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+				  "body": {
+				    "totalCount": 1,
+				    "items": [{"ITEM_SEQ": "202106092", "ITEM_NAME": "타이레놀정500밀리그람", "SPCLTY_PBLC": "일반의약품"}]
+				  }
+				}
+				""";
+		MfdsPageResult<MfdsPermitListItem> arrayResult = MfdsResponseSupport.parseItems(
+				jsonMapper, arrayJson, MfdsPermitListItem.class
+		);
+		assertThat(arrayResult.totalCount()).isEqualTo(1);
+		assertThat(arrayResult.items()).hasSize(1);
+		assertThat(arrayResult.items().getFirst().itemSeq()).isEqualTo("202106092");
+
+		String wrappedArrayJson = """
+				{
+				  "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+				  "body": {
+				    "totalCount": 2,
+				    "items": {
+				      "item": [
+				        {"ITEM_SEQ": "1001", "ITEM_NAME": "약A"},
+				        {"ITEM_SEQ": "1002", "ITEM_NAME": "약B"}
+				      ]
+				    }
+				  }
+				}
+				""";
+		MfdsPageResult<MfdsPermitListItem> wrappedArrayResult = MfdsResponseSupport.parseItems(
+				jsonMapper, wrappedArrayJson, MfdsPermitListItem.class
+		);
+		assertThat(wrappedArrayResult.totalCount()).isEqualTo(2);
+		assertThat(wrappedArrayResult.items()).extracting(MfdsPermitListItem::itemSeq)
+				.containsExactly("1001", "1002");
+
+		String wrappedSingleJson = """
+				{
+				  "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+				  "body": {
+				    "totalCount": 1,
+				    "items": {
+				      "item": {"ITEM_SEQ": "2001", "ITEM_NAME": "단일약"}
+				    }
+				  }
+				}
+				""";
+		MfdsPageResult<MfdsPermitListItem> wrappedSingleResult = MfdsResponseSupport.parseItems(
+				jsonMapper, wrappedSingleJson, MfdsPermitListItem.class
+		);
+		assertThat(wrappedSingleResult.totalCount()).isEqualTo(1);
+		assertThat(wrappedSingleResult.items()).hasSize(1);
+		assertThat(wrappedSingleResult.items().getFirst().itemName()).isEqualTo("단일약");
+
+		String emptyStringJson = """
+				{
+				  "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+				  "body": {"totalCount": 0, "items": ""}
+				}
+				""";
+		MfdsPageResult<MfdsPermitListItem> emptyResult = MfdsResponseSupport.parseItems(
+				jsonMapper, emptyStringJson, MfdsPermitListItem.class
+		);
+		assertThat(emptyResult.totalCount()).isZero();
+		assertThat(emptyResult.items()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("header.resultCode 03은 빈 결과를 반환하고 그 외 오류 코드는 DRUG_EXTERNAL_API_ERROR를 발생시킨다")
+	void parseItemsHandlesResultCodes() {
+		String noDataJson = """
+				{
+				  "header": {"resultCode": "03", "resultMsg": "NODATA_ERROR"}
+				}
+				""";
+		MfdsPageResult<MfdsPermitListItem> noDataResult = MfdsResponseSupport.parseItems(
+				jsonMapper, noDataJson, MfdsPermitListItem.class
+		);
+		assertThat(noDataResult.totalCount()).isZero();
+		assertThat(noDataResult.items()).isEmpty();
+
+		String errorJson = """
+				{
+				  "header": {"resultCode": "30", "resultMsg": "SERVICE_KEY_IS_NOT_REGISTERED_ERROR"}
+				}
+				""";
+		assertThatThrownBy(() -> MfdsResponseSupport.parseItems(jsonMapper, errorJson, MfdsPermitListItem.class))
+				.isInstanceOf(BusinessException.class)
+				.extracting("errorCode")
+				.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
+	}
+}

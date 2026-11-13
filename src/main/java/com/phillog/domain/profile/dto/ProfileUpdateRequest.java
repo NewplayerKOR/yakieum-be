@@ -23,6 +23,8 @@ public record ProfileUpdateRequest(
 
 		Gender gender,
 
+		Boolean pregnantOrNursing,
+
 		@Size(max = 2000, message = "알레르기 및 기저질환 메모는 2000자 이하여야 합니다.")
 		String allergyMemo,
 

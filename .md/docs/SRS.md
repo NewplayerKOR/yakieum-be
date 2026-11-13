@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.0.0
-- **작성일**: 2026-11-09
-- **관련 작업 ID**: `TASK-P01-PM-01`
+- **문서 버전**: v1.1.0
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-13)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -23,10 +23,11 @@ com.phillog
 └── domain
     ├── user            # entity(User, AuthProvider), repository(UserRepository), service, controller, dto
     ├── profile         # entity(Profile, ProfileShare, Enum), repository, service, controller, dto
-    ├── drug            # entity(DrugCache), repository(DrugCacheRepository), client, service, controller, dto
+    ├── drug            # entity(DrugCache, DrugDurCache, Enum), repository, client(e약은요/허가정보/DUR), service, controller, dto
     ├── medication      # entity(Medication, DosageUnit), repository(MedicationRepository), service, controller, dto
     ├── schedule        # entity(IntakeSchedule, ScheduleType, TimeSlot, MealTiming), repository, service, controller, dto
-    └── intake          # entity(IntakeLog, IntakeStatus), repository(IntakeLogRepository), service, controller, dto
+    ├── intake          # entity(IntakeLog, IntakeStatus), repository(IntakeLogRepository), service, controller, dto
+    └── notification    # entity(PushSubscription), repository, service, controller, dto
 ```
 
 ---
@@ -57,6 +58,7 @@ erDiagram
     PROFILES ||--o{ PROFILE_SHARES : "delegates (1:N)"
     PROFILES ||--o{ MEDICATIONS : "has (1:N)"
     DRUG_CACHES ||--o{ MEDICATIONS : "references (1:N, nullable)"
+    DRUG_CACHES ||--o| DRUG_DUR_CACHES : "matches_by_item_seq"
     MEDICATIONS ||--o{ INTAKE_SCHEDULES : "schedules (1:N)"
     PROFILES ||--o{ INTAKE_SCHEDULES : "belongs_to (1:N)"
     INTAKE_SCHEDULES ||--o{ INTAKE_LOGS : "generates (1:N)"
@@ -84,6 +86,7 @@ erDiagram
         varchar relationship
         date birth_date
         varchar gender
+        boolean pregnant_or_nursing
         text allergy_memo
         time morning_slot_time
         time lunch_slot_time
@@ -112,6 +115,11 @@ erDiagram
         varchar item_seq UK
         varchar item_name
         varchar entp_name
+        varchar etc_otc_name
+        text chart
+        text main_ingredient
+        varchar cancel_name
+        varchar data_source
         text efcy_qesitm
         text use_method_qesitm
         text atpn_warn_qesitm
@@ -119,7 +127,28 @@ erDiagram
         text intrc_qesitm
         text se_qesitm
         text deposit_method_qesitm
+        text pn_doc_text
         varchar item_image_url
+        jsonb raw_payload
+        jsonb permit_raw_payload
+        timestamptz last_synced_at
+        timestamptz permit_synced_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    DRUG_DUR_CACHES {
+        bigint id PK
+        varchar item_seq UK
+        text age_taboo_content
+        text elderly_caution_content
+        text pregnancy_taboo_content
+        text dosage_caution_content
+        text duration_caution_content
+        text split_caution_content
+        varchar efficacy_group_code
+        varchar efficacy_group_name
+        jsonb contraindicated_items
         jsonb raw_payload
         timestamptz last_synced_at
         timestamptz created_at
@@ -219,6 +248,7 @@ erDiagram
 | `relationship` | `relationship` | `RelationshipType` / `VARCHAR(30)` | N | `'SELF'` | 소유자와의 관계 (`SELF`, `PARENT`, `CHILD`, `SPOUSE`, `PATIENT`, `OTHER`) |
 | `birthDate` | `birth_date` | `LocalDate` / `DATE` | Y | `NULL` | 생년월일 (연령 금기/소아·고령자 주의사항 안내용) |
 | `gender` | `gender` | `Gender` / `VARCHAR(20)` | Y | `NULL` | 성별 (`MALE`, `FEMALE`, `OTHER`) |
+| `pregnantOrNursing` | `pregnant_or_nursing` | `boolean` / `BOOLEAN` | N | `false` | 임신 중 또는 수유부 여부 (DUR 임부금기 정밀 경보 판정용) |
 | `allergyMemo` | `allergy_memo` | `String` / `TEXT` | Y | `NULL` | 알레르기 및 기저질환 메모 |
 | `morningSlotTime` | `morning_slot_time` | `LocalTime` / `TIME` | N | `'08:00:00'` | 아침 기본 슬롯 기준 시각 |
 | `lunchSlotTime` | `lunch_slot_time` | `LocalTime` / `TIME` | N | `'12:30:00'` | 점심 기본 슬롯 기준 시각 |
@@ -266,30 +296,42 @@ erDiagram
 
 ---
 
-### 4.4 `DrugCache` (식약처 e약은요 의약품 공공데이터 캐시)
+### 4.4 `DrugCache` (식약처 의약품 공공데이터 하이브리드 캐시)
 - **테이블명**: `drug_caches`
 - **패키지**: `com.phillog.domain.drug`
-- **역할**: 식품의약품안전처 'e약은요(의약품개요정보)' OpenAPI를 통해 온디맨드로 검색·선택된 의약품 정보를 로컬 DB에 영속화하여 외부 API 장애 및 호출 제한으로부터 서비스를 격리한다.
+- **역할**: 식품의약품안전처 **'의약품 제품 허가정보'(`DrugPrdtPrmsnInfoService08`)**와 **'e약은요'(`DrbEasyDrugInfoService`)** OpenAPI를 통해 온디맨드로 검색·선택된 전문의약품(Rx) 및 일반의약품(OTC) 정보를 통합 영속화하여 외부 API 장애 및 호출 제한으로부터 서비스를 격리한다.
 
 | 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
 |---|---|---|---|---|---|
 | `id` | `id` | `Long` / `BIGINT` | N | `IDENTITY` | PK |
-| `itemSeq` | `item_seq` | `String` / `VARCHAR(50)` | N | - | 식약처 품목기준코드 (`UNIQUE`) |
+| `itemSeq` | `item_seq` | `String` / `VARCHAR(50)` | N | - | 식약처 품목기준코드 (`UNIQUE`, e약은요·허가정보·DUR 공통 조인 키) |
 | `itemName` | `item_name` | `String` / `VARCHAR(300)` | N | - | 제품명 (예: "타이레놀정500밀리그람(아세트아미노펜)") |
 | `entpName` | `entp_name` | `String` / `VARCHAR(200)` | Y | `NULL` | 업체명 (제조사/수입사) |
-| `efcyQesitm` | `efcy_qesitm` | `String` / `TEXT` | Y | `NULL` | 문항1: 효능·효과 |
-| `useMethodQesitm` | `use_method_qesitm` | `String` / `TEXT` | Y | `NULL` | 문항2: 용법·용량 |
-| `atpnWarnQesitm` | `atpn_warn_qesitm` | `String` / `TEXT` | Y | `NULL` | 문항3: 사용 전 반드시 알아야 할 경고 사항 |
-| `atpnQesitm` | `atpn_qesitm` | `String` / `TEXT` | Y | `NULL` | 문항4: 사용상 주의사항 |
-| `intrcQesitm` | `intrc_qesitm` | `String` / `TEXT` | Y | `NULL` | 문항5: 상호작용 (병용 주의 약물/음식) |
-| `seQesitm` | `se_qesitm` | `String` / `TEXT` | Y | `NULL` | 문항6: 이상반응(부작용) |
-| `depositMethodQesitm` | `deposit_method_qesitm` | `String` / `TEXT` | Y | `NULL` | 문항7: 보관법 |
-| `itemImageUrl` | `item_image_url` | `String` / `VARCHAR(500)` | Y | `NULL` | 의약품 낱알 이미지 URL |
-| `rawPayload` | `raw_payload` | `Map<String, Object>` / `JSONB` | Y | `NULL` | PostgreSQL 18 `JSONB` 기반 공공데이터 원본 응답 보존 |
-| `lastSyncedAt` | `last_synced_at` | `OffsetDateTime` / `TIMESTAMPTZ` | N | `NOW()` | 마지막 공공데이터 동기화 일시 |
+| `etcOtcName` | `etc_otc_name` | `String` / `VARCHAR(50)` | Y | `NULL` | 전문/일반 구분 (예: `"전문의약품"`, `"일반의약품"` — 허가정보 `SPCLTY_PBLC` / `ETC_OTC_CODE` 기반) |
+| `chart` | `chart` | `String` / `TEXT` | Y | `NULL` | 성상 (제형·색상 등 식별 외형 정보 — 허가정보 `CHART` 기반) |
+| `mainIngredient` | `main_ingredient` | `String` / `TEXT` | Y | `NULL` | 유효성분/주성분 요약 (허가정보 `MAIN_ITEM_INGR` / `ITEM_INGR_NAME` 기반) |
+| `cancelName` | `cancel_name` | `String` / `VARCHAR(50)` | Y | `NULL` | 허가 취소 상태명 (허가정보 `CANCEL_NAME`, 예: `"정상"` / `"취하"` / `"취소"`) |
+| `dataSource` | `data_source` | `DrugDataSource` / `VARCHAR(30)` | N | `'EASY_DRUG'` | 데이터 출처 (`EASY_DRUG`, `PERMIT_INFO`, `HYBRID`) |
+| `efcyQesitm` | `efcy_qesitm` | `String` / `TEXT` | Y | `NULL` | 효능·효과 (`e약은요` 요약 우선, 미존재 전문약은 허가상세 `EE_DOC_DATA` XML 추출) |
+| `useMethodQesitm` | `use_method_qesitm` | `String` / `TEXT` | Y | `NULL` | 용법·용량 (`e약은요` 요약 우선, 미존재 시 `UD_DOC_DATA` XML 추출) |
+| `atpnWarnQesitm` | `atpn_warn_qesitm` | `String` / `TEXT` | Y | `NULL` | 사용 전 경고 (`e약은요` 또는 `NB_DOC_DATA` 경고/금기 섹션 추출) |
+| `atpnQesitm` | `atpn_qesitm` | `String` / `TEXT` | Y | `NULL` | 사용상 주의사항 (`e약은요` 또는 `NB_DOC_DATA` 주의사항 전문 추출) |
+| `intrcQesitm` | `intrc_qesitm` | `String` / `TEXT` | Y | `NULL` | 상호작용 (`e약은요` 또는 `NB_DOC_DATA` 상호작용 섹션 추출) |
+| `seQesitm` | `se_qesitm` | `String` / `TEXT` | Y | `NULL` | 이상반응(부작용) (`e약은요` 또는 `NB_DOC_DATA` 이상반응 섹션 추출) |
+| `depositMethodQesitm` | `deposit_method_qesitm` | `String` / `TEXT` | Y | `NULL` | 보관법 (`e약은요` 또는 허가상세 `STORAGE_METHOD`) |
+| `pnDocText` | `pn_doc_text` | `String` / `TEXT` | Y | `NULL` | 복약지도문 추출 텍스트 (허가상세 `PN_DOC_DATA` XML 파싱 결과) |
+| `itemImageUrl` | `item_image_url` | `String` / `VARCHAR(500)` | Y | `NULL` | 의약품 이미지 URL (`e약은요 itemImage` 또는 허가목록 `BIG_PRDT_IMG_URL`) |
+| `rawPayload` | `raw_payload` | `Map<String, Object>` / `JSONB` | Y | `NULL` | PostgreSQL 18 `JSONB` 기반 `e약은요` 원본 응답 보존 |
+| `permitRawPayload` | `permit_raw_payload` | `Map<String, Object>` / `JSONB` | Y | `NULL` | PostgreSQL 18 `JSONB` 기반 의약품 제품 허가정보 원본 응답 보존 |
+| `lastSyncedAt` | `last_synced_at` | `OffsetDateTime` / `TIMESTAMPTZ` | N | `NOW()` | 마지막 의약품 정보(`e약은요`/통합) 동기화 일시 |
+| `permitSyncedAt` | `permit_synced_at` | `OffsetDateTime` / `TIMESTAMPTZ` | Y | `NULL` | 마지막 제품 허가상세(`getDrugPrdtPrmsnDtlInq08`) 동기화 일시 |
 | `createdAt` | `created_at` | `OffsetDateTime` / `TIMESTAMPTZ` | N | `NOW()` | 생성 일시 |
 | `updatedAt` | `updated_at` | `OffsetDateTime` / `TIMESTAMPTZ` | N | `NOW()` | 수정 일시 |
 
+- **Enum 정의 (`DrugDataSource`)**:
+  - `EASY_DRUG`: e약은요 단일 출처
+  - `PERMIT_INFO`: 의약품 제품 허가정보 단일 출처 (전문의약품 등)
+  - `HYBRID`: e약은요 요약 + 의약품 제품 허가정보 메타 결합
 - **제약 조건 및 인덱스**:
   - `uk_drug_caches_item_seq`: `UNIQUE (item_seq)`
   - `idx_drug_caches_item_name`: `(item_name)`
@@ -392,6 +434,34 @@ erDiagram
 
 ---
 
+### 4.8 `DrugDurCache` (식약처 DUR 품목별 안전성 정보 캐시)
+- **테이블명**: `drug_dur_caches`
+- **패키지**: `com.phillog.domain.drug`
+- **역할**: 식품의약품안전처 **'의약품안전사용서비스(DUR)품목정보'(`DURPrdlstInfoService03`)**의 8대 임상 안전성 오퍼레이션(병용금기, 특정연령대금기, 임부금기, 용량주의, 투여기간주의, 노인주의, 효능군중복, 서방정분할주의) 조회 결과를 품목기준코드(`itemSeq`) 단위로 캐싱하여 프로필 약물 목록 조회 및 다건 사전 체크 시 외부 API 재호출 없이 고속 교차 검증을 지원한다.
+
+| 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
+|---|---|---|---|---|---|
+| `id` | `id` | `Long` / `BIGINT` | N | `IDENTITY` | PK |
+| `itemSeq` | `item_seq` | `String` / `VARCHAR(50)` | N | - | 식약처 품목기준코드 (`UNIQUE`, `drug_caches.item_seq`와 논리 1:1 매칭) |
+| `ageTabooContent` | `age_taboo_content` | `String` / `TEXT` | Y | `NULL` | 특정연령대금기 사유 (`getSpcifyAgrdeTabooInfoList03` -> `PROHBT_CONTENT` 요약) |
+| `elderlyCautionContent` | `elderly_caution_content` | `String` / `TEXT` | Y | `NULL` | 노인주의 사유 (`getOdsnAtentInfoList03` -> `PROHBT_CONTENT` 요약) |
+| `pregnancyTabooContent` | `pregnancy_taboo_content` | `String` / `TEXT` | Y | `NULL` | 임부금기 등급·사유 (`getPwnmTabooInfoList03` -> `PROHBT_CONTENT` 요약) |
+| `dosageCautionContent` | `dosage_caution_content` | `String` / `TEXT` | Y | `NULL` | 용량주의 사유 (`getCpctyAtentInfoList03` -> `PROHBT_CONTENT` 요약) |
+| `durationCautionContent` | `duration_caution_content` | `String` / `TEXT` | Y | `NULL` | 투여기간주의 사유 (`getMdctnPdAtentInfoList03` -> `PROHBT_CONTENT` 요약) |
+| `splitCautionContent` | `split_caution_content` | `String` / `TEXT` | Y | `NULL` | 서방정분할주의 사유 (`getSeobangjeongPartitnAtentInfoList03` -> `PROHBT_CONTENT` 요약) |
+| `efficacyGroupCode` | `efficacy_group_code` | `String` / `VARCHAR(100)` | Y | `NULL` | 효능군중복 식별 코드 (`getEfcyDplctInfoList03` -> `DUR_SEQ` / `EFFECT_NAME` 정규화 키) |
+| `efficacyGroupName` | `efficacy_group_name` | `String` / `VARCHAR(200)` | Y | `NULL` | 효능군명 (`EFFECT_NAME`, 예: "해열진통소염제") |
+| `contraindicatedItems` | `contraindicated_items` | `List<DurContraindicatedTarget>` / `JSONB` | Y | `NULL` | 병용금기 대상 목록 (`getUsjntTabooInfoList03`: `mixtureItemSeq`, `mixtureItemName`, `mixtureIngrCode`, `mixtureIngrName`, `prohbtContent`, `remark`) |
+| `rawPayload` | `raw_payload` | `Map<String, Object>` / `JSONB` | Y | `NULL` | DUR 8종 오퍼레이션 원본 응답 보존 |
+| `lastSyncedAt` | `last_synced_at` | `OffsetDateTime` / `TIMESTAMPTZ` | N | `NOW()` | 마지막 DUR 동기화 일시 (TTL 7일) |
+| `createdAt` | `created_at` | `OffsetDateTime` / `TIMESTAMPTZ` | N | `NOW()` | 생성 일시 |
+| `updatedAt` | `updated_at` | `OffsetDateTime` / `TIMESTAMPTZ` | N | `NOW()` | 수정 일시 |
+
+- **제약 조건 및 인덱스**:
+  - `uk_drug_dur_caches_item_seq`: `UNIQUE (item_seq)`
+
+---
+
 ## 5. 핵심 비즈니스 규칙 (Core Business Rules)
 
 ### 5.1 하이브리드 스케줄 시각(`planned_time`) 산출 규칙
@@ -447,10 +517,38 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
   1. **자정 일괄 선생성 배치**: 매일 `00:00` 스케줄러가 활성 상태(`active = true`)이고 당일 요일(`daysOfWeekMask`) 및 기간(`startDate <= today <= endDate`)에 해당하는 모든 `IntakeSchedule`에 대해 당일 `IntakeLog`(`status = PENDING`)를 일괄 생성한다. 이를 통해 정시 알림 및 미복용(`MISSED`) 자동 판정 스케줄러는 단순 인덱스 스캔만으로 고속 동작한다.
   2. **On-Demand 즉시 보정**: 사용자가 당일 중 신규 스케줄을 등록·수정하거나 일간 체크리스트(`GET /api/v1/profiles/{profileId}/intake-logs?date=...`)를 조회할 때, 아직 생성되지 않은 당일 유효 스케줄의 `IntakeLog`가 있으면 즉시 보정 생성(`uk_intake_logs_schedule_date` Unique 제약으로 중복 방지)한다.
 
-### 5.6 프로필 맞춤형 약물 주의 알림(Safety Warning) 규칙
-- `Medication` 등록 및 상세 조회 시 `DrugCache`가 연동된 경우, 추가 외부 API 호출 없이 다음 규칙으로 맞춤형 주의 배지(`warnings`)를 생성하여 응답에 포함한다:
-  1. **연령대 주의 매칭**: `Profile.birthDate` 기준 만 12세 미만(영유아/소아) 또는 만 65세 이상(고령자)인 경우, `DrugCache`의 경고(`atpn_warn_qesitm`)·주의사항(`atpn_qesitm`) 내 해당 연령 키워드("소아", "영아", "유아", "고령자", "노인" 등) 존재 시 연령 주의 경고를 표시한다.
-  2. **알레르기 및 기저질환 키워드 매칭**: `Profile.allergyMemo`에 등록된 키워드가 `DrugCache`의 주의사항·상호작용(`intrc_qesitm`) 텍스트에 포함될 경우 맞춤형 알레르기/상호작용 경고를 하이라이트하여 반환한다.
+### 5.6 다중 공공데이터 연동 및 프로필 맞춤형 DUR 안전성 경고 규칙
+
+#### 1) 3-API 하이브리드 검색 및 온디맨드 동기화 규칙
+1. **검색 소스 전략 (`GET /api/v1/drugs/search`)**:
+   - 전문의약품(Rx)과 일반의약품(OTC)을 모두 포괄하는 **의약품 제품 허가 목록(`DrugPrdtPrmsnInfoService08/getDrugPrdtPrmsnInq08`)**을 기본 검색 소스로 사용한다.
+   - 기본 설정(`includeCanceled = false`) 시 `CANCEL_NAME`이 비어 있지 않고 정상 취급이 아닌 허가취소/취하 품목은 결과에서 제외한다.
+   - 검색 결과 각 `itemSeq`에 대해 로컬 `drug_caches`에 `e약은요` 요약(`efcyQesitm`, `itemImageUrl`)이 이미 존재하면 소비자 친화 요약과 이미지를 우선 결합해 반환하고, 없는 경우 허가 목록의 `BIG_PRDT_IMG_URL`, `SPCLTY_PBLC`(전문/일반 구분), `ITEM_INGR_NAME`(주성분)으로 즉시 응답한다.
+   - DB 부분 일치로 인해 외부 API 검색이 누락되는 문제를 막기 위해 검색 결과 페이지는 Redis(`drug:search:{keyword}:{etcOtc}:{includeCanceled}:{page}:{size}`, 단기 TTL 6시간)로 캐싱한다.
+2. **상세·등록 동기화 전략 (`GET /api/v1/drugs/{itemSeq}`, `Medication` 등록)**:
+   - 품목기준코드(`itemSeq`) 기준으로 **허가 상세(`getDrugPrdtPrmsnDtlInq08`)**, **e약은요(`getDrbEasyDrugList`)**, **DUR 8종 오퍼레이션**을 Java 25 Virtual Threads로 병렬 호출하고 로컬 `drug_caches` + `drug_dur_caches`에 TTL(기본 168시간) 기준으로 Upsert 캐싱한다.
+   - 허가 상세 XML 문서(`EE_DOC_DATA`, `UD_DOC_DATA`, `NB_DOC_DATA`, `PN_DOC_DATA`)는 DOM 파서로 정제하며, `e약은요`가 존재하는 일반약은 쉬운 문항 텍스트를 유지한 채 허가 메타(`etcOtcName`, `chart`, `mainIngredient`, `cancelName`)를 병합한다.
+   - 한쪽 API 미존재·일시 장애 시에도 핵심 허가정보만으로 정상 응답 및 부분 폴백 처리하며, `e약은요`·`허가상세` 양쪽 모두 미존재할 때만 `DRUG_NOT_FOUND(404)`를 반환한다.
+
+#### 2) 프로필 맞춤형 안전 경고(`warnings`) 및 교차 DUR 검증 규칙
+- `Drug` 상세, `Medication` 등록/조회, 다건 사전 체크(`POST /api/v1/profiles/{profileId}/medications/dur-check`) 시 로컬 `DrugCache` 및 `DrugDurCache`를 기반으로 추가 외부 API 호출 없이 아래 7대 규칙을 평가한다:
+  1. **연령대 금기·주의 (`AGE_CAUTION`)**:
+     - DUR `특정연령대금기`(`ageTabooContent`)에서 해당 프로필 나이(`Profile.birthDate`)가 금기 기준에 해당하거나 소아(만 12세 미만) 키워드가 매칭되면 `DANGER`/`WARNING`으로 판정한다.
+     - 만 65세 이상(`SENIOR`) 프로필에서 DUR `노인주의`(`elderlyCautionContent`)가 존재하거나 허가·e약은요 주의사항에 `"고령자"`/`"노인"` 키워드가 존재하면 `WARNING` 배지를 생성한다.
+  2. **임부금기 (`PREGNANCY_CONTRAINDICATION`)**:
+     - `Profile.pregnantOrNursing == true`인 프로필에서 DUR `임부금기`(`pregnancyTabooContent`)가 존재하면 **`DANGER` 배지**를 생성한다. (`false`인 경우 임부금기 배지는 노출하지 않으며, 상세 페이지의 일반 주의사항 텍스트로는 열람 가능)
+  3. **병용금기 (`CONCOMITANT_CONTRAINDICATION`)**:
+     - 대상 약물의 `DrugDurCache.contraindicatedItems`(`mixtureItemSeq` 또는 성분 매칭)가 프로필의 **현재 활성 `Medication` 목록** 또는 **사전 체크(`dur-check`) 내 동시 점검 대상 약물**과 일치할 경우 **`DANGER` 배지**와 충돌 약품 정보(`conflictingMedicationId`, `conflictingItemSeq`, `conflictingItemName`)를 반환한다.
+  4. **효능군중복 (`EFFICACY_DUPLICATION`)**:
+     - 프로필 내 활성 `Medication` 또는 동시 점검 목록 중 동일 `efficacyGroupCode` / `efficacyGroupName`을 가진 다른 `itemSeq` 약물이 존재할 경우 **`WARNING` 배지**를 반환한다.
+  5. **서방정분할주의 (`SPLIT_CAUTION`)**:
+     - DUR `서방정분할주의`(`splitCautionContent`)가 존재하면 쪼개거나 갈아서 복용하지 않도록 **`WARNING` 배지**를 반환한다.
+  6. **용량·투여기간 주의 (`DOSAGE_LIMIT`, `DURATION_LIMIT`)**:
+     - DUR `용량주의`(`dosageCautionContent`) 또는 `투여기간주의`(`durationCautionContent`)가 존재하면 **`INFO` 또는 `WARNING` 배지**로 기준을 안내한다.
+  7. **알레르기·기저질환 키워드 매칭 (`ALLERGY_CONTRAINDICATION`)**:
+     - `Profile.allergyMemo`에서 추출한 키워드를 `DrugCache` 주의사항·상호작용·주성분(`mainIngredient`) 텍스트와 대조하여 일치 시 **`WARNING` 배지**를 반환한다.
+- **담당 의사·약사 상담 권고 문구 필수 원칙**:
+  - 모든 `warnings[].message` 끝 또는 안내 문구와 `dur-check` 응답의 `consultationNotice`에는 **담당 의사 또는 약사와 반드시 상담할 것**을 명시하는 의료진 문의 권고 문구(예: `"복용 전 담당 의사 또는 약사와 반드시 상담하세요."`)를 포함한다.
 
 ### 5.7 프론트엔드(PWA) 인증 토큰 교환 및 OAuth2 규격
 1. **토큰 전달 방식**:
