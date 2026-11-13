@@ -33,17 +33,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P05-DEV-02` `DrugCache`/`DrugDurCache` 하이브리드 동기화·검색 캐싱 및 DUR 교차 검증 엔진 고도화
-  - 우선순위: P0 | Phase: 05 | 담당: DEV | 선행 조건: `TASK-P05-DEV-01`
-  - 목표: `SRS.md` 4.4, 4.8, 5.6절에 따라 `DrugCache` 확장 및 `DrugDurCache`를 구현하고, 허가목록 중심 통합 검색(Redis 단기 캐시 적용) 및 Java 25 Virtual Threads 병렬 상세/DUR 동기화와 7대 안전 경고(의사·약사 상담 문구 포함) 평가기를 구현한다.
-  - 상세 구현 지침:
-    - `DrugCache` 확장(`etcOtcName`, `chart`, `mainIngredient`, `cancelName`, `dataSource`, `pnDocText`, `permitRawPayload`, `permitSyncedAt`) 및 `DrugDurCache` (`drug_dur_caches`, `contraindicatedItems` JSONB `@JdbcTypeCode(SqlTypes.JSON)` H2/PostgreSQL 양용) 구현.
-    - `DrugService.searchDrugs`: 기존 DB 부분 캐시로 인한 검색 누락 버그를 제거하고 `getDrugPrdtPrmsnInq08` 중심 검색 + 허가취소(`CANCEL_NAME`) 기본 제외 + Redis 검색 결과 캐시(TTL 6h) + 로컬 `e약은요` 요약/이미지 결합 적용.
-    - `DrugService.getOrSyncDrugCacheByItemSeq`: Virtual Threads로 허가상세(`DtlInq08`) + 이미지 누락 시 허가목록(`Inq08` `BIG_PRDT_IMG_URL`) + `e약은요` + DUR 8종을 병렬 동기화하며 한쪽 API 장애/미존재 시 부분 폴백 보장.
-    - `DrugSafetyWarningEvaluator`: 7대 경고(`AGE_CAUTION`, `PREGNANCY_CONTRAINDICATION`, `CONCOMITANT_CONTRAINDICATION`, `EFFICACY_DUPLICATION`, `SPLIT_CAUTION`, `DOSAGE_LIMIT`, `DURATION_LIMIT`, `ALLERGY_CONTRAINDICATION`), `severity`/`source`/충돌 약물 필드, 및 모든 경고 메시지 내 담당 의사·약사 상담 권고 문구 포함.
-  - 완료 기준 (DoD):
-    - `DrugServiceTest`, `DrugSafetyWarningEvaluatorTest` 확장 작성(기존 테스트 호환 포함) 및 전체 테스트 통과
-
 - [ ] `TASK-P05-DEV-03` 검색 필터 확장, `POST .../medications/dur-check` 일괄 사전 체크 API 및 기존 API 연동 구현
   - 우선순위: P1 | Phase: 05 | 담당: DEV | 선행 조건: `TASK-P05-DEV-02`
   - 목표: `API_SPEC.md` v1.1.0의 6.1~6.2절 및 7.1~7.3절 계약대로 `DrugController`, `MedicationController`, `MedicationService`를 확장·구현한다.
@@ -67,6 +56,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P05-DEV-02` `DrugCache`/`DrugDurCache` 하이브리드 동기화·검색 캐싱 및 DUR 교차 검증 엔진 고도화 (완료일: 2026-11-13, GitHub Issue #3)
+  - 핵심 결과: `DrugDataSource`, `DurContraindicatedTarget`, `DrugDurCache`(`drug_dur_caches` JSONB) 및 `DrugCache` 허가 메타·`pnDocText`·`permitRawPayload`·`permitSyncedAt` 확장을 구현함. `DrugService.searchDrugs`에 허가 목록 중심 검색·취소 필터링·Redis 6시간 fail-open 캐시(`drug:search:...`)·로컬 `e약은요` 요약 병합을 적용하고, `getOrSyncDrugCacheByItemSeq`에 `Executors.newVirtualThreadPerTaskExecutor()` 기반 허가상세/`e약은요`/DUR 번들 병렬 동기화 및 부분 장애 격리를 구현함. `DrugSafetyWarningEvaluator`에 DUR 7규칙 + 알레르기 교차 검증 8종, 양방향 병용·효능중복 매칭 및 `"담당 의사 또는 약사"` 상담 권고 문구 정책을 반영함.
+  - 검증 범위: `DomainEntityMappingTest`(`DrugDurCache` JSONB 라운드트립), `DrugSafetyWarningEvaluatorTest`, `DrugServiceTest`, `DrugMedicationScheduleIntakeIntegrationTest` 확장 검증 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 42개 테스트 클래스 166개 케이스 100% 통과(통과 166, 실패 0, 오류 0, 건너뜀 0) 확인 완료 (`DrugController` 필터·`dur-check` 엔드포인트는 후속 `TASK-P05-DEV-03`, 실 OpenAPI 라이브 검증은 `TASK-P05-QA-01`에서 진행).
+  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
+
 - [x] `TASK-P05-DEV-01` `Profile.pregnantOrNursing` 확장 및 식약처 제품 허가정보·DUR OpenAPI 클라이언트/XML 파서 구현 (완료일: 2026-11-13, GitHub Issue #1)
   - 핵심 결과: `Profile` 엔티티·DTO(`ProfileCreateRequest`, `ProfileUpdateRequest`, `ProfileDetailResponse`, `ProfileSummaryResponse`)·`ProfileService`에 `pregnantOrNursing`(기본 `false`)을 하위 호환 확장하고, `application.yaml` / `.env.example` / `SecurityConfig`에 `mfds.permit.*`, `mfds.dur.*` 설정을 등록함. `MfdsResponseSupport`(다형성 `body.items` JSON 파서 및 키 정규화 공용화), `MfdsXmlDocParser`(XXE 차단 DOM 파서 및 `NB_DOC_DATA` 경고·상호작용·이상반응 섹션 분리), `MfdsPermitClient`(3종), `MfdsDurClient`(9종)를 구현함.
   - 검증 범위: `MfdsResponseSupportTest`, `MfdsXmlDocParserTest`, `MfdsPermitClientTest`, `MfdsDurClientTest` 10개 신규 테스트 및 `ProfileServiceTest`/`ProfileControllerTest` 보강 포함 전체 42개 테스트 클래스 161개 케이스 100% 통과(통과 161, 실패 0, 오류 0, 건너뜀 0) 및 `.\gradlew.bat test check --no-daemon` 성공 확인 완료 (실 API 라이브 응답 확인은 실제 서비스키 환경에서 후속 진행).
@@ -85,11 +79,6 @@
 - [x] `TASK-P04-QA-01` 미복용(`MISSED`) 자동 전환·Snooze 스케줄러 및 전체 사용자 플로우 E2E 회귀 검증 (완료일: 2026-11-13)
   - 핵심 결과: `@SpringBootTest` + Virtual Threads + H2(PostgreSQL 모드) 기반 통합 QA 테스트(`NotificationSchedulerStatisticsIntegrationTest`)를 작성하여 Web Push 구독 Upsert/해제 및 `GONE` 만료 구독 자동 비활성화, 자정 선생성·정시/Snooze 알림, 유예 시간(`missedThresholdMinutes`) 경과 시 `MISSED` 자동 전환 및 `receiveMissedAlert=true` 보호자 케어 알림 필터링, 월간 캘린더·순응도 통계 정합성 및 RBAC 차단을 검증함.
   - 검증 범위: `.\gradlew.bat test check --no-daemon --rerun-tasks` 성공 및 신규 통합 테스트 3건 포함 전체 38개 테스트 클래스 151개 케이스 100% 통과(통과 151, 실패 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)
-
-- [x] `TASK-P04-DEV-03` 프로필별 월간 복약 캘린더 및 복약 순응도(Adherence Rate) 통계 리포트 API 구현 (완료일: 2026-11-13)
-  - 핵심 결과: `IntakeStatisticsService`, `IntakeStatisticsController` 및 `IntakeLogController` 캘린더 엔드포인트를 구현하여 월간 캘린더 일자별 달성 배지(`ALL_TAKEN`, `PARTIAL`, `HAS_MISSED`, `NONE`)·달성률 요약(`GET .../intake-logs/calendar`) 및 기간별 전체·약물별 복약 순응도 통계(`GET .../statistics/adherence`)를 제공함.
-  - 검증 범위: `IntakeStatisticsServiceTest`, `IntakeStatisticsControllerTest`, `IntakeLogControllerTest` 6개 테스트 케이스 신규 추가, 전체 37개 테스트 클래스 148개 케이스 100% 통과(통과 148, 실패 0, 오류 0, 건너뜀 0) 및 `./gradlew test check --no-daemon` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)
 
 ---

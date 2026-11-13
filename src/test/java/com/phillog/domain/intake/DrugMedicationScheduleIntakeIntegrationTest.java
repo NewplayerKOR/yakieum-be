@@ -20,11 +20,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.phillog.domain.drug.client.MfdsDurClient;
+import com.phillog.domain.drug.client.MfdsDurModels.DurSafetyBundle;
 import com.phillog.domain.drug.client.MfdsEasyDrugApiResponse.MfdsDrugItem;
 import com.phillog.domain.drug.client.MfdsEasyDrugClient;
-import com.phillog.domain.drug.client.MfdsEasyDrugClient.MfdsSearchResult;
+import com.phillog.domain.drug.client.MfdsPermitClient;
+import com.phillog.domain.drug.client.MfdsPermitModels.MfdsPermitDetailItem;
+import com.phillog.domain.drug.client.MfdsPermitModels.MfdsPermitListItem;
+import com.phillog.domain.drug.client.MfdsResponseSupport.MfdsPageResult;
 import com.phillog.domain.drug.entity.DrugCache;
+import com.phillog.domain.drug.entity.DrugDataSource;
 import com.phillog.domain.drug.repository.DrugCacheRepository;
+import com.phillog.domain.drug.repository.DrugDurCacheRepository;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.medication.repository.MedicationRepository;
 import com.phillog.domain.profile.repository.ProfileRepository;
@@ -82,6 +89,9 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 	private DrugCacheRepository drugCacheRepository;
 
 	@Autowired
+	private DrugDurCacheRepository drugDurCacheRepository;
+
+	@Autowired
 	private MedicationRepository medicationRepository;
 
 	@Autowired
@@ -92,6 +102,12 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 
 	@MockitoBean
 	private MfdsEasyDrugClient mfdsEasyDrugClient;
+
+	@MockitoBean
+	private MfdsPermitClient mfdsPermitClient;
+
+	@MockitoBean
+	private MfdsDurClient mfdsDurClient;
 
 	@MockitoBean
 	private RefreshTokenRepository refreshTokenRepository;
@@ -109,12 +125,13 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 		intakeLogRepository.deleteAll();
 		intakeScheduleRepository.deleteAll();
 		medicationRepository.deleteAll();
+		drugDurCacheRepository.deleteAll();
 		drugCacheRepository.deleteAll();
 		profileShareRepository.deleteAll();
 		profileRepository.deleteAll();
 		userRepository.deleteAll();
 		inMemoryRefreshTokenStore.clear();
-		reset(mfdsEasyDrugClient);
+		reset(mfdsEasyDrugClient, mfdsPermitClient, mfdsDurClient);
 
 		doAnswer(invocation -> {
 			Long userId = invocation.getArgument(0);
@@ -156,6 +173,32 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 				.andReturn();
 		Long seniorProfileId = readLong(seniorProfileResult, "$.data.profileId");
 
+		MfdsPermitListItem tylenolPermitItem = new MfdsPermitListItem(
+				"202106092",
+				"타이레놀정500밀리그람(아세트아미노펜)",
+				"(주)한국얀센",
+				"일반의약품",
+				"https://nedrug.mfds.go.kr/pbp/cmn/itemImageDownload/202106092",
+				"정상",
+				"아세트아미노펜",
+				null,
+				null
+		);
+		MfdsPermitDetailItem tylenolPermitDetail = new MfdsPermitDetailItem(
+				"202106092",
+				"타이레놀정500밀리그람(아세트아미노펜)",
+				"(주)한국얀센",
+				"일반의약품",
+				"흰색의 장방형 정제",
+				"아세트아미노펜 500mg",
+				"정상",
+				"기밀용기, 실온보관",
+				null,
+				null,
+				null,
+				"<DOC><SECTION><ARTICLE><PARAGRAPH>음주 주의</PARAGRAPH></ARTICLE></SECTION></DOC>",
+				null
+		);
 		MfdsDrugItem tylenolExternalItem = new MfdsDrugItem(
 				"(주)한국얀센",
 				"타이레놀정500밀리그람(아세트아미노펜)",
@@ -172,10 +215,19 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 				"https://nedrug.mfds.go.kr/pbp/cmn/itemImageDownload/202106092"
 		);
 
-		when(mfdsEasyDrugClient.searchByItemName(eq("타이레놀"), eq(1), eq(10)))
-				.thenReturn(new MfdsSearchResult(1, List.of(tylenolExternalItem)));
+		when(mfdsPermitClient.searchPermitList(eq("타이레놀"), eq(null), eq(1), eq(10)))
+				.thenReturn(new MfdsPageResult<>(1, List.of(tylenolPermitItem)));
+		when(mfdsPermitClient.findPermitDetailByItemSeq("202106092"))
+				.thenReturn(Optional.of(tylenolPermitDetail));
+		when(mfdsEasyDrugClient.findByItemSeq("202106092"))
+				.thenReturn(Optional.of(tylenolExternalItem));
+		when(mfdsDurClient.fetchSafetyBundleByItemSeq("202106092"))
+				.thenReturn(new DurSafetyBundle(
+						List.of(), List.of(), List.of(), List.of(),
+						List.of(), List.of(), List.of(), List.of()
+				));
 
-		// 1. 최초 검색(캐시 Miss) -> 외부 API 호출 후 로컬 drug_caches 테이블에 HTML 정제 및 JSONB rawPayload와 함께 Upsert 저장
+		// 1. 허가목록 검색 -> 전문/일반 구분과 함께 반환 후 상세 조회 시 허가상세+e약은요+DUR 병렬 Upsert 저장(HYBRID)
 		mockMvc.perform(get("/api/v1/drugs/search")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.param("keyword", "타이레놀")
@@ -186,22 +238,26 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 				.andExpect(jsonPath("$.data.content.length()").value(1))
 				.andExpect(jsonPath("$.data.content[0].itemSeq").value("202106092"))
 				.andExpect(jsonPath("$.data.content[0].itemName").value("타이레놀정500밀리그람(아세트아미노펜)"))
-				.andExpect(jsonPath("$.data.content[0].efcyQesitm").value("감기로 인한 발열 및 통증, 두통"));
+				.andExpect(jsonPath("$.data.content[0].etcOtcName").value("일반의약품"));
 
-		verify(mfdsEasyDrugClient).searchByItemName("타이레놀", 1, 10);
+		mockMvc.perform(get("/api/v1/drugs/{itemSeq}", "202106092")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.param("profileId", String.valueOf(seniorProfileId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.itemSeq").value("202106092"))
+				.andExpect(jsonPath("$.data.dataSource").value("HYBRID"))
+				.andExpect(jsonPath("$.data.warnings.length()").value(2))
+				.andExpect(jsonPath("$.data.warnings[0].type").value("AGE_CAUTION"))
+				.andExpect(jsonPath("$.data.warnings[1].type").value("ALLERGY_CONTRAINDICATION"));
 
 		DrugCache savedCache = drugCacheRepository.findByItemSeq("202106092").orElseThrow();
+		assertThat(savedCache.getDataSource()).isEqualTo(DrugDataSource.HYBRID);
 		assertThat(savedCache.getRawPayload()).containsEntry("itemSeq", "202106092");
+		assertThat(savedCache.getPermitRawPayload()).containsEntry("ITEM_SEQ", "202106092");
 		assertThat(savedCache.getAtpnQesitm()).doesNotContain("<p>");
 
 		// 2. Fresh 캐시 Hit 검증 -> 외부 API 호출 없이 로컬 DB에서 즉시 반환하며 프로필 맞춤형 주의 배지(AGE_CAUTION, ALLERGY_CONTRAINDICATION) 생성
-		reset(mfdsEasyDrugClient);
-
-		mockMvc.perform(get("/api/v1/drugs/search")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
-						.param("keyword", "타이레놀"))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data.content[0].itemSeq").value("202106092"));
+		reset(mfdsEasyDrugClient, mfdsPermitClient, mfdsDurClient);
 
 		mockMvc.perform(get("/api/v1/drugs/{itemSeq}", "202106092")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
@@ -212,15 +268,19 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 				.andExpect(jsonPath("$.data.warnings[0].type").value("AGE_CAUTION"))
 				.andExpect(jsonPath("$.data.warnings[1].type").value("ALLERGY_CONTRAINDICATION"));
 
-		verifyNoInteractions(mfdsEasyDrugClient);
+		verifyNoInteractions(mfdsEasyDrugClient, mfdsPermitClient, mfdsDurClient);
 
 		// 3. 캐시 만료(Stale) 상태에서 외부 API 장애/타임아웃 발생 시 Stale 캐시 폴백(200 OK) 검증
 		ReflectionTestUtils.setField(savedCache, "lastSyncedAt", OffsetDateTime.now().minusDays(30));
 		drugCacheRepository.saveAndFlush(savedCache);
 
-		when(mfdsEasyDrugClient.searchByItemName(anyString(), anyInt(), anyInt()))
+		when(mfdsPermitClient.searchPermitList(anyString(), any(), anyInt(), anyInt()))
+				.thenThrow(new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR));
+		when(mfdsPermitClient.findPermitDetailByItemSeq(anyString()))
 				.thenThrow(new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR));
 		when(mfdsEasyDrugClient.findByItemSeq(anyString()))
+				.thenThrow(new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR));
+		when(mfdsDurClient.fetchSafetyBundleByItemSeq(anyString()))
 				.thenThrow(new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR));
 
 		mockMvc.perform(get("/api/v1/drugs/search")
