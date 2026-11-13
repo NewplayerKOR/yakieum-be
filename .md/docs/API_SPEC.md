@@ -2,11 +2,11 @@
 
 - **문서 버전**: v1.1.0 (Phase 05 다중 식약처 API · DUR 확장 스펙 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-13)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[Phase 05 구현 상태 안내]**: 본 문서 v1.1.0에서 신설·확장된 항목(`Profile.pregnantOrNursing`, `의약품 제품 허가정보 + DUR 통합 검색/상세`, `POST .../medications/dur-check` 및 확장 `warnings` 필드)은 `TASK-P05-DEV-01~03` 완료 시점에 서버 반영 예정인 계약 명세다. 기존 Phase 01~04 호환 필드는 모두 유지된다.
+> **[구현 상태 안내]**: 본 문서 v1.1.0에 정의된 전체 37개 엔드포인트(Phase 05 확장 항목인 `Profile.pregnantOrNursing`, 의약품 제품 허가정보 + DUR 통합 검색/상세, `POST .../medications/dur-check` 및 상담 권고 문구 포함 확장 `warnings` 포함)는 백엔드 구현(`TASK-P05-DEV-01`~`DEV-05`) 및 E2E QA 회귀 검증(`TASK-P05-QA-01`)이 완료되어 서버에 반영된 상태다. 기존 Phase 01~04 호환 필드도 모두 유지된다.
 
 ---
 
@@ -128,7 +128,7 @@
 | **Drug** | `GET` | `/api/v1/drugs/search` | Authenticated | 식약처 허가정보(전문의약품·일반의약품) + e약은요 통합 검색 및 캐싱 |
 | **Drug** | `GET` | `/api/v1/drugs/{itemSeq}` | Authenticated | 의약품 상세 조회 (DUR·임부금기·병용금기·상담 문구 포함 `warnings`) |
 | **Medication** | `POST` | `/api/v1/profiles/{profileId}/medications` | `EDITOR` 이상 | 프로필별 복용 약물 등록 (공공데이터 연동 또는 수기) |
-| **Medication** | `POST` | `/api/v1/profiles/{profileId}/medications/dur-check` | `VIEWER` 이상 | *(Phase 05)* 다건 약물 등록 전 DUR·병용금기·효능군중복 일괄 사전 체크 |
+| **Medication** | `POST` | `/api/v1/profiles/{profileId}/medications/dur-check` | `VIEWER` 이상 | (Phase 05 신규) 다건 약물 등록 전 DUR·병용금기·효능군중복 일괄 사전 체크 |
 | **Medication** | `GET` | `/api/v1/profiles/{profileId}/medications` | `VIEWER` 이상 | 프로필별 복용 약물 목록 조회 (`warnings` 포함) |
 | **Medication** | `GET` | `/api/v1/profiles/{profileId}/medications/{medicationId}` | `VIEWER` 이상 | 복용 약물 상세 및 주의사항 조회 |
 | **Medication** | `PATCH` | `/api/v1/profiles/{profileId}/medications/{medicationId}` | `EDITOR` 이상 | 복용 약물 정보, 잔여 수량, 활성 여부 수정 |
@@ -464,13 +464,15 @@
 
 ### 6.1 식약처 허가정보 + e약은요 통합 의약품 검색 (`GET /api/v1/drugs/search`)
 - **Query Parameters**:
-  - `keyword` (필수, 2자 이상): 제품명 검색어 (예: `타이레놀`, `리피토`)
-  - `etcOtc` (선택, 기본 `ALL`): *(Phase 05)* 의약품 구분 필터 (`ALL` | `ETC`(전문의약품) | `OTC`(일반의약품))
-  - `includeCanceled` (선택, 기본 `false`): *(Phase 05)* 허가 취소/취하 품목 포함 여부
-  - `page` (선택, 기본 `0`), `size` (선택, 기본 `10`)
+  - `keyword` (필수, 공백 제외 2자 이상): 제품명 검색어 (예: `타이레놀`, `리피토`; 2자 미만 시 `400 COMMON_INVALID_INPUT`)
+  - `etcOtc` (선택, 기본 `ALL`): 의약품 구분 필터 (`ALL` | `ETC`(전문의약품) | `OTC`(일반의약품), 대소문자 무관 정규화; 허용 외 값 입력 시 `400 COMMON_INVALID_INPUT`)
+  - `includeCanceled` (선택, 기본 `false`): 허가 취소/취하 품목 포함 여부
+  - `page` (선택, 기본 `0`, 음수 입력 시 `0` 보정), `size` (선택, 기본 `10`, 허용 범위 `1`~`50` — 범위 외 입력 시 기본 `10` 적용)
 - **동작**:
-  - 전문의약품(Rx)과 일반의약품(OTC)을 모두 포함하는 식약처 **의약품 제품 허가 목록(`getDrugPrdtPrmsnInq08`)**을 기본 소스로 조회하고, Redis 검색 결과 캐시(TTL 6시간)를 통해 동일 쿼리 중복 호출을 절감한다.
-  - 조회된 `itemSeq`에 대해 로컬 `drug_caches`에 `e약은요` 요약이 있는 경우 소비자 친화 요약(`efcyQesitm`)과 낱알 이미지를 결합해 반환한다.
+  - 전문의약품(Rx)과 일반의약품(OTC)을 모두 포함하는 식약처 **의약품 제품 허가 목록(`getDrugPrdtPrmsnInq08`)**을 기본 소스로 조회하고, Redis 검색 결과 캐시(TTL 6시간, fail-open)를 통해 동일 쿼리 중복 호출을 절감한다.
+  - 조회된 `itemSeq`에 대해 로컬 `drug_caches`에 `e약은요` 요약이 있는 경우 소비자 친화 요약(`efcyQesitm`)과 낱알 이미지를 결합해 반환하며, 로컬 `EASY_DRUG` 캐시와 매칭되면 검색 응답 `dataSource`를 `HYBRID`로 반환한다.
+  - 외부 허가정보 API 장애(`DRUG_EXTERNAL_API_ERROR`) 시 로컬 `drug_caches`에서 동일 키워드·필터 조건과 일치하는 캐시가 존재하면 `200 OK` 부분 폴백을 반환하고, 매칭 캐시가 없을 때만 `502 DRUG_EXTERNAL_API_ERROR`를 반환한다.
+  - `etcOtc != ALL` 또는 `includeCanceled = false` 후처리 필터링 시 제외된 건수만큼 해당 페이지의 `totalElements`를 보정(`externalTotalCount - droppedCount`, 또는 `page=0`이고 외부 조회 건수 `< size`인 경우 `filteredCount`)하므로 페이지 이동 시 총건수 표시가 미세 조정될 수 있다.
 - **Response (`200 OK`)**:
 ```json
 {
@@ -492,13 +494,13 @@
         "dataSource": "HYBRID"
       },
       {
-        "drugCacheId": 102,
+        "drugCacheId": null,
         "itemSeq": "200001234",
         "itemName": "리피토정10밀리그램(아토르바스타틴칼슘삼수화물)",
         "entpName": "한국화이자제약(주)",
         "etcOtcName": "전문의약품",
         "mainIngredient": "아토르바스타틴칼슘삼수화물",
-        "chart": "흰색의 타원형 필름코팅정제",
+        "chart": null,
         "efcyQesitm": null,
         "itemImageUrl": "https://nedrug.mfds.go.kr/pbp/cmn/itemImageDownload/...",
         "dataSource": "PERMIT_INFO"
@@ -513,13 +515,14 @@
   "timestamp": "2026-11-13T21:30:00+09:00"
 }
 ```
-  - *(Phase 05 추가 필드)* `etcOtcName`, `mainIngredient`, `chart`, `dataSource` (`EASY_DRUG` | `PERMIT_INFO` | `HYBRID`). 전문의약품 목록 검색 단계에서는 `efcyQesitm`이 `null`일 수 있으며 상세 조회(`6.2`)에서 허가 상세 XML(`EE_DOC_DATA`)로 제공된다.
+  - 검색 확장 필드: `drugCacheId`(로컬 `drug_caches` 미동기화 신규 품목은 `null`, 상세 조회 또는 복용약물 등록 후 채워짐), `etcOtcName`, `mainIngredient`, `chart`(로컬 캐시 보유 시 제공, 미캐싱 상태에서는 `null`), `dataSource`(`EASY_DRUG` | `PERMIT_INFO` | `HYBRID`). 전문의약품 목록 검색 단계에서는 `efcyQesitm`이 `null`일 수 있으며 상세 조회(`6.2`)에서 허가 상세 XML(`EE_DOC_DATA`)로 제공된다.
 
 ### 6.2 의약품 상세 및 프로필 맞춤형 DUR·주의사항 조회 (`GET /api/v1/drugs/{itemSeq}`)
 - **Path Variable**: `itemSeq` (식약처 품목기준코드)
 - **Query Parameter**: `profileId` (선택 - 전달 시 해당 프로필의 연령대, `pregnantOrNursing`, `allergyMemo` 및 **현재 복용 중인 활성 약물 목록**과 대조하여 `warnings` 배열 생성)
 - **동작**:
-  - 로컬 캐시(`drug_caches`, `drug_dur_caches`)가 없거나 만료된 경우 `허가 상세(getDrugPrdtPrmsnDtlInq08)`, `e약은요(getDrbEasyDrugList)`, `DUR 8종 오퍼레이션`을 Virtual Threads로 병렬 동기화해 결합한다.
+  - 로컬 캐시(`drug_caches`, `drug_dur_caches`)가 없거나 만료(기본 TTL 168시간)된 경우 `허가 상세(getDrugPrdtPrmsnDtlInq08)`, `e약은요(getDrbEasyDrugList)`, `DUR 8종 오퍼레이션`을 Virtual Threads로 병렬 동기화해 결합한다.
+  - DUR 동기화는 best-effort로 동작해 일시 장애·미등록 시에도 의약품 상세 응답은 정상 반환(`durSummary: null`)되며, `허가 상세`와 `e약은요` 중 한쪽만 성공하거나 기존 로컬 캐시가 존재하면 부분 폴백으로 `200 OK`를 반환한다. 양쪽 모두 미존재 시 `404 DRUG_NOT_FOUND`, 비표준 게이트웨이 JSON 응답을 포함한 외부 API 장애 + 로컬 캐시 부재 시 `502 DRUG_EXTERNAL_API_ERROR`를 반환한다.
 - **Response (`200 OK`)**:
 ```json
 {
@@ -584,12 +587,13 @@
   "timestamp": "2026-11-13T21:30:00+09:00"
 }
 ```
-  - **공통 `DrugWarningResponse` 확장 규격 (`6.2`, `7.1`, `7.3` 공통)**:
+  - **`durSummary` 직렬화 규칙**: `DrugDurSummaryResponse`에는 `@JsonInclude(JsonInclude.Include.NON_NULL)`이 적용되어 있으므로 `efficacyGroupName`, `elderlyCautionContent`, `pregnancyTabooContent`는 값이 없을 때 `null` 대신 JSON 키 자체가 생략될 수 있으며, DUR 캐시가 전혀 없으면 `durSummary` 전체가 `null`이다.
+  - **공통 `DrugWarningResponse` 확장 규격 (`6.2`, `7.1`, `7.2`, `7.3` 공통)**:
     - `type`: `AGE_CAUTION` | `ALLERGY_CONTRAINDICATION` | `PREGNANCY_CONTRAINDICATION` | `CONCOMITANT_CONTRAINDICATION` | `EFFICACY_DUPLICATION` | `SPLIT_CAUTION` | `DOSAGE_LIMIT` | `DURATION_LIMIT`
-    - `severity`: `DANGER` (금기·병용금기·임부금기) | `WARNING` (연령·노인주의·효능중복·분할주의·알레르기) | `INFO` (용량·기간 참고)
+    - `severity`: `DANGER` (특정연령대금기·병용금기·임부금기) | `WARNING` (연령라벨주의·노인주의·효능중복·분할주의·알레르기) | `INFO` (용량·기간 참고)
     - `source`: `DUR` | `LABEL_TEXT` | `PROFILE_MEMO`
     - `message`: 구체적 사유 + **담당 의사 또는 약사 상담 권고 문구** 포함
-    - `conflictingMedicationId` / `conflictingItemSeq` / `conflictingItemName`: 병용금기·효능군중복 시 충돌 대상 약품 식별자 (단일 약품 주의 시 `null`)
+    - `conflictingMedicationId` / `conflictingItemSeq` / `conflictingItemName`: 병용금기·효능군중복 시 충돌 대상 약품 식별자 (단일 약품 주의 시 `null`, `dur-check` 동시 점검 신규 약물 간 충돌 시 `conflictingMedicationId`만 `null`)
 
 ---
 
@@ -655,10 +659,11 @@
 
 ### 7.2 프로필별 복용 약물 목록 조회 (`GET /api/v1/profiles/{profileId}/medications`), 상세 조회 (`GET .../{medicationId}`), 수정 (`PATCH .../{medicationId}`), 비활성화/삭제 (`DELETE .../{medicationId}`)
 - **`GET` Query Parameter**: `activeOnly` (선택, 기본 `true`)
+- **DUR 교차 경고 연동 (`7.1`~`7.2` 공통)**: 목록·상세 조회 및 등록/수정 응답의 `warnings`에는 해당 프로필 내 다른 활성 복용 약물(`active = true`)과의 병용금기·효능군중복 DUR 교차 경고가 N+1 없이 배치 조회(`drug_dur_caches`)로 함께 반환된다.
 - **`PATCH`**: `displayName`, `dosageAmount`, `dosageUnit`, `totalQuantity`, `remainingQuantity`, `instructionsMemo`, `active` 부분 수정.
 - **`DELETE`**: 복용 기록(`IntakeLog`) 이력 보존을 위해 Soft Delete(`active = false` 및 연결된 활성 스케줄 `active = false` 전환)를 기본으로 수행한다.
 
-### 7.3 *(Phase 05)* 다건 약물 등록 전 DUR·병용금기·효능군중복 일괄 사전 체크 (`POST /api/v1/profiles/{profileId}/medications/dur-check`)
+### 7.3 (Phase 05 신규) 다건 약물 등록 전 DUR·병용금기·효능군중복 일괄 사전 체크 (`POST /api/v1/profiles/{profileId}/medications/dur-check`)
 - **권한**: `VIEWER` 이상 (조회성 안전 점검 API)
 - **설명**: 처방전으로 여러 약을 한꺼번에 등록하기 직전, 대상 `itemSeqs` 목록 각각에 대한 프로필 맞춤 주의(연령·`pregnantOrNursing` 임부금기·서방정분할·용량/기간·알레르기), **요청 목록 내 신규 약물 상호 간 충돌**, 그리고 **프로필 내 기존 활성 약물과의 병용금기·효능군중복**을 일괄 검사한다.
 - **Request Body**:
@@ -668,7 +673,7 @@
   "includeActiveMedications": true
 }
 ```
-  - `itemSeqs`: 필수 (`@NotEmpty`, 최소 1개 ~ 최대 20개 `itemSeq`)
+  - `itemSeqs`: 필수 (`@NotEmpty`, 최소 1개 ~ 최대 20개 `itemSeq`; 공백 제거 및 중복 `itemSeq` 제거 후 점검하므로 응답의 `checkedCount`는 중복 제거된 품목 수 기준)
   - `includeActiveMedications`: 선택 (기본값 `true` — 프로필의 현재 활성 복용 약물들과도 교차 검증)
 - **Response (`200 OK`)**:
 ```json
@@ -719,7 +724,14 @@
   "timestamp": "2026-11-13T21:30:00+09:00"
 }
 ```
-  - 존재하지 않는 `itemSeq`가 포함된 경우 `404 DRUG_NOT_FOUND` 반환, `itemSeqs`가 비었거나 20건을 초과하면 `400 COMMON_INVALID_INPUT` 반환.
+  - **경고 판정 및 `consultationNotice` 분기 규칙**:
+    - `hasDangerWarning`: `items[].warnings` 중 `severity == "DANGER"`가 1건 이상일 때 `true`.
+    - `hasWarning`: `items[].warnings`가 비어 있지 않은 약물이 1건 이상일 때 `true`(`WARNING`뿐 아니라 `INFO`도 포함).
+    - `consultationNotice`: `hasWarning == true`이면 `"금기·주의가 감지된 의약품은 임의로 복용하거나 중단하지 말고, 처방·복용 전 반드시 담당 의사 또는 약사와 상담하세요."`를 반환하고, `hasWarning == false`이면 기본 문구(`"본 의약품 및 DUR 안전 정보는 참고용입니다. 실제 복용 및 변경·중단 여부는 반드시 담당 의사 또는 약사와 상담하세요."`)를 반환한다.
+  - **`conflicts` vs `items` 구조 안내**:
+    - `conflicts`: `(type, 약물 쌍)` 기준으로 중복 제거된 교차 충돌 요약 목록(`existingMedication: true`이면 기존 복용 약물과의 충돌이며 `targetMedicationId` 포함, `false`이면 동시 점검 후보 약물 간 충돌이며 `targetMedicationId: null`).
+    - `items`: 각 점검 품목의 요약(`itemSeq`, `itemName`, `etcOtcName`만 포함 — `drugCacheId`·`itemImageUrl` 미포함)과 해당 품목 기준 전체 `warnings` 목록.
+  - **에러 응답**: 존재하지 않는 `itemSeq`가 포함된 경우 `404 DRUG_NOT_FOUND` 반환, `itemSeqs`가 비었거나 20건을 초과하면 `400 COMMON_INVALID_INPUT` 반환, 외부 API 장애 + 캐시 부재 시 `502 DRUG_EXTERNAL_API_ERROR` 반환.
 
 ---
 

@@ -126,6 +126,8 @@
   - 미실행/유의 사항:
     - 실제 공공데이터 게이트웨이 간헐적 비표준 응답은 장애 재발 시점에 운영/스모크 로그를 통해 간접 확인.
 
+---
+
 - [x] `TASK-P05-QA-01` 다중 식약처 OpenAPI 통합 검색·DUR 교차검증·임부금기·사전체크 E2E 회귀 검증 (완료일: 2026-11-13)
   - 우선순위: P0 | Phase: 05 | 담당: QA_DEVOPS | 선행 조건: `TASK-P05-DEV-03` (`TASK-P05-DEV-04`, `TASK-P05-DEV-05` 수정 병합 포함)
   - 주요 검증 및 산출물:
@@ -142,3 +144,27 @@
       - 검증 후 임시 QA 계정·프로필·복용약물 정리 및 `phillog` 스키마·데이터 보존(`profiles` 41/41 `pregnant_or_nursing` NOT NULL, `drug_caches` 15/15 `data_source` NOT NULL) 확인 완료.
   - 미실행/유의 사항:
     - 실시간 공공데이터 게이트웨이 간헐적 비표준 JSON 장애는 테스트 환경에서 WireMock/MockWebServer로 회귀 검증함(`.env` 인증키 원문은 보안 원칙상 문서에 미기록).
+
+---
+
+- [x] `TASK-P05-PM-02` Phase 05 다중 식약처 API · DUR 고도화 완료 검수 및 `FEATURES.md` 릴리스 반영
+  - 우선순위: P1
+  - Phase: 05
+  - 담당: PM
+  - 선행 조건: `TASK-P05-QA-01`
+  - 완료일: 2026-11-13
+  - 목표: `TASK-P05-DEV-01~03` 및 `TASK-P05-QA-01` 완료 후 실응답 JSON 구조 보완 여부, 37개 API 명세 정합성, `FEATURES.md` 기능 목록/파일 경로 최신화 및 `front/.md/docs/*` 최종 구현 상태 배지 정리를 수행한다.
+  - 확인 및 반영 결과:
+    - **실응답 JSON 구조 및 코드·QA 정합성 검수**: `TASK-P05-QA-01`(커밋 `0eb440c`, `.env` 실 API 키 + 기본 로컬 `phillog` DB 스모크 및 `43개 테스트 클래스 / 182개 케이스` E2E 통과) 기준 `DrugPrdtPrmsnInfoService08`/`DrbEasyDrugInfoService`/`DURPrdlstInfoService03` `items` 실응답 파싱 정상 및 추가 파서 수정 불필요(`TASK-P05-DEV-04` DB `@ColumnDefault`·`TASK-P05-DEV-05` 비표준 JSON `502` 격리로 보완 완료) 확인함.
+    - **37개 API 명세 및 구현 세부 계약 동기화 (`back/.md/docs/API_SPEC.md`, `front/.md/docs/API_SPEC.md`, `SRS.md`)**:
+      - `API_SPEC.md` 양쪽 문서의 Phase 05 `"반영 예정"` 상태 배너를 **"구현 및 E2E QA 검증 완료(37개 엔드포인트 서버 반영)"**로 전환함.
+      - 실제 구현(`DrugController`, `DrugService`, `DrugDetailResponse`, `DrugDurSummaryResponse`, `DrugSafetyWarningEvaluator`, `MedicationService`, `SecurityConfig`) 대조 결과를 반영해 검색 `drugCacheId: null`(미캐싱 품목), `etcOtc` `400` 검증·`size`(`1~50`, 범위 외 `10` 폴백)·`HYBRID` 승격·DB 부분 폴백·필터링 `totalElements` 보정, 상세 `durSummary` `@JsonInclude(NON_NULL)` 생략·병렬 폴백/`502` 조건, `dur-check` `itemSeqs` 중복 제거·`hasWarning`(`INFO` 포함) 기반 `consultationNotice` 2종 분기·`conflicts` vs `items[].warnings` 구조를 명시함.
+    - **`FEATURES.md` 및 `README.md` 릴리스 반영**: `FEATURES.md` 카탈로그(Profile 임신·수유부 토글, Public Drug Search 허가정보+e약은요+DUR 통합 경보, Medication 교차 경고 및 `dur-check`) 및 2026-11-13 Changelog(`TASK-P05-PM-01~02`, `DEV-01~05`, `QA-01`)를 현행화하고 `README.md` Phase 05 로드맵을 `(완료)`로 전환함.
+    - **프론트엔드 전달 문서(`C:\dev\work\phil-log\front\.md\docs\*`) 최종 동기화**: `API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`의 `*(Phase 05 예정)*` 표기를 모두 완료 상태로 정리하고 TypeScript/UI 연동 유의사항(`drugCacheId` nullable, `durSummary` optional, `dur-check` `conflicts`/`items` 분리 렌더링)을 반영함.
+    - **보관 정합성 검수**: `TASKS_PHASE_05.md`에 Phase 05 전 작업(`PM-01`, `DEV-01~05`, `QA-01`, `PM-02`) 8건 원문 누락 없이 보관 및 `TASKS.md` `Recent Completions` 5건 제한 준수 확인함.
+  - 검증 범위 및 결과:
+    - PowerShell 정규식 검사 기준 수정 문서 9종(`back`: `API_SPEC.md`, `SRS.md`, `FEATURES.md`, `TASKS.md`, `TASKS_PHASE_05.md`, `README.md` / `front`: `API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`) 모두 `CJK 한자·일본어·치환문자(U+FFFD) 0건` 및 UTF-8 정상 인코딩 확인.
+    - `Compare-Object` 기준 `back/.md/docs/API_SPEC.md`와 `front/.md/docs/API_SPEC.md` 간 참조 링크(`[SRS.md]` vs `[FRONTEND_HANDOFF.md]`) 외 본문 100% 일치 및 Section 2 엔드포인트 요약표 `37개` 행 확인.
+    - `FEATURES.md` 내 기재 Java 파일 52종 및 `archive/TASKS_PHASE_01~05.md` 실존 여부 전수 검증(`MISSING 0건`), `git status` 기준 `PM.md` 소스 코드 미수정 원칙 준수 확인.
+  - 미실행/유의 사항:
+    - 프론트엔드 실제 UI 구현(`C:\dev\work\phil-log\front\src\*`)은 Phase 04 상태(`11a4b22`)이며, 본 작업에서 최신화한 `front/.md/docs/*`를 기준으로 별도 프론트엔드 세션에서 Phase 05 UI 연동 개발을 진행한다.

@@ -27,17 +27,16 @@
 
 ### [PM]
 
-- [ ] `TASK-P05-PM-02` Phase 05 다중 식약처 API · DUR 고도화 완료 검수 및 `FEATURES.md` 릴리스 반영
-  - 우선순위: P1 | Phase: 05 | 담당: PM | 선행 조건: `TASK-P05-QA-01`
-  - 목표: `TASK-P05-DEV-01~03` 및 `TASK-P05-QA-01` 완료 후 실응답 JSON 구조 보완 여부, 37개 API 명세 정합성, `FEATURES.md` 기능 목록/파일 경로 최신화 및 `front/.md/docs/*` 최종 구현 상태 배지 정리를 수행한다.
-  - 완료 기준 (DoD):
-    - `TASKS_PHASE_05.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
-    - `FEATURES.md`에 Phase 05 신규/확장 기능(`Profile.pregnantOrNursing`, 허가정보+DUR 하이브리드 연동, `POST .../dur-check`) 반영 및 모든 파일 링크 실존 검증
-    - `README.md` Phase 05 로드맵 `(완료)` 전환 및 `front/.md/docs/*` 최종 동기화 완료
+(대기 중인 작업 없음)
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P05-PM-02` Phase 05 다중 식약처 API · DUR 고도화 완료 검수 및 `FEATURES.md` 릴리스 반영 (완료일: 2026-11-13)
+  - 핵심 결과: `TASK-P05-QA-01` 실응답·E2E 통과 결과 검수 후 37개 API 명세 및 실제 구현 세부 계약(`drugCacheId: null`, `@JsonInclude(NON_NULL)`, `dur-check` `consultationNotice` 2종 분기·`conflicts` 구조 등)을 `back/.md/docs/API_SPEC.md`·`front/.md/docs/*` 3종에 최종 동기화하고, `FEATURES.md` 기능 카탈로그/파일 링크 52종 및 `README.md` Phase 05 `(완료)` 로드맵을 릴리스 반영함.
+  - 검증 범위: 수정 문서 9종 UTF-8·CJK 오염 0건, 양방향 `API_SPEC.md` 본문 일치(`Compare-Object`)·37개 엔드포인트 행·`FEATURES.md` Java 파일 52종 및 `archive/TASKS_PHASE_01~05.md` 실존 검증(`MISSING 0건`), `TASKS.md` `Recent Completions` 5개 제한 준수, `git status` 소스 코드 미수정 확인 완료.
+  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
 
 - [x] `TASK-P05-QA-01` 다중 식약처 OpenAPI 통합 검색·DUR 교차검증·임부금기·사전체크 E2E 회귀 검증 (완료일: 2026-11-13)
   - 핵심 결과: `Phase05MultiApiDurSafetyIntegrationTest` 3개 시나리오 작성 및 `TASK-P05-DEV-04`·`TASK-P05-DEV-05` 수정 병합 후 `.\gradlew.bat clean test check --no-daemon` 전체 **43개 테스트 클래스 / 182개 케이스 100% 통과**(실패·오류·건너뜀 0건) 확인함.
@@ -57,11 +56,6 @@
 - [x] `TASK-P05-DEV-03` 검색 필터 확장, `POST .../medications/dur-check` 일괄 사전 체크 API 및 기존 API 연동 구현 (완료일: 2026-11-13, GitHub Issue #5)
   - 핵심 결과: `DrugController` 검색 엔드포인트(`GET /api/v1/drugs/search`)에 `etcOtc`(`ALL`/`ETC`/`OTC`), `includeCanceled` 필터를 추가하고, `MedicationDrugInfoResponse`에 `etcOtcName`을 추가(하위 호환 유지)함. `DrugService.findDurCacheMapByItemSeqs` 배치 조회 헬퍼를 공용화하여 `MedicationService`의 등록·목록·상세·수정 전체 경로에 활성 약물 간 DUR 교차 경고를 N+1 없이 연동함. 또한 `POST /api/v1/profiles/{profileId}/medications/dur-check`(`VIEWER` 이상, `itemSeqs` 1~20건·`includeActiveMedications` 기본 `true`)를 구현해 신규 약물 상호 충돌 + 기존 활성 약물 충돌 + 단일 DUR/알레르기 경고 + `consultationNotice`를 반환함.
   - 검증 범위: `DrugControllerTest`(5건), `MedicationControllerTest`(6건), `MedicationServiceTest`(11건) 확장 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 42개 테스트 클래스 175개 케이스 100% 통과(통과 175, 실패 0, 오류 0, 건너뜀 0) 확인 완료 (Phase 05 통합 E2E 회귀 및 실 OpenAPI 스모크 검증은 후속 `TASK-P05-QA-01`에서 진행).
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
-
-- [x] `TASK-P05-DEV-02` `DrugCache`/`DrugDurCache` 하이브리드 동기화·검색 캐싱 및 DUR 교차 검증 엔진 고도화 (완료일: 2026-11-13, GitHub Issue #3)
-  - 핵심 결과: `DrugDataSource`, `DurContraindicatedTarget`, `DrugDurCache`(`drug_dur_caches` JSONB) 및 `DrugCache` 허가 메타·`pnDocText`·`permitRawPayload`·`permitSyncedAt` 확장을 구현함. `DrugService.searchDrugs`에 허가 목록 중심 검색·취소 필터링·Redis 6시간 fail-open 캐시(`drug:search:...`)·로컬 `e약은요` 요약 병합을 적용하고, `getOrSyncDrugCacheByItemSeq`에 `Executors.newVirtualThreadPerTaskExecutor()` 기반 허가상세/`e약은요`/DUR 번들 병렬 동기화 및 부분 장애 격리를 구현함. `DrugSafetyWarningEvaluator`에 DUR 7규칙 + 알레르기 교차 검증 8종, 양방향 병용·효능중복 매칭 및 `"담당 의사 또는 약사"` 상담 권고 문구 정책을 반영함.
-  - 검증 범위: `DomainEntityMappingTest`(`DrugDurCache` JSONB 라운드트립), `DrugSafetyWarningEvaluatorTest`, `DrugServiceTest`, `DrugMedicationScheduleIntakeIntegrationTest` 확장 검증 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 42개 테스트 클래스 166개 케이스 100% 통과(통과 166, 실패 0, 오류 0, 건너뜀 0) 확인 완료 (`DrugController` 필터·`dur-check` 엔드포인트는 후속 `TASK-P05-DEV-03`, 실 OpenAPI 라이브 검증은 `TASK-P05-QA-01`에서 진행).
   - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
 
 ---
