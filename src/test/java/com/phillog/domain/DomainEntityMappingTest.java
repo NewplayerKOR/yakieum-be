@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.phillog.domain.drug.entity.DrugCache;
+import com.phillog.domain.drug.entity.DrugDataSource;
+import com.phillog.domain.drug.entity.DrugDurCache;
+import com.phillog.domain.drug.entity.DurContraindicatedTarget;
 import com.phillog.domain.drug.repository.DrugCacheRepository;
+import com.phillog.domain.drug.repository.DrugDurCacheRepository;
 import com.phillog.domain.intake.entity.IntakeLog;
 import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
@@ -66,6 +70,9 @@ class DomainEntityMappingTest {
 
 	@Autowired
 	private DrugCacheRepository drugCacheRepository;
+
+	@Autowired
+	private DrugDurCacheRepository drugDurCacheRepository;
 
 	@Autowired
 	private MedicationRepository medicationRepository;
@@ -158,6 +165,40 @@ class DomainEntityMappingTest {
 
 		List<DrugCache> searched = drugCacheRepository.findByItemNameContainingIgnoreCaseOrderByItemNameAsc("타이레놀");
 		assertThat(searched).hasSize(1);
+	}
+
+	@Test
+	@DisplayName("DrugDurCache 엔티티의 contraindicatedItems JSONB 직렬화 및 역직렬화가 H2/PostgreSQL 환경에서 정상 동작한다")
+	void saveAndLoadDrugDurCacheWithJsonbList() {
+		DrugDurCache durCache = drugDurCacheRepository.save(DrugDurCache.builder()
+				.itemSeq("200808876")
+				.ageTabooContent("12세 미만 소아 금기")
+				.pregnancyTabooContent("2등급: 명확한 임상적 근거가 있는 경우만 사용")
+				.efficacyGroupCode("G101")
+				.efficacyGroupName("혈압강하제")
+				.contraindicatedItems(List.of(
+						new DurContraindicatedTarget(
+								"199900111",
+								"충돌약물정",
+								"M999",
+								"충돌성분",
+								"저혈압 위험 증가",
+								"병용금기"
+						)
+				))
+				.rawPayload(Map.of("concomitantCount", 1))
+				.build());
+
+		entityManager.flush();
+		entityManager.clear();
+
+		DrugDurCache found = drugDurCacheRepository.findByItemSeq("200808876").orElseThrow();
+		assertThat(found.getId()).isEqualTo(durCache.getId());
+		assertThat(found.getEfficacyGroupName()).isEqualTo("혈압강하제");
+		assertThat(found.getContraindicatedItems()).hasSize(1);
+		assertThat(found.getContraindicatedItems().getFirst().mixtureItemSeq()).isEqualTo("199900111");
+		assertThat(found.getContraindicatedItems().getFirst().prohbtContent()).isEqualTo("저혈압 위험 증가");
+		assertThat(found.getCreatedAt()).isNotNull();
 	}
 
 	@Test

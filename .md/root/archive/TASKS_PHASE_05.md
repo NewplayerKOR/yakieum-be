@@ -47,3 +47,23 @@
     - 신규 테스트 4개 클래스 10개 케이스(`MfdsResponseSupportTest`, `MfdsXmlDocParserTest`, `MfdsPermitClientTest`, `MfdsDurClientTest`) 및 `ProfileServiceTest`/`ProfileControllerTest` 보강 포함 전체 42개 테스트 클래스 161개 케이스 100% 통과(`failures=0, errors=0, skipped=0`), `.\gradlew.bat test check --no-daemon` 성공 확인.
   - 미실행/유의 사항:
     - 실 API 서비스키 환경에서의 라이브 응답 구조(`items` 래핑 여부, `CANCEL_NAME`, `SPCLTY_PBLC`) 실측 확인은 실제 키 배포/QA 단계에서 추가 확인 예정.
+
+---
+
+- [x] `TASK-P05-DEV-02` `DrugCache`/`DrugDurCache` 하이브리드 동기화·검색 캐싱 및 DUR 교차 검증 엔진 고도화
+  - 우선순위: P0
+  - Phase: 05
+  - 담당: DEV
+  - 선행 조건: `TASK-P05-DEV-01`
+  - 완료일: 2026-11-13
+  - GitHub Issue: `#3` (`feat/task-p05-dev-02-drug-dur-hybrid-sync` 브랜치 PR 연결)
+  - 목표: `DrugCache`·`DrugDurCache` 하이브리드 데이터 모델을 구축하고, 허가 목록 중심 Redis 6시간 검색 캐싱, Java 25 Virtual Threads 기반 3종 OpenAPI 병렬 상세 동기화, 7종 DUR 규칙 + 알레르기 교차 검증 엔진 및 담당 의사·약사 상담 권고 문구 정책을 구현한다.
+  - 구현 결과:
+    - **엔티티·리포지토리 확장 (`com.phillog.domain.drug`)**: `DrugDataSource`(`EASY_DRUG`, `PERMIT_INFO`, `HYBRID`), `DurContraindicatedTarget`, `DrugDurCache`(`drug_dur_caches`, `contraindicatedItems`/`rawPayload` JSONB), `DrugDurCacheRepository`, `DrugCache` 허가 메타·`pnDocText`·`permitRawPayload`·`permitSyncedAt` 및 `DrugCacheRepository.findByItemSeqIn` 구현 완료.
+    - **하이브리드 검색·동기화 (`DrugService`)**: `MfdsPermitClient.searchPermitList` 기반 검색(취소 품목 제외·`etcOtc` 필터·로컬 `e약은요` 요약 병합), fail-open Redis 6시간 캐시(`drug:search:{keyword}:{etcOtc}:{includeCanceled}:{page}:{size}`), 장애 시 DB stale fallback 구현 및 `Executors.newVirtualThreadPerTaskExecutor()` 기반 허가 상세·`e약은요`·DUR 번들 3종 병렬 상세 동기화 + `BIG_PRDT_IMG_URL` 보완·부분 장애 격리 완료.
+    - **DTO & DUR 교차 검증 엔진 (`DrugSafetyWarningEvaluator`)**: `DrugSearchItemResponse`, `DrugDetailResponse`, `DrugDurSummaryResponse`, `DrugWarningResponse` 확장 및 8종 경고 타입(`AGE_CAUTION`, `PREGNANCY_CONTRAINDICATION`, `CONCOMITANT_CONTRAINDICATION`, `EFFICACY_DUPLICATION`, `SPLIT_CAUTION`, `DOSAGE_LIMIT`, `DURATION_LIMIT`, `ALLERGY_CONTRAINDICATION`)·양방향 병용/효능중복 교차 검증·`"담당 의사 또는 약사"` 상담 권고 문구 적용 완료.
+  - 검증 범위 및 결과:
+    - `DomainEntityMappingTest`(`DrugDurCache` JSONB 라운드트립), `DrugSafetyWarningEvaluatorTest`, `DrugServiceTest`, `DrugMedicationScheduleIntakeIntegrationTest` 확장 검증 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 **42개 테스트 클래스 / 166개 테스트 케이스 100% 통과**(`failures=0, errors=0, skipped=0`) 확인.
+  - 미실행/유의 사항:
+    - `DrugController` 신규 필터 쿼리 파라미터(`etcOtc`, `includeCanceled`) 노출, `MedicationService` 등록 시 DUR 교차 경고 연동 및 `POST /api/v1/profiles/{profileId}/medications/dur-check` 신설은 후속 `TASK-P05-DEV-03`에서 구현한다.
+    - 실 식약처 OpenAPI(`apis.data.go.kr`) 실측 응답 검증은 `TASK-P05-QA-01`에서 수행한다.

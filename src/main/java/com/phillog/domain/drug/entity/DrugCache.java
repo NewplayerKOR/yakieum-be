@@ -3,6 +3,8 @@ package com.phillog.domain.drug.entity;
 import com.phillog.global.common.BaseTimeEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -48,6 +50,22 @@ public class DrugCache extends BaseTimeEntity {
 	@Column(name = "entp_name", length = 200)
 	private String entpName;
 
+	@Column(name = "etc_otc_name", length = 50)
+	private String etcOtcName;
+
+	@Column(name = "chart", columnDefinition = "TEXT")
+	private String chart;
+
+	@Column(name = "main_ingredient", columnDefinition = "TEXT")
+	private String mainIngredient;
+
+	@Column(name = "cancel_name", length = 50)
+	private String cancelName;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "data_source", nullable = false, length = 30)
+	private DrugDataSource dataSource = DrugDataSource.EASY_DRUG;
+
 	@Column(name = "efcy_qesitm", columnDefinition = "TEXT")
 	private String efcyQesitm;
 
@@ -69,6 +87,9 @@ public class DrugCache extends BaseTimeEntity {
 	@Column(name = "deposit_method_qesitm", columnDefinition = "TEXT")
 	private String depositMethodQesitm;
 
+	@Column(name = "pn_doc_text", columnDefinition = "TEXT")
+	private String pnDocText;
+
 	@Column(name = "item_image_url", length = 500)
 	private String itemImageUrl;
 
@@ -76,14 +97,26 @@ public class DrugCache extends BaseTimeEntity {
 	@Column(name = "raw_payload")
 	private Map<String, Object> rawPayload;
 
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "permit_raw_payload")
+	private Map<String, Object> permitRawPayload;
+
 	@Column(name = "last_synced_at", nullable = false)
 	private OffsetDateTime lastSyncedAt;
+
+	@Column(name = "permit_synced_at")
+	private OffsetDateTime permitSyncedAt;
 
 	@Builder
 	public DrugCache(
 			String itemSeq,
 			String itemName,
 			String entpName,
+			String etcOtcName,
+			String chart,
+			String mainIngredient,
+			String cancelName,
+			DrugDataSource dataSource,
 			String efcyQesitm,
 			String useMethodQesitm,
 			String atpnWarnQesitm,
@@ -91,13 +124,21 @@ public class DrugCache extends BaseTimeEntity {
 			String intrcQesitm,
 			String seQesitm,
 			String depositMethodQesitm,
+			String pnDocText,
 			String itemImageUrl,
 			Map<String, Object> rawPayload,
-			OffsetDateTime lastSyncedAt
+			Map<String, Object> permitRawPayload,
+			OffsetDateTime lastSyncedAt,
+			OffsetDateTime permitSyncedAt
 	) {
 		this.itemSeq = itemSeq;
 		this.itemName = itemName;
 		this.entpName = entpName;
+		this.etcOtcName = etcOtcName;
+		this.chart = chart;
+		this.mainIngredient = mainIngredient;
+		this.cancelName = cancelName;
+		this.dataSource = dataSource != null ? dataSource : DrugDataSource.EASY_DRUG;
 		this.efcyQesitm = efcyQesitm;
 		this.useMethodQesitm = useMethodQesitm;
 		this.atpnWarnQesitm = atpnWarnQesitm;
@@ -105,9 +146,12 @@ public class DrugCache extends BaseTimeEntity {
 		this.intrcQesitm = intrcQesitm;
 		this.seQesitm = seQesitm;
 		this.depositMethodQesitm = depositMethodQesitm;
+		this.pnDocText = pnDocText;
 		this.itemImageUrl = itemImageUrl;
 		this.rawPayload = rawPayload;
+		this.permitRawPayload = permitRawPayload;
 		this.lastSyncedAt = lastSyncedAt != null ? lastSyncedAt : OffsetDateTime.now();
+		this.permitSyncedAt = permitSyncedAt;
 	}
 
 	/**
@@ -138,5 +182,58 @@ public class DrugCache extends BaseTimeEntity {
 		this.itemImageUrl = itemImageUrl;
 		this.rawPayload = rawPayload;
 		this.lastSyncedAt = OffsetDateTime.now();
+	}
+
+	/**
+	 * 제품 허가정보(DrugPrdtPrmsnInfoService08)와 e약은요(DrbEasyDrugInfoService) 하이브리드 동기화 결과를 반영한다.
+	 */
+	public void updateHybridSyncedData(
+			String itemName,
+			String entpName,
+			String etcOtcName,
+			String chart,
+			String mainIngredient,
+			String cancelName,
+			DrugDataSource dataSource,
+			String efcyQesitm,
+			String useMethodQesitm,
+			String atpnWarnQesitm,
+			String atpnQesitm,
+			String intrcQesitm,
+			String seQesitm,
+			String depositMethodQesitm,
+			String pnDocText,
+			String itemImageUrl,
+			Map<String, Object> rawPayload,
+			Map<String, Object> permitRawPayload,
+			OffsetDateTime permitSyncedAt
+	) {
+		this.itemName = itemName;
+		this.entpName = entpName;
+		this.etcOtcName = etcOtcName;
+		this.chart = chart;
+		this.mainIngredient = mainIngredient;
+		this.cancelName = cancelName;
+		this.dataSource = dataSource != null ? dataSource : DrugDataSource.EASY_DRUG;
+		this.efcyQesitm = efcyQesitm;
+		this.useMethodQesitm = useMethodQesitm;
+		this.atpnWarnQesitm = atpnWarnQesitm;
+		this.atpnQesitm = atpnQesitm;
+		this.intrcQesitm = intrcQesitm;
+		this.seQesitm = seQesitm;
+		this.depositMethodQesitm = depositMethodQesitm;
+		this.pnDocText = pnDocText;
+		this.itemImageUrl = itemImageUrl;
+		if (rawPayload != null) {
+			this.rawPayload = rawPayload;
+		}
+		if (permitRawPayload != null) {
+			this.permitRawPayload = permitRawPayload;
+		}
+		OffsetDateTime now = OffsetDateTime.now();
+		this.lastSyncedAt = now;
+		if (permitSyncedAt != null) {
+			this.permitSyncedAt = permitSyncedAt;
+		}
 	}
 }

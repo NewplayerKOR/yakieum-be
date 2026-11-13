@@ -1,34 +1,70 @@
 package com.phillog.domain.drug.service;
 
+import com.phillog.domain.drug.client.MfdsDurClient;
+import com.phillog.domain.drug.client.MfdsDurModels.DurSafetyBundle;
+import com.phillog.domain.drug.client.MfdsDurModels.MfdsDurItem;
+import com.phillog.domain.drug.client.MfdsDurProperties;
 import com.phillog.domain.drug.client.MfdsEasyDrugApiResponse.MfdsDrugItem;
 import com.phillog.domain.drug.client.MfdsEasyDrugClient;
-import com.phillog.domain.drug.client.MfdsEasyDrugClient.MfdsSearchResult;
 import com.phillog.domain.drug.client.MfdsEasyDrugProperties;
+import com.phillog.domain.drug.client.MfdsPermitClient;
+import com.phillog.domain.drug.client.MfdsPermitModels.MfdsPermitDetailItem;
+import com.phillog.domain.drug.client.MfdsPermitModels.MfdsPermitListItem;
+import com.phillog.domain.drug.client.MfdsPermitProperties;
+import com.phillog.domain.drug.client.MfdsResponseSupport.MfdsPageResult;
+import com.phillog.domain.drug.client.MfdsXmlDocParser;
+import com.phillog.domain.drug.client.MfdsXmlDocParser.NbDocSections;
 import com.phillog.domain.drug.dto.DrugDetailResponse;
 import com.phillog.domain.drug.dto.DrugSearchItemResponse;
 import com.phillog.domain.drug.dto.DrugWarningResponse;
 import com.phillog.domain.drug.entity.DrugCache;
+import com.phillog.domain.drug.entity.DrugDataSource;
+import com.phillog.domain.drug.entity.DrugDurCache;
+import com.phillog.domain.drug.entity.DurContraindicatedTarget;
 import com.phillog.domain.drug.repository.DrugCacheRepository;
+import com.phillog.domain.drug.repository.DrugDurCacheRepository;
+import com.phillog.domain.medication.entity.Medication;
+import com.phillog.domain.medication.repository.MedicationRepository;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.service.ProfileAccessValidator;
 import com.phillog.global.common.PageResponse;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 식약처 e약은요 의약품 검색, 로컬 DB(drug_caches) Upsert 캐싱 및 상세·주의사항 조회 서비스.
+ * 식약처 제품 허가정보(DrugPrdtPrmsnInfoService08) · e약은요(DrbEasyDrugInfoService) ·
+ * DUR(DURPrdlstInfoService03) 하이브리드 의약품 검색, 병렬 동기화 및 안전성 평가 서비스.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -38,18 +74,46 @@ public class DrugService {
 	private static final int DEFAULT_PAGE_SIZE = 10;
 	private static final int MAX_PAGE_SIZE = 50;
 	private static final long DEFAULT_CACHE_TTL_HOURS = 168L;
+	private static final long SEARCH_CACHE_TTL_HOURS = 6L;
+	private static final String SEARCH_CACHE_KEY_PREFIX = "drug:search:";
+	private static final String FILTER_ALL = "ALL";
+	private static final String FILTER_ETC = "ETC";
+	private static final String FILTER_OTC = "OTC";
 
 	private final DrugCacheRepository drugCacheRepository;
+	private final DrugDurCacheRepository drugDurCacheRepository;
+	private final MedicationRepository medicationRepository;
 	private final MfdsEasyDrugClient mfdsEasyDrugClient;
+	private final MfdsPermitClient mfdsPermitClient;
+	private final MfdsDurClient mfdsDurClient;
 	private final MfdsEasyDrugProperties mfdsEasyDrugProperties;
+	private final MfdsPermitProperties mfdsPermitProperties;
+	private final MfdsDurProperties mfdsDurProperties;
+	private final StringRedisTemplate stringRedisTemplate;
 	private final DrugSafetyWarningEvaluator drugSafetyWarningEvaluator;
 	private final ProfileAccessValidator profileAccessValidator;
+	private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
 	/**
-	 * 제품명 키워드로 의약품을 검색하고 로컬 DB에 Upsert 캐싱한 뒤 페이지네이션 결과를 반환한다 (GET /api/v1/drugs/search).
+	 * 기본 검색 필터(ALL, 허가취소 제외)로 의약품을 통합 검색한다.
 	 */
 	@Transactional
 	public PageResponse<DrugSearchItemResponse> searchDrugs(String keyword, int page, int size) {
+		return searchDrugs(keyword, FILTER_ALL, false, page, size);
+	}
+
+	/**
+	 * 제품명 키워드로 식약처 제품 허가 목록(getDrugPrdtPrmsnInq08)을 검색하고,
+	 * Redis 검색 캐시(TTL 6h) 및 로컬 e약은요 요약/이미지를 결합해 반환한다 (GET /api/v1/drugs/search).
+	 */
+	@Transactional
+	public PageResponse<DrugSearchItemResponse> searchDrugs(
+			String keyword,
+			String etcOtc,
+			boolean includeCanceled,
+			int page,
+			int size
+	) {
 		if (keyword == null || keyword.trim().length() < MIN_KEYWORD_LENGTH) {
 			throw new BusinessException(
 					ErrorCode.COMMON_INVALID_INPUT,
@@ -58,52 +122,102 @@ public class DrugService {
 		}
 
 		String normalizedKeyword = keyword.trim();
+		String normalizedEtcOtc = normalizeEtcOtcFilter(etcOtc);
 		int safePage = Math.max(page, 0);
 		int safeSize = (size <= 0 || size > MAX_PAGE_SIZE) ? DEFAULT_PAGE_SIZE : size;
 		Pageable pageable = PageRequest.of(safePage, safeSize);
 
-		Page<DrugCache> cachedPage = drugCacheRepository
-				.findByItemNameContainingIgnoreCaseOrderByItemNameAsc(normalizedKeyword, pageable);
-
-		if (!cachedPage.isEmpty() && isAllFresh(cachedPage.getContent())) {
-			return PageResponse.from(cachedPage.map(DrugSearchItemResponse::from));
+		String cacheKey = buildSearchCacheKey(
+				normalizedKeyword,
+				normalizedEtcOtc,
+				includeCanceled,
+				safePage,
+				safeSize
+		);
+		Optional<PageResponse<DrugSearchItemResponse>> cachedSearch = readSearchCache(cacheKey);
+		if (cachedSearch.isPresent()) {
+			return cachedSearch.get();
 		}
 
 		try {
-			MfdsSearchResult externalResult = mfdsEasyDrugClient.searchByItemName(
+			MfdsPageResult<MfdsPermitListItem> permitResult = mfdsPermitClient.searchPermitList(
 					normalizedKeyword,
+					null,
 					safePage + 1,
 					safeSize
 			);
 
-			if (externalResult.items().isEmpty()) {
-				return PageResponse.from(cachedPage.map(DrugSearchItemResponse::from));
+			if (permitResult == null || permitResult.items().isEmpty()) {
+				PageResponse<DrugSearchItemResponse> emptyPage = PageResponse.from(Page.empty(pageable));
+				writeSearchCache(cacheKey, emptyPage);
+				return emptyPage;
 			}
 
-			List<DrugSearchItemResponse> syncedItems = new ArrayList<>(externalResult.items().size());
-			for (MfdsDrugItem item : externalResult.items()) {
-				if (item.itemSeq() != null && !item.itemSeq().isBlank()) {
-					DrugCache saved = upsertDrugCache(item);
-					syncedItems.add(DrugSearchItemResponse.from(saved));
-				}
+			List<MfdsPermitListItem> filteredItems = permitResult.items().stream()
+					.filter(item -> hasText(item.itemSeq()))
+					.filter(item -> includeCanceled || !item.isCanceled())
+					.filter(item -> matchesEtcOtc(item.spcltyPblc(), normalizedEtcOtc))
+					.toList();
+
+			List<String> itemSeqs = filteredItems.stream()
+					.map(item -> item.itemSeq().trim())
+					.distinct()
+					.toList();
+
+			Map<String, DrugCache> localCacheByItemSeq = itemSeqs.isEmpty()
+					? Map.of()
+					: drugCacheRepository.findByItemSeqIn(itemSeqs).stream()
+							.collect(Collectors.toMap(
+									DrugCache::getItemSeq,
+									Function.identity(),
+									(first, ignored) -> first
+							));
+
+			List<DrugSearchItemResponse> content = new ArrayList<>(filteredItems.size());
+			for (MfdsPermitListItem item : filteredItems) {
+				String itemSeq = item.itemSeq().trim();
+				DrugCache local = localCacheByItemSeq.get(itemSeq);
+				content.add(toSearchItemResponse(item, local));
 			}
 
-			Page<DrugSearchItemResponse> resultPage = new PageImpl<>(
-					syncedItems,
-					pageable,
-					externalResult.totalCount()
+			int droppedCount = permitResult.items().size() - content.size();
+			long totalElements = adjustFilteredTotalElements(
+					safePage,
+					safeSize,
+					permitResult.totalCount(),
+					permitResult.items().size(),
+					content.size(),
+					droppedCount
 			);
-			return PageResponse.from(resultPage);
+
+			PageResponse<DrugSearchItemResponse> resultPage = PageResponse.from(
+					new PageImpl<>(content, pageable, totalElements)
+			);
+			writeSearchCache(cacheKey, resultPage);
+			return resultPage;
 		} catch (BusinessException ex) {
-			if (ex.getErrorCode() == ErrorCode.DRUG_EXTERNAL_API_ERROR && !cachedPage.isEmpty()) {
-				return PageResponse.from(cachedPage.map(DrugSearchItemResponse::from));
+			if (ex.getErrorCode() == ErrorCode.DRUG_EXTERNAL_API_ERROR) {
+				Page<DrugCache> fallbackPage = drugCacheRepository
+						.findByItemNameContainingIgnoreCaseOrderByItemNameAsc(normalizedKeyword, pageable);
+				if (!fallbackPage.isEmpty()) {
+					List<DrugSearchItemResponse> filteredFallback = fallbackPage.getContent().stream()
+							.filter(cache -> includeCanceled || !isCanceledStatus(cache.getCancelName()))
+							.filter(cache -> matchesEtcOtc(cache.getEtcOtcName(), normalizedEtcOtc))
+							.map(DrugSearchItemResponse::from)
+							.toList();
+					if (!filteredFallback.isEmpty()) {
+						return PageResponse.from(
+								new PageImpl<>(filteredFallback, pageable, fallbackPage.getTotalElements())
+						);
+					}
+				}
 			}
 			throw ex;
 		}
 	}
 
 	/**
-	 * 품목기준코드(itemSeq)로 의약품 상세 정보 및 프로필 맞춤형 주의 배지를 조회한다 (GET /api/v1/drugs/{itemSeq}).
+	 * 품목기준코드(itemSeq)로 의약품 상세 정보(허가정보+e약은요+DUR 요약) 및 프로필 맞춤형 주의 배지를 조회한다.
 	 */
 	@Transactional
 	public DrugDetailResponse getDrugDetail(Long userId, String itemSeq, Long profileId) {
@@ -116,61 +230,290 @@ public class DrugService {
 			targetProfile = profileAccessValidator.validateViewerOrAbove(profileId, userId).profile();
 		}
 
-		DrugCache drugCache = getOrSyncDrugCacheByItemSeq(itemSeq.trim());
-		List<DrugWarningResponse> warnings = drugSafetyWarningEvaluator.evaluate(drugCache, targetProfile);
-		return DrugDetailResponse.of(drugCache, warnings);
+		String normalizedItemSeq = itemSeq.trim();
+		DrugCache drugCache = getOrSyncDrugCacheByItemSeq(normalizedItemSeq);
+		DrugDurCache durCache = drugDurCacheRepository.findByItemSeq(normalizedItemSeq).orElse(null);
+
+		List<Medication> activeMedications = List.of();
+		Map<String, DrugDurCache> peerDurCaches = Map.of();
+		if (targetProfile != null) {
+			activeMedications = medicationRepository.findAllWithDrugCacheByProfileIdAndActive(
+					targetProfile.getId(),
+					true
+			);
+			if (activeMedications != null && !activeMedications.isEmpty()) {
+				peerDurCaches = findDurCacheMapByMedications(activeMedications);
+			}
+		}
+
+		List<DrugWarningResponse> warnings = evaluateWarnings(
+				drugCache,
+				durCache,
+				targetProfile,
+				activeMedications,
+				peerDurCaches
+		);
+		return DrugDetailResponse.of(drugCache, durCache, warnings);
 	}
 
 	/**
-	 * 품목기준코드로 로컬 캐시를 우선 조회하고, 미존재 또는 만료 시 식약처 OpenAPI를 통해 동기화하여 반환한다.
+	 * 품목기준코드로 로컬 캐시를 우선 조회하고, 미존재 또는 만료 시 Virtual Threads로
+	 * 허가상세(DtlInq08) + 이미지(Inq08) + e약은요 + DUR 8종을 병렬 동기화하며 부분 폴백을 보장한다.
 	 */
 	@Transactional
 	public DrugCache getOrSyncDrugCacheByItemSeq(String itemSeq) {
 		String normalizedItemSeq = itemSeq.trim();
-		Optional<DrugCache> cachedOpt = drugCacheRepository.findByItemSeq(normalizedItemSeq);
+		Optional<DrugCache> cachedDrugOpt = drugCacheRepository.findByItemSeq(normalizedItemSeq);
+		Optional<DrugDurCache> cachedDurOpt = drugDurCacheRepository.findByItemSeq(normalizedItemSeq);
 
-		if (cachedOpt.isPresent() && isFresh(cachedOpt.get())) {
-			return cachedOpt.get();
+		boolean drugFresh = cachedDrugOpt.isPresent() && isDrugFresh(cachedDrugOpt.get());
+		boolean durFresh = cachedDurOpt.isPresent() && isDurFresh(cachedDurOpt.get());
+		if (drugFresh && durFresh) {
+			return cachedDrugOpt.get();
 		}
 
-		try {
-			Optional<MfdsDrugItem> fetchedOpt = mfdsEasyDrugClient.findByItemSeq(normalizedItemSeq);
-			if (fetchedOpt.isPresent()) {
-				return upsertDrugCache(fetchedOpt.get());
+		// 기존 테스트/시드처럼 약품 캐시가 Fresh이고 DUR 동기화만 누락된 경우, 약품 API 재호출 없이 DUR만 best-effort 보강
+		if (drugFresh) {
+			syncDurBestEffort(normalizedItemSeq, cachedDurOpt.orElse(null));
+			return cachedDrugOpt.get();
+		}
+
+		FetchOutcome<MfdsPermitDetailItem> permitOutcome;
+		FetchOutcome<MfdsDrugItem> easyOutcome;
+		FetchOutcome<DurSafetyBundle> durOutcome;
+
+		try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+			CompletableFuture<FetchOutcome<MfdsPermitDetailItem>> permitFuture =
+					CompletableFuture.supplyAsync(
+							() -> fetch(() -> mfdsPermitClient.findPermitDetailByItemSeq(normalizedItemSeq)),
+							executor
+					);
+			CompletableFuture<FetchOutcome<MfdsDrugItem>> easyFuture =
+					CompletableFuture.supplyAsync(
+							() -> fetch(() -> mfdsEasyDrugClient.findByItemSeq(normalizedItemSeq)),
+							executor
+					);
+			CompletableFuture<FetchOutcome<DurSafetyBundle>> durFuture = durFresh
+					? CompletableFuture.completedFuture(FetchOutcome.empty())
+					: CompletableFuture.supplyAsync(
+							() -> fetch(() -> Optional.ofNullable(
+									mfdsDurClient.fetchSafetyBundleByItemSeq(normalizedItemSeq)
+							)),
+							executor
+					);
+
+			CompletableFuture.allOf(permitFuture, easyFuture, durFuture).join();
+			permitOutcome = permitFuture.join();
+			easyOutcome = easyFuture.join();
+			durOutcome = durFuture.join();
+		}
+
+		if (durOutcome.isPresent()) {
+			upsertDurCache(normalizedItemSeq, durOutcome.value(), cachedDurOpt.orElse(null));
+		}
+
+		Optional<MfdsPermitDetailItem> permitOpt = permitOutcome.optionalValue();
+		Optional<MfdsDrugItem> easyOpt = easyOutcome.optionalValue();
+
+		if (permitOpt.isEmpty() && easyOpt.isEmpty()) {
+			if (cachedDrugOpt.isPresent()) {
+				return cachedDrugOpt.get();
 			}
-			if (cachedOpt.isPresent()) {
-				return cachedOpt.get();
+			if (permitOutcome.isError() || easyOutcome.isError()) {
+				throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 			}
 			throw new BusinessException(ErrorCode.DRUG_NOT_FOUND);
-		} catch (BusinessException ex) {
-			if (ex.getErrorCode() == ErrorCode.DRUG_EXTERNAL_API_ERROR && cachedOpt.isPresent()) {
-				return cachedOpt.get();
-			}
-			throw ex;
 		}
+
+		String fallbackPermitImage = resolveMissingImageFromPermitList(
+				normalizedItemSeq,
+				permitOpt.orElse(null),
+				easyOpt.orElse(null),
+				cachedDrugOpt.orElse(null)
+		);
+
+		return upsertHybridDrugCache(
+				normalizedItemSeq,
+				cachedDrugOpt.orElse(null),
+				permitOpt.orElse(null),
+				easyOpt.orElse(null),
+				fallbackPermitImage
+		);
 	}
 
-	private DrugCache upsertDrugCache(MfdsDrugItem item) {
-		String itemSeq = item.itemSeq().trim();
-		String itemName = item.itemName() != null ? item.itemName().trim() : itemSeq;
-		String entpName = item.entpName() != null ? item.entpName().trim() : null;
-		String efcy = MfdsEasyDrugClient.cleanHtmlText(item.efcyQesitm());
-		String useMethod = MfdsEasyDrugClient.cleanHtmlText(item.useMethodQesitm());
-		String atpnWarn = MfdsEasyDrugClient.cleanHtmlText(item.atpnWarnQesitm());
-		String atpn = MfdsEasyDrugClient.cleanHtmlText(item.atpnQesitm());
-		String intrc = MfdsEasyDrugClient.cleanHtmlText(item.intrcQesitm());
-		String se = MfdsEasyDrugClient.cleanHtmlText(item.seQesitm());
-		String depositMethod = MfdsEasyDrugClient.cleanHtmlText(item.depositMethodQesitm());
-		String itemImageUrl = (item.itemImage() != null && !item.itemImage().isBlank())
-				? item.itemImage().trim()
-				: null;
+	/**
+	 * 품목기준코드 단건 DUR 캐시를 조회하거나 만료 시 동기화한다 (best-effort 폴백 포함).
+	 */
+	@Transactional
+	public Optional<DrugDurCache> getOrSyncDurCacheByItemSeq(String itemSeq) {
+		if (!hasText(itemSeq)) {
+			return Optional.empty();
+		}
+		String normalized = itemSeq.trim();
+		Optional<DrugDurCache> cachedOpt = drugDurCacheRepository.findByItemSeq(normalized);
+		if (cachedOpt.isPresent() && isDurFresh(cachedOpt.get())) {
+			return cachedOpt;
+		}
+		return syncDurBestEffort(normalized, cachedOpt.orElse(null));
+	}
 
-		Optional<DrugCache> existingOpt = drugCacheRepository.findByItemSeq(itemSeq);
-		if (existingOpt.isPresent()) {
-			DrugCache existing = existingOpt.get();
-			existing.updateSyncedData(
+	private Optional<DrugDurCache> syncDurBestEffort(String itemSeq, DrugDurCache existing) {
+		FetchOutcome<DurSafetyBundle> durOutcome = fetch(
+				() -> Optional.ofNullable(mfdsDurClient.fetchSafetyBundleByItemSeq(itemSeq))
+		);
+		if (durOutcome.isPresent()) {
+			return Optional.of(upsertDurCache(itemSeq, durOutcome.value(), existing));
+		}
+		return Optional.ofNullable(existing);
+	}
+
+	private String resolveMissingImageFromPermitList(
+			String itemSeq,
+			MfdsPermitDetailItem permitDetail,
+			MfdsDrugItem easyDrug,
+			DrugCache existing
+	) {
+		if (easyDrug != null && hasText(easyDrug.itemImage())) {
+			return null;
+		}
+		if (existing != null && hasText(existing.getItemImageUrl())) {
+			return existing.getItemImageUrl();
+		}
+		if (permitDetail == null) {
+			return null;
+		}
+		FetchOutcome<MfdsPageResult<MfdsPermitListItem>> listOutcome = fetch(
+				() -> Optional.ofNullable(mfdsPermitClient.searchPermitList(null, itemSeq, 1, 1))
+		);
+		if (listOutcome.isPresent() && !listOutcome.value().items().isEmpty()) {
+			String img = listOutcome.value().items().getFirst().bigPrdtImgUrl();
+			return hasText(img) ? img.trim() : null;
+		}
+		return null;
+	}
+
+	private DrugCache upsertHybridDrugCache(
+			String itemSeq,
+			DrugCache existing,
+			MfdsPermitDetailItem permitDetail,
+			MfdsDrugItem easyDrug,
+			String fallbackPermitImage
+	) {
+		NbDocSections nbSections = permitDetail != null
+				? MfdsXmlDocParser.extractNbSections(permitDetail.nbDocData())
+				: NbDocSections.empty();
+
+		String permitEfcy = permitDetail != null ? MfdsXmlDocParser.extractPlainText(permitDetail.eeDocData()) : null;
+		String permitUseMethod = permitDetail != null
+				? MfdsXmlDocParser.extractPlainText(permitDetail.udDocData()) : null;
+		String permitPnText = permitDetail != null
+				? MfdsXmlDocParser.extractPlainText(permitDetail.pnDocData()) : null;
+		String permitDeposit = permitDetail != null ? cleanNullable(permitDetail.storageMethod()) : null;
+
+		String easyItemName = easyDrug != null ? cleanNullable(easyDrug.itemName()) : null;
+		String permitItemName = permitDetail != null ? cleanNullable(permitDetail.itemName()) : null;
+		String itemName = firstNonBlank(easyItemName, permitItemName, existing != null ? existing.getItemName() : null, itemSeq);
+
+		String entpName = firstNonBlank(
+				easyDrug != null ? cleanNullable(easyDrug.entpName()) : null,
+				permitDetail != null ? cleanNullable(permitDetail.entpName()) : null,
+				existing != null ? existing.getEntpName() : null,
+				null
+		);
+
+		String etcOtcName = firstNonBlank(
+				permitDetail != null ? cleanNullable(permitDetail.etcOtcCode()) : null,
+				existing != null ? existing.getEtcOtcName() : null,
+				null
+		);
+		String chart = firstNonBlank(
+				permitDetail != null ? cleanNullable(permitDetail.chart()) : null,
+				existing != null ? existing.getChart() : null,
+				null
+		);
+		String mainIngredient = firstNonBlank(
+				permitDetail != null ? cleanNullable(permitDetail.mainItemIngr()) : null,
+				existing != null ? existing.getMainIngredient() : null,
+				null
+		);
+		String cancelName = firstNonBlank(
+				permitDetail != null ? cleanNullable(permitDetail.cancelName()) : null,
+				existing != null ? existing.getCancelName() : null,
+				null
+		);
+
+		String efcy = firstNonBlank(
+				easyDrug != null ? MfdsEasyDrugClient.cleanHtmlText(easyDrug.efcyQesitm()) : null,
+				permitEfcy,
+				existing != null ? existing.getEfcyQesitm() : null,
+				null
+		);
+		String useMethod = firstNonBlank(
+				easyDrug != null ? MfdsEasyDrugClient.cleanHtmlText(easyDrug.useMethodQesitm()) : null,
+				permitUseMethod,
+				existing != null ? existing.getUseMethodQesitm() : null,
+				null
+		);
+		String atpnWarn = firstNonBlank(
+				easyDrug != null ? MfdsEasyDrugClient.cleanHtmlText(easyDrug.atpnWarnQesitm()) : null,
+				nbSections.warningText(),
+				existing != null ? existing.getAtpnWarnQesitm() : null,
+				null
+		);
+		String atpn = firstNonBlank(
+				easyDrug != null ? MfdsEasyDrugClient.cleanHtmlText(easyDrug.atpnQesitm()) : null,
+				nbSections.fullCautionText(),
+				existing != null ? existing.getAtpnQesitm() : null,
+				null
+		);
+		String intrc = firstNonBlank(
+				easyDrug != null ? MfdsEasyDrugClient.cleanHtmlText(easyDrug.intrcQesitm()) : null,
+				nbSections.interactionText(),
+				existing != null ? existing.getIntrcQesitm() : null,
+				null
+		);
+		String se = firstNonBlank(
+				easyDrug != null ? MfdsEasyDrugClient.cleanHtmlText(easyDrug.seQesitm()) : null,
+				nbSections.sideEffectText(),
+				existing != null ? existing.getSeQesitm() : null,
+				null
+		);
+		String depositMethod = firstNonBlank(
+				easyDrug != null ? MfdsEasyDrugClient.cleanHtmlText(easyDrug.depositMethodQesitm()) : null,
+				permitDeposit,
+				existing != null ? existing.getDepositMethodQesitm() : null,
+				null
+		);
+		String pnDocText = firstNonBlank(
+				permitPnText,
+				existing != null ? existing.getPnDocText() : null,
+				null
+		);
+		String itemImageUrl = firstNonBlank(
+				easyDrug != null ? cleanNullable(easyDrug.itemImage()) : null,
+				fallbackPermitImage,
+				existing != null ? existing.getItemImageUrl() : null,
+				null
+		);
+
+		DrugDataSource dataSource = resolveDataSource(
+				permitDetail != null || (existing != null && existing.getPermitRawPayload() != null),
+				easyDrug != null || (existing != null && existing.getRawPayload() != null)
+		);
+
+		Map<String, Object> easyRaw = easyDrug != null ? easyDrug.toRawPayloadMap() : null;
+		Map<String, Object> permitRaw = permitDetail != null ? permitDetail.toRawPayloadMap() : null;
+		OffsetDateTime permitSyncedAt = permitDetail != null ? OffsetDateTime.now() : null;
+
+		if (existing != null) {
+			existing.updateHybridSyncedData(
 					itemName,
 					entpName,
+					etcOtcName,
+					chart,
+					mainIngredient,
+					cancelName,
+					dataSource,
 					efcy,
 					useMethod,
 					atpnWarn,
@@ -178,8 +521,11 @@ public class DrugService {
 					intrc,
 					se,
 					depositMethod,
+					pnDocText,
 					itemImageUrl,
-					item.toRawPayloadMap()
+					easyRaw,
+					permitRaw,
+					permitSyncedAt
 			);
 			return existing;
 		}
@@ -188,6 +534,11 @@ public class DrugService {
 				.itemSeq(itemSeq)
 				.itemName(itemName)
 				.entpName(entpName)
+				.etcOtcName(etcOtcName)
+				.chart(chart)
+				.mainIngredient(mainIngredient)
+				.cancelName(cancelName)
+				.dataSource(dataSource)
 				.efcyQesitm(efcy)
 				.useMethodQesitm(useMethod)
 				.atpnWarnQesitm(atpnWarn)
@@ -195,31 +546,449 @@ public class DrugService {
 				.intrcQesitm(intrc)
 				.seQesitm(se)
 				.depositMethodQesitm(depositMethod)
+				.pnDocText(pnDocText)
 				.itemImageUrl(itemImageUrl)
-				.rawPayload(item.toRawPayloadMap())
+				.rawPayload(easyRaw)
+				.permitRawPayload(permitRaw)
 				.lastSyncedAt(OffsetDateTime.now())
+				.permitSyncedAt(permitSyncedAt)
 				.build();
-
 		return drugCacheRepository.save(created);
 	}
 
-	private boolean isAllFresh(List<DrugCache> caches) {
-		for (DrugCache cache : caches) {
-			if (!isFresh(cache)) {
-				return false;
-			}
+	private DrugDurCache upsertDurCache(
+			String itemSeq,
+			DurSafetyBundle bundle,
+			DrugDurCache existing
+	) {
+		String ageTabooContent = summarizeDurContents(bundle.ageTaboos(), false);
+		String elderlyCautionContent = summarizeDurContents(bundle.elderlyCautions(), false);
+		String pregnancyTabooContent = summarizeDurContents(bundle.pregnancyTaboos(), true);
+		String dosageCautionContent = summarizeDurContents(bundle.dosageCautions(), false);
+		String durationCautionContent = summarizeDurContents(bundle.durationCautions(), false);
+		String splitCautionContent = summarizeDurContents(bundle.splitCautions(), false);
+
+		String efficacyGroupCode = extractFirstNonBlank(bundle.efficacyDuplications(), MfdsDurItem::durSeq);
+		String efficacyGroupName = extractFirstNonBlank(bundle.efficacyDuplications(), MfdsDurItem::effectName);
+		if (!hasText(efficacyGroupCode) && hasText(efficacyGroupName)) {
+			efficacyGroupCode = efficacyGroupName;
 		}
-		return true;
+
+		List<DurContraindicatedTarget> contraindicatedItems = toContraindicatedTargets(
+				bundle.concomitantContraindications()
+		);
+		Map<String, Object> rawPayload = buildDurRawPayload(bundle);
+
+		if (existing != null) {
+			existing.updateDurData(
+					ageTabooContent,
+					elderlyCautionContent,
+					pregnancyTabooContent,
+					dosageCautionContent,
+					durationCautionContent,
+					splitCautionContent,
+					efficacyGroupCode,
+					efficacyGroupName,
+					contraindicatedItems,
+					rawPayload
+			);
+			return existing;
+		}
+
+		DrugDurCache created = DrugDurCache.builder()
+				.itemSeq(itemSeq)
+				.ageTabooContent(ageTabooContent)
+				.elderlyCautionContent(elderlyCautionContent)
+				.pregnancyTabooContent(pregnancyTabooContent)
+				.dosageCautionContent(dosageCautionContent)
+				.durationCautionContent(durationCautionContent)
+				.splitCautionContent(splitCautionContent)
+				.efficacyGroupCode(efficacyGroupCode)
+				.efficacyGroupName(efficacyGroupName)
+				.contraindicatedItems(contraindicatedItems)
+				.rawPayload(rawPayload)
+				.lastSyncedAt(OffsetDateTime.now())
+				.build();
+		return drugDurCacheRepository.save(created);
 	}
 
-	private boolean isFresh(DrugCache cache) {
+	private List<DrugWarningResponse> evaluateWarnings(
+			DrugCache drugCache,
+			DrugDurCache durCache,
+			Profile profile,
+			List<Medication> activeMedications,
+			Map<String, DrugDurCache> peerDurCaches
+	) {
+		if (profile == null) {
+			return List.of();
+		}
+		if (durCache == null && (activeMedications == null || activeMedications.isEmpty())) {
+			return drugSafetyWarningEvaluator.evaluate(drugCache, profile);
+		}
+		return drugSafetyWarningEvaluator.evaluate(
+				drugCache,
+				durCache,
+				profile,
+				activeMedications,
+				peerDurCaches
+		);
+	}
+
+	private Map<String, DrugDurCache> findDurCacheMapByMedications(List<Medication> medications) {
+		List<String> itemSeqs = medications.stream()
+				.map(Medication::getDrugCache)
+				.filter(cache -> cache != null && hasText(cache.getItemSeq()))
+				.map(DrugCache::getItemSeq)
+				.distinct()
+				.toList();
+		if (itemSeqs.isEmpty()) {
+			return Map.of();
+		}
+		List<DrugDurCache> caches = drugDurCacheRepository.findByItemSeqIn(itemSeqs);
+		if (caches == null || caches.isEmpty()) {
+			return Map.of();
+		}
+		return caches.stream().collect(Collectors.toMap(
+				DrugDurCache::getItemSeq,
+				Function.identity(),
+				(first, ignored) -> first
+		));
+	}
+
+	private DrugSearchItemResponse toSearchItemResponse(MfdsPermitListItem permitItem, DrugCache localCache) {
+		Long cacheId = localCache != null ? localCache.getId() : null;
+		String itemSeq = permitItem.itemSeq().trim();
+		String itemName = firstNonBlank(
+				cleanNullable(permitItem.itemName()),
+				localCache != null ? localCache.getItemName() : null,
+				itemSeq
+		);
+		String entpName = firstNonBlank(
+				cleanNullable(permitItem.entpName()),
+				localCache != null ? localCache.getEntpName() : null,
+				null
+		);
+		String etcOtcName = firstNonBlank(
+				cleanNullable(permitItem.spcltyPblc()),
+				localCache != null ? localCache.getEtcOtcName() : null,
+				null
+		);
+		String mainIngredient = firstNonBlank(
+				cleanNullable(permitItem.itemIngrName()),
+				localCache != null ? localCache.getMainIngredient() : null,
+				null
+		);
+		String chart = localCache != null ? localCache.getChart() : null;
+		String efcyQesitm = localCache != null ? localCache.getEfcyQesitm() : null;
+		String itemImageUrl = firstNonBlank(
+				localCache != null ? cleanNullable(localCache.getItemImageUrl()) : null,
+				cleanNullable(permitItem.bigPrdtImgUrl()),
+				null
+		);
+		DrugDataSource dataSource = resolveSearchDataSource(localCache);
+
+		return new DrugSearchItemResponse(
+				cacheId,
+				itemSeq,
+				itemName,
+				entpName,
+				etcOtcName,
+				mainIngredient,
+				chart,
+				efcyQesitm,
+				itemImageUrl,
+				dataSource
+		);
+	}
+
+	private DrugDataSource resolveSearchDataSource(DrugCache localCache) {
+		if (localCache == null) {
+			return DrugDataSource.PERMIT_INFO;
+		}
+		if (localCache.getDataSource() == DrugDataSource.EASY_DRUG) {
+			return DrugDataSource.HYBRID;
+		}
+		return localCache.getDataSource();
+	}
+
+	private DrugDataSource resolveDataSource(boolean hasPermit, boolean hasEasy) {
+		if (hasPermit && hasEasy) {
+			return DrugDataSource.HYBRID;
+		}
+		if (hasPermit) {
+			return DrugDataSource.PERMIT_INFO;
+		}
+		return DrugDataSource.EASY_DRUG;
+	}
+
+	private Optional<PageResponse<DrugSearchItemResponse>> readSearchCache(String cacheKey) {
+		if (stringRedisTemplate == null) {
+			return Optional.empty();
+		}
+		try {
+			ValueOperations<String, String> ops = stringRedisTemplate.opsForValue();
+			if (ops == null) {
+				return Optional.empty();
+			}
+			String rawJson = ops.get(cacheKey);
+			if (!hasText(rawJson)) {
+				return Optional.empty();
+			}
+			PageResponse<DrugSearchItemResponse> cached = jsonMapper.readValue(
+					rawJson,
+					new TypeReference<PageResponse<DrugSearchItemResponse>>() {
+					}
+			);
+			return Optional.ofNullable(cached);
+		} catch (RuntimeException ex) {
+			log.debug("Redis 의약품 검색 캐시 조회 실패(fail-open 진행): key={}", cacheKey, ex);
+			return Optional.empty();
+		}
+	}
+
+	private void writeSearchCache(String cacheKey, PageResponse<DrugSearchItemResponse> pageResponse) {
+		if (stringRedisTemplate == null || pageResponse == null) {
+			return;
+		}
+		try {
+			ValueOperations<String, String> ops = stringRedisTemplate.opsForValue();
+			if (ops == null) {
+				return;
+			}
+			String serialized = jsonMapper.writeValueAsString(pageResponse);
+			ops.set(cacheKey, serialized, Duration.ofHours(SEARCH_CACHE_TTL_HOURS));
+		} catch (RuntimeException ex) {
+			log.debug("Redis 의약품 검색 캐시 저장 실패(fail-open 무시): key={}", cacheKey, ex);
+		}
+	}
+
+	private String buildSearchCacheKey(
+			String keyword,
+			String etcOtc,
+			boolean includeCanceled,
+			int page,
+			int size
+	) {
+		return SEARCH_CACHE_KEY_PREFIX
+				+ keyword.toLowerCase(Locale.ROOT)
+				+ ":" + etcOtc
+				+ ":" + includeCanceled
+				+ ":" + page
+				+ ":" + size;
+	}
+
+	private String normalizeEtcOtcFilter(String etcOtc) {
+		if (!hasText(etcOtc)) {
+			return FILTER_ALL;
+		}
+		String upper = etcOtc.trim().toUpperCase(Locale.ROOT);
+		if (!FILTER_ALL.equals(upper) && !FILTER_ETC.equals(upper) && !FILTER_OTC.equals(upper)) {
+			throw new BusinessException(
+					ErrorCode.COMMON_INVALID_INPUT,
+					"의약품 구분 필터(etcOtc)는 ALL, ETC, OTC 중 하나여야 합니다."
+			);
+		}
+		return upper;
+	}
+
+	private boolean matchesEtcOtc(String rawEtcOtcName, String filter) {
+		if (FILTER_ALL.equals(filter)) {
+			return true;
+		}
+		if (!hasText(rawEtcOtcName)) {
+			return false;
+		}
+		if (FILTER_ETC.equals(filter)) {
+			return rawEtcOtcName.contains("전문");
+		}
+		return rawEtcOtcName.contains("일반");
+	}
+
+	private boolean isCanceledStatus(String cancelName) {
+		return hasText(cancelName) && !"정상".equals(cancelName.trim());
+	}
+
+	private long adjustFilteredTotalElements(
+			int page,
+			int size,
+			int externalTotalCount,
+			int rawCount,
+			int filteredCount,
+			int droppedCount
+	) {
+		if (page == 0 && rawCount < size) {
+			return filteredCount;
+		}
+		return Math.max(filteredCount, (long) externalTotalCount - droppedCount);
+	}
+
+	private boolean isDrugFresh(DrugCache cache) {
 		if (cache.getLastSyncedAt() == null) {
 			return false;
 		}
-		long ttlHours = mfdsEasyDrugProperties.cacheTtlHours() > 0
-				? mfdsEasyDrugProperties.cacheTtlHours()
+		long ttlHours = resolveCacheTtlHours();
+		return cache.getLastSyncedAt().isAfter(OffsetDateTime.now().minusHours(ttlHours));
+	}
+
+	private boolean isDurFresh(DrugDurCache cache) {
+		if (cache.getLastSyncedAt() == null) {
+			return false;
+		}
+		long ttlHours = mfdsDurProperties != null && mfdsDurProperties.cacheTtlHours() > 0
+				? mfdsDurProperties.cacheTtlHours()
 				: DEFAULT_CACHE_TTL_HOURS;
-		OffsetDateTime expirationThreshold = OffsetDateTime.now().minusHours(ttlHours);
-		return cache.getLastSyncedAt().isAfter(expirationThreshold);
+		return cache.getLastSyncedAt().isAfter(OffsetDateTime.now().minusHours(ttlHours));
+	}
+
+	private long resolveCacheTtlHours() {
+		long easyTtl = mfdsEasyDrugProperties != null ? mfdsEasyDrugProperties.cacheTtlHours() : 0L;
+		long permitTtl = mfdsPermitProperties != null ? mfdsPermitProperties.cacheTtlHours() : 0L;
+		long ttl = permitTtl > 0 ? permitTtl : easyTtl;
+		return ttl > 0 ? ttl : DEFAULT_CACHE_TTL_HOURS;
+	}
+
+	private static String summarizeDurContents(List<MfdsDurItem> items, boolean includeGrade) {
+		if (items == null || items.isEmpty()) {
+			return null;
+		}
+		Set<String> lines = new LinkedHashSet<>();
+		for (MfdsDurItem item : items) {
+			if (item == null) {
+				continue;
+			}
+			String content = cleanNullable(item.prohbtContent());
+			String remark = cleanNullable(item.remark());
+			String part = hasText(content) ? content : remark;
+			if (!hasText(part)) {
+				part = cleanNullable(item.typeName());
+			}
+			if (!hasText(part)) {
+				continue;
+			}
+			if (includeGrade && hasText(item.grade())) {
+				lines.add(item.grade().trim() + ": " + part);
+			} else {
+				lines.add(part);
+			}
+		}
+		return lines.isEmpty() ? null : String.join(" / ", lines);
+	}
+
+	private static String extractFirstNonBlank(
+			List<MfdsDurItem> items,
+			Function<MfdsDurItem, String> extractor
+	) {
+		if (items == null || items.isEmpty()) {
+			return null;
+		}
+		for (MfdsDurItem item : items) {
+			if (item == null) {
+				continue;
+			}
+			String val = cleanNullable(extractor.apply(item));
+			if (hasText(val)) {
+				return val;
+			}
+		}
+		return null;
+	}
+
+	private static List<DurContraindicatedTarget> toContraindicatedTargets(List<MfdsDurItem> items) {
+		if (items == null || items.isEmpty()) {
+			return List.of();
+		}
+		List<DurContraindicatedTarget> targets = new ArrayList<>(items.size());
+		for (MfdsDurItem item : items) {
+			if (item == null) {
+				continue;
+			}
+			targets.add(new DurContraindicatedTarget(
+					cleanNullable(item.mixtureItemSeq()),
+					cleanNullable(item.mixtureItemName()),
+					cleanNullable(item.mixtureIngrCode()),
+					cleanNullable(item.mixtureIngrName()),
+					cleanNullable(item.prohbtContent()),
+					cleanNullable(item.remark())
+			));
+		}
+		return targets;
+	}
+
+	private static Map<String, Object> buildDurRawPayload(DurSafetyBundle bundle) {
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("concomitantCount", sizeOf(bundle.concomitantContraindications()));
+		payload.put("ageTabooCount", sizeOf(bundle.ageTaboos()));
+		payload.put("pregnancyTabooCount", sizeOf(bundle.pregnancyTaboos()));
+		payload.put("dosageCautionCount", sizeOf(bundle.dosageCautions()));
+		payload.put("durationCautionCount", sizeOf(bundle.durationCautions()));
+		payload.put("elderlyCautionCount", sizeOf(bundle.elderlyCautions()));
+		payload.put("efficacyDuplicationCount", sizeOf(bundle.efficacyDuplications()));
+		payload.put("splitCautionCount", sizeOf(bundle.splitCautions()));
+		return payload;
+	}
+
+	private static int sizeOf(Collection<?> list) {
+		return list == null ? 0 : list.size();
+	}
+
+	private static <T> FetchOutcome<T> fetch(Supplier<Optional<T>> call) {
+		try {
+			Optional<T> result = call.get();
+			if (result == null || result.isEmpty()) {
+				return FetchOutcome.empty();
+			}
+			return FetchOutcome.present(result.get());
+		} catch (BusinessException ex) {
+			if (ex.getErrorCode() == ErrorCode.DRUG_EXTERNAL_API_ERROR) {
+				return FetchOutcome.error(ex);
+			}
+			throw ex;
+		} catch (RuntimeException ex) {
+			return FetchOutcome.error(ex);
+		}
+	}
+
+	private static String firstNonBlank(String... candidates) {
+		for (String candidate : candidates) {
+			if (hasText(candidate)) {
+				return candidate.trim();
+			}
+		}
+		return null;
+	}
+
+	private static String cleanNullable(String raw) {
+		return hasText(raw) ? raw.trim() : null;
+	}
+
+	private static boolean hasText(String value) {
+		return value != null && !value.isBlank();
+	}
+
+	private record FetchOutcome<T>(T value, RuntimeException error) {
+
+		static <T> FetchOutcome<T> present(T value) {
+			return new FetchOutcome<>(value, null);
+		}
+
+		static <T> FetchOutcome<T> empty() {
+			return new FetchOutcome<>(null, null);
+		}
+
+		static <T> FetchOutcome<T> error(RuntimeException error) {
+			return new FetchOutcome<>(null, error);
+		}
+
+		boolean isPresent() {
+			return value != null;
+		}
+
+		boolean isError() {
+			return error != null;
+		}
+
+		Optional<T> optionalValue() {
+			return Optional.ofNullable(value);
+		}
 	}
 }
