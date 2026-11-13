@@ -86,3 +86,42 @@
     - `DrugControllerTest`(5건), `MedicationControllerTest`(6건), `MedicationServiceTest`(11건) 확장 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 **42개 테스트 클래스 / 175개 테스트 케이스 100% 통과**(`failures=0, errors=0, skipped=0`) 확인.
   - 미실행/유의 사항:
     - Phase 05 전 구간 E2E 회귀 통합 테스트 및 실 OpenAPI 스모크 테스트는 후속 `TASK-P05-QA-01`에서 수행한다.
+
+---
+
+- [x] `TASK-P05-DEV-04` 기존 데이터 보유 PostgreSQL DB(`phillog`)에서 `Profile.pregnantOrNursing`·`DrugCache.dataSource` `NOT NULL` 컬럼 `ddl-auto: update` 누락 HTTP 500 결함 수정
+  - 우선순위: P0
+  - Phase: 05
+  - 담당: DEV
+  - 선행 조건: `TASK-P05-DEV-02`
+  - 완료일: 2026-11-13
+  - GitHub Issue: `#7` (`fix/task-p05-dev-04-05-ddl-and-mfds-guard` 브랜치 PR 연결)
+  - 목표: 기존 레코드가 존재하는 PostgreSQL DB(`phillog`)에서 `ddl-auto: update` 기동 시 `ALTER TABLE ... NOT NULL` 실패로 API가 500 오류를 반환하지 않도록 DB 기본값·무중단 마이그레이션 호환성을 확보한다.
+  - 구현 결과:
+    - **`Profile.pregnantOrNursing` DB 기본값 보강**: [Profile.java](file:///c:/dev/work/phil-log/back/src/main/java/com/phillog/domain/profile/entity/Profile.java)의 `pregnant_or_nursing` 컬럼에 `@ColumnDefault("false")`를 추가함.
+    - **`DrugCache.dataSource` DB 기본값 보강**: [DrugCache.java](file:///c:/dev/work/phil-log/back/src/main/java/com/phillog/domain/drug/entity/DrugCache.java)의 `data_source` 컬럼에 `@ColumnDefault("'EASY_DRUG'")`를 추가함.
+  - 검증 범위 및 결과:
+    - **수정 전 재현**: `phillog` 스냅샷 복제 DB(`phillog_repro`, `profiles` 40행·`drug_caches` 9행) 기동 시 `ERROR: column "data_source" of relation "drug_caches" contains null values` 및 `ERROR: column "pregnant_or_nursing" of relation "profiles" contains null values` 경고와 함께 `POST /api/v1/auth/signup` `HTTP 500` 재현 확인.
+    - **수정 후 검증 (`phillog_repro` 및 실제 로컬 Docker `phillog`)**: `.\gradlew.bat bootRun` 기동 시 DDL 경고·오류 0건, PostgreSQL `information_schema.columns` 기준 `profiles.pregnant_or_nursing`(`NO`, `DEFAULT false`, 기존 40행 모두 `false`) 및 `drug_caches.data_source`(`NO`, `DEFAULT 'EASY_DRUG'::character varying`, 기존 9행 모두 `'EASY_DRUG'`) 정상 생성 확인. `POST /api/v1/auth/signup`(`userId=32`), `GET /api/v1/profiles`(`pregnantOrNursing=false`), `GET /api/v1/drugs/202005623`(`dataSource=EASY_DRUG`) 정상 응답 확인 후 임시 검증 계정 삭제 및 기존 40행/9행 무손실 보존 확인.
+    - **단위·매핑 테스트**: `DomainEntityMappingTest`에 컬럼 생략 Native `INSERT` 기본값 검증 케이스 추가 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 **42개 테스트 클래스 / 179개 테스트 케이스 100% 통과**(`failures=0, errors=0, skipped=0`) 확인.
+  - 미실행/유의 사항:
+    - `TASK-P05-QA-01` 재개 검증(기존 `phillog` 대상 전체 QA E2E 회귀 및 `Phase05MultiApiDurSafetyIntegrationTest` 머지)은 `QA_DEVOPS` 담당 후속 진행.
+
+---
+
+- [x] `TASK-P05-DEV-05` 식약처 OpenAPI 비표준 게이트웨이 JSON 응답의 빈 결과(`404 DRUG_NOT_FOUND`) 오분류 방지 방어 강화
+  - 우선순위: P2
+  - Phase: 05
+  - 담당: DEV
+  - 선행 조건: `TASK-P05-DEV-02`
+  - 완료일: 2026-11-13
+  - GitHub Issue: `#8` (`fix/task-p05-dev-04-05-ddl-and-mfds-guard` 브랜치 PR 연결)
+  - 목표: 식약처 OpenAPI 일시 혼잡·게이트웨이 래퍼 오류 응답(`header`·`body` 동시 누락 JSON, `header.resultCode` 누락 + `body` 부재 JSON 등) 수신 시 `404 DRUG_NOT_FOUND`로 오분류하지 않고 `502 DRUG_EXTERNAL_API_ERROR`로 정확히 격리한다.
+  - 구현 결과:
+    - **공용 응답 구조 검증 강화 ([MfdsResponseSupport.java](file:///c:/dev/work/phil-log/back/src/main/java/com/phillog/domain/drug/client/MfdsResponseSupport.java))**: `isNoDataOrValidateEnvelope(...)` 헬퍼를 추출하여 정상 무데이터 응답(`resultCode = "03"`)만 빈 결과로 허용하고, `header`·`body` 동시 누락, `header` 내 `resultCode` 누락/비정상 타입, `resultCode = "00"`이나 `body` 객체 누락/빈 문자열 응답을 `BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR)`로 격리함.
+    - **`e약은요` 클라이언트 일원화 ([MfdsEasyDrugClient.java](file:///c:/dev/work/phil-log/back/src/main/java/com/phillog/domain/drug/client/MfdsEasyDrugClient.java))**: 중복 `RESULT_CODE_*` 상수를 제거하고 `validateApiResponse`가 공용 `MfdsResponseSupport.isNoDataOrValidateEnvelope`를 호출하도록 통합함.
+    - **불필요한 `drug_dur_caches` 시퀀스 롤백 방지 ([DrugService.java](file:///c:/dev/work/phil-log/back/src/main/java/com/phillog/domain/drug/service/DrugService.java))**: 신규 품목 단건 동기화 시 `permit`과 `e약은요`가 모두 비어 있거나 외부 오류로 실패한 경우 `upsertDurCache` 호출 전에 먼저 `DRUG_EXTERNAL_API_ERROR`/`DRUG_NOT_FOUND`를 판정하도록 순서를 정비함.
+  - 검증 범위 및 결과:
+    - `MfdsResponseSupportTest`, `MfdsEasyDrugClientTest`, `DrugServiceTest` 비표준 게이트웨이 JSON(`{}`, `OpenAPI_ServiceResponse`, `resultCode` 누락 `header`, `body` 누락 `"00"` 응답 등) 및 DUR 시퀀스 선점 차단 테스트 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 **42개 테스트 클래스 / 179개 테스트 케이스 100% 통과**(`failures=0, errors=0, skipped=0`) 확인.
+  - 미실행/유의 사항:
+    - 실제 공공데이터 게이트웨이 간헐적 비표준 응답은 장애 재발 시점에 운영/스모크 로그를 통해 간접 확인.

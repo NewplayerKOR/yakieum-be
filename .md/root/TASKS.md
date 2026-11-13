@@ -44,6 +44,16 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P05-DEV-05` 식약처 OpenAPI 비표준 게이트웨이 JSON 응답의 빈 결과(`404 DRUG_NOT_FOUND`) 오분류 방지 방어 강화 (완료일: 2026-11-13, GitHub Issue #8)
+  - 핵심 결과: `MfdsResponseSupport.isNoDataOrValidateEnvelope` 공용 검증 헬퍼를 도입해 `resultCode="03"`만 정상 빈 결과로 허용하고 `header`·`body` 동시 누락, `resultCode` 누락, `body` 누락 등 비표준 JSON 응답을 `502 DRUG_EXTERNAL_API_ERROR`로 격리함. `MfdsEasyDrugClient.validateApiResponse`의 중복 검증을 해당 공용 헬퍼로 통합했으며, `DrugService.getOrSyncDrugCacheByItemSeq`가 외부 API 실패/미존재 시 `upsertDurCache`를 먼저 실행하지 않도록 순서를 정비해 불필요한 시퀀스 소비·롤백을 차단함.
+  - 검증 범위: `MfdsResponseSupportTest`, `MfdsEasyDrugClientTest`, `DrugServiceTest` 비표준 JSON 및 DUR 미저장 검증 케이스 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 42개 테스트 클래스 179개 케이스 100% 통과(통과 179, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
+
+- [x] `TASK-P05-DEV-04` 기존 데이터 보유 PostgreSQL DB(`phillog`) `NOT NULL` 컬럼 `ddl-auto: update` 누락 HTTP 500 결함 수정 (완료일: 2026-11-13, GitHub Issue #7)
+  - 핵심 결과: `Profile.pregnantOrNursing`(`@ColumnDefault("false")`) 및 `DrugCache.dataSource`(`@ColumnDefault("'EASY_DRUG'")`)에 DB `DEFAULT` 제약을 추가해 기존 행이 존재하는 PostgreSQL DB에서도 Hibernate `ddl-auto: update`가 `ALTER TABLE ... ADD COLUMN ... DEFAULT ... NOT NULL`을 경고 없이 무중단 적용하도록 수정함.
+  - 검증 범위: 수정 전 `phillog` 복제본(`phillog_repro`)에서 DDL 오류 및 `POST /api/v1/auth/signup` 500 재현 후, 수정본으로 복제 DB 및 실제 Docker `phillog`(`profiles` 40행·`drug_caches` 9행 보존) 기동 시 DDL 경고 0건·기본값 백필·회원가입/프로필/의약품 API 정상 응답 및 `DomainEntityMappingTest` Native `INSERT` 테스트 포함 전체 42개 테스트 클래스 179개 케이스 100% 통과 확인 완료.
+  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
+
 - [x] `TASK-P05-DEV-03` 검색 필터 확장, `POST .../medications/dur-check` 일괄 사전 체크 API 및 기존 API 연동 구현 (완료일: 2026-11-13, GitHub Issue #5)
   - 핵심 결과: `DrugController` 검색 엔드포인트(`GET /api/v1/drugs/search`)에 `etcOtc`(`ALL`/`ETC`/`OTC`), `includeCanceled` 필터를 추가하고, `MedicationDrugInfoResponse`에 `etcOtcName`을 추가(하위 호환 유지)함. `DrugService.findDurCacheMapByItemSeqs` 배치 조회 헬퍼를 공용화하여 `MedicationService`의 등록·목록·상세·수정 전체 경로에 활성 약물 간 DUR 교차 경고를 N+1 없이 연동함. 또한 `POST /api/v1/profiles/{profileId}/medications/dur-check`(`VIEWER` 이상, `itemSeqs` 1~20건·`includeActiveMedications` 기본 `true`)를 구현해 신규 약물 상호 충돌 + 기존 활성 약물 충돌 + 단일 DUR/알레르기 경고 + `consultationNotice`를 반환함.
   - 검증 범위: `DrugControllerTest`(5건), `MedicationControllerTest`(6건), `MedicationServiceTest`(11건) 확장 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 42개 테스트 클래스 175개 케이스 100% 통과(통과 175, 실패 0, 오류 0, 건너뜀 0) 확인 완료 (Phase 05 통합 E2E 회귀 및 실 OpenAPI 스모크 검증은 후속 `TASK-P05-QA-01`에서 진행).
@@ -58,16 +68,6 @@
   - 핵심 결과: `Profile` 엔티티·DTO(`ProfileCreateRequest`, `ProfileUpdateRequest`, `ProfileDetailResponse`, `ProfileSummaryResponse`)·`ProfileService`에 `pregnantOrNursing`(기본 `false`)을 하위 호환 확장하고, `application.yaml` / `.env.example` / `SecurityConfig`에 `mfds.permit.*`, `mfds.dur.*` 설정을 등록함. `MfdsResponseSupport`(다형성 `body.items` JSON 파서 및 키 정규화 공용화), `MfdsXmlDocParser`(XXE 차단 DOM 파서 및 `NB_DOC_DATA` 경고·상호작용·이상반응 섹션 분리), `MfdsPermitClient`(3종), `MfdsDurClient`(9종)를 구현함.
   - 검증 범위: `MfdsResponseSupportTest`, `MfdsXmlDocParserTest`, `MfdsPermitClientTest`, `MfdsDurClientTest` 10개 신규 테스트 및 `ProfileServiceTest`/`ProfileControllerTest` 보강 포함 전체 42개 테스트 클래스 161개 케이스 100% 통과(통과 161, 실패 0, 오류 0, 건너뜀 0) 및 `.\gradlew.bat test check --no-daemon` 성공 확인 완료 (실 API 라이브 응답 확인은 실제 서비스키 환경에서 후속 진행).
   - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
-
-- [x] `TASK-P05-PM-01` 다중 식약처 OpenAPI(제품 허가정보·DUR 품목정보) 연동 기획, `SRS`/`API_SPEC` 개정 및 Phase 05 WBS 등록 (완료일: 2026-11-13)
-  - 핵심 결과: 공공데이터포털 OpenAPI 2종(`DrugPrdtPrmsnInfoService08` 3종, `DURPrdlstInfoService03` 9종) Swagger 명세를 조사하고, `Profile.pregnantOrNursing` 추가·`DrugCache` 하이브리드 확장·`DrugDurCache` 신설·허가정보 중심 통합 검색·다건 사전 체크 `POST .../medications/dur-check` 및 의사/약사 상담 권고 문구를 반영해 `SRS.md` v1.1.0, `API_SPEC.md` v1.1.0, Phase 05 Backlog(`DEV-01~03`, `QA-01`, `PM-02`) 및 `front/.md/docs/*` 동기화를 완료함.
-  - 검증 범위: Swagger 오퍼레이션/파라미터 대조, 문서 링크·UTF-8·CJK 무결성, `TASKS.md` 5개 요약 제한 및 `PM.md` 소스 미수정 원칙 검증 완료 (구현 및 라이브 API 응답 확인은 후속 `TASK-P05-DEV-01~03`에서 진행).
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
-
-- [x] `TASK-P04-PM-01` 전체 Phase(01~04) 완료 산출물 종합 검수 및 `FEATURES.md` 릴리스 반영 (완료일: 2026-11-13)
-  - 핵심 결과: Phase 01~04 전체 20개 일감의 아카이브 원문(`TASKS_PHASE_01.md`~`04.md`) 누락 여부, `Recent Completions` 5개 제한 준수, `FEATURES.md` 내 15개 기능 그룹·43개 Java 파일·36개 API 엔드포인트 정합성 및 `README.md` 로드맵 최신화를 완료함.
-  - 검증 범위: 전체 20개 Task ID 아카이브 존재, `FEATURES.md` 파일/링크 유효성, UTF-8 인코딩 자동 검증 완료 (제품 코드 및 테스트는 선행 `TASK-P04-QA-01`에서 151건 전원 통과 검증 완료).
-  - 원문 링크: [TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)
 
 ---
 
