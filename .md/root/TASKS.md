@@ -44,20 +44,14 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P04-QA-01` 미복용(`MISSED`) 자동 전환·Snooze 스케줄러 및 전체 사용자 플로우 E2E 회귀 검증
-  - 우선순위: P1
-  - Phase: 04
-  - 담당: QA_DEVOPS
-  - 선행 조건: `TASK-P04-DEV-02`, `TASK-P04-DEV-03`
-  - 목표: 스케줄러의 미복용 자동 판정 및 보호자 케어 알림 발송, 통계 집계 정확성, 그리고 Phase 01~04 전체 기능의 회귀 테스트를 수행한다.
-  - 완료 기준(DoD):
-    - 유예 시간(`missedThresholdMinutes`) 경과 시 `MISSED` 상태 전환 및 `receiveMissedAlert = true` 보호자 대상 알림 트리거 검증 완료
-    - 월간 캘린더 및 복약 순응도 통계 수치 정합성 검증 완료
-    - 전체 테스트 스위트(`./gradlew test`) 100% 통과 및 검증 보고서 기록 완료
-
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P04-QA-01` 미복용(`MISSED`) 자동 전환·Snooze 스케줄러 및 전체 사용자 플로우 E2E 회귀 검증 (완료일: 2026-11-13)
+  - 핵심 결과: `@SpringBootTest` + Virtual Threads + H2(PostgreSQL 모드) 기반 통합 QA 테스트(`NotificationSchedulerStatisticsIntegrationTest`)를 작성하여 Web Push 구독 Upsert/해제 및 `GONE` 만료 구독 자동 비활성화, 자정 선생성·정시/Snooze 알림, 유예 시간(`missedThresholdMinutes`) 경과 시 `MISSED` 자동 전환 및 `receiveMissedAlert=true` 보호자 케어 알림 필터링, 월간 캘린더·순응도 통계 정합성 및 RBAC 차단을 검증함.
+  - 검증 범위: `.\gradlew.bat test check --no-daemon --rerun-tasks` 성공 및 신규 통합 테스트 3건 포함 전체 38개 테스트 클래스 151개 케이스 100% 통과(통과 151, 실패 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_04.md](archive/TASKS_PHASE_04.md)
 
 - [x] `TASK-P04-DEV-03` 프로필별 월간 복약 캘린더 및 복약 순응도(Adherence Rate) 통계 리포트 API 구현 (완료일: 2026-11-13)
   - 핵심 결과: `IntakeStatisticsService`, `IntakeStatisticsController` 및 `IntakeLogController` 캘린더 엔드포인트를 구현하여 월간 캘린더 일자별 달성 배지(`ALL_TAKEN`, `PARTIAL`, `HAS_MISSED`, `NONE`)·달성률 요약(`GET .../intake-logs/calendar`) 및 기간별 전체·약물별 복약 순응도 통계(`GET .../statistics/adherence`)를 제공함.
@@ -77,11 +71,6 @@
 - [x] `TASK-P03-QA-01` 식약처 공공데이터 Mock 격리, 하이브리드 스케줄 및 복약 체크·수량 증감 통합 테스트 검증 (완료일: 2026-11-10)
   - 핵심 결과: `@SpringBootTest` + `@AutoConfigureMockMvc` + H2(PostgreSQL 모드) 기반 통합 QA 테스트(`DrugMedicationScheduleIntakeIntegrationTest`)를 작성하여 식약처 OpenAPI 정상 캐싱(`DrugCache` JSONB)·Fresh 캐시 Hit 외부 미호출·Stale 캐시 장애 폴백·미캐싱 `502` 예외 응답, 하이브리드 스케줄 4종(`TIME_SLOT` 식전/식후, `EXACT_TIME`, `INTERVAL_HOURS`) 시각 산출, `IntakeLog` 상태 전이(`PENDING` -> `SNOOZED` 1~3회/4회차 차단 -> `TAKEN` 잔여 수량 차감 -> `PENDING` 롤백/`SKIPPED` 수량 복원) 및 `VIEWER` 쓰기 차단(`403`)·스케줄 비활성화 시 이력 보존을 통합 검증함.
   - 검증 범위: `./gradlew clean test check --no-daemon` 성공 및 신규 통합 테스트 3건 포함 전체 29개 테스트 클래스 126개 케이스 100% 통과(통과 126, 실패 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
-
-- [x] `TASK-P03-DEV-04` 일일 복약 기록(`IntakeLog`) 생성 및 3단계 상태 전이(`TAKEN`/`SKIPPED`/`SNOOZED`) API 구현 (완료일: 2026-11-10)
-  - 핵심 결과: 일자별 복약 체크리스트 조회 시 On-Demand 보정 생성 및 `JOIN FETCH` 조회(`GET /api/v1/profiles/{profileId}/intake-logs`), 복용 완료(`TAKEN`)·건너뜀(`SKIPPED`)·체크 취소(`PENDING` 롤백) 상태 전이 및 `checkedByUser` 기록·`Medication.remainingQuantity` 자동 차감/복원(`PATCH .../{logId}/status`), 그리고 다시 알림 요청(`POST .../{logId}/snooze`, 10분/30분, 최대 3회 제한) API(`IntakeLogController`, `IntakeLogService`)를 구현함.
-  - 검증 범위: `IntakeLogServiceTest`, `IntakeLogControllerTest` 8개 테스트 케이스 신규 추가, 전체 28개 테스트 클래스 123개 케이스 100% 통과(통과 123, 실패 0, 건너뜀 0) 및 `./gradlew clean test check` 성공 확인 완료.
   - 원문 링크: [TASKS_PHASE_03.md](archive/TASKS_PHASE_03.md)
 
 ---
