@@ -35,6 +35,10 @@
 
 ## 2. Changelog (변경 이력)
 
+### 2026-11-14
+
+- `TASK-P06-QA-01`: Phase 06 약물 `groupName` CRUD/필터/DUR 교차경고/고유 목록·응답 전파, 3종 Web Push 동시간대·그룹 묶음 발송 및 `sw.js` 호환 페이로드, `/schedules/batch` 30건 경계·원자적 롤백·RBAC E2E 회귀 검증(`44개 클래스 / 200개 테스트`) 및 PostgreSQL `ddl-auto: update` 무손실 기동 검증 완료.
+
 ### 2026-11-13
 
 - `TASK-P05-PM-02`: Phase 05 다중 식약처 API·DUR 고도화 완료 산출물 검수, 37개 API 명세 정합성 보완, `FEATURES.md` 기능 카탈로그·`README.md` 릴리스 반영 및 프론트엔드 전달 문서(`front/.md/docs/*`) 최종 동기화 완료.

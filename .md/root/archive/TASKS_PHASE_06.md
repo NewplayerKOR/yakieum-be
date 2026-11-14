@@ -91,3 +91,26 @@
     - `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 `BUILD SUCCESSFUL in 25s` (`CLASSES=43, TESTS=197, FAILURES=0, ERRORS=0, SKIPPED=0`) 확인함.
   - 미실행/유의 사항:
     - Phase 06 개발 일감(`DEV-01`~`DEV-03`)이 단일 브랜치(`feat/phase06-dev-01-03`)에서 모두 구현되었으며, QA 종합 E2E 회귀 및 로컬 실 PostgreSQL 기동·문서 최종 동기화는 후속 `TASK-P06-QA-01` 및 `TASK-P06-PM-02`에서 수행한다.
+
+---
+
+- [x] `TASK-P06-QA-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 E2E 회귀 및 DB 호환 검증
+  - 우선순위: P1
+  - Phase: 06
+  - 담당: QA_DEVOPS
+  - 선행 조건: `TASK-P06-DEV-01`, `TASK-P06-DEV-02`, `TASK-P06-DEV-03` (완료)
+  - 완료일: 2026-11-14
+  - 대상 리비전 / 브랜치: `feat/phase06-dev-01-03` (`cdbaa77`) 기반 `qa/task-p06-qa-01`
+  - 목표: 약물 `groupName` CRUD·빈 문자열 해제·`?groupName=` 필터·`/medications/groups`·스케줄/체크리스트/통계 응답 전파, 3종 알림 그룹/묶음 Web Push 페이로드 및 로그 플래그 정합성, `/schedules/batch` 1건 오류 시 전체 롤백·RBAC, 기존 데이터 잔존 로컬 PostgreSQL `ddl-auto: update` 무오류 기동을 통합 E2E 검증한다.
+  - 구현 및 검증 내용:
+    - **Phase 06 E2E QA 통합 테스트 신설 (`src/test/java/com/phillog/domain/intake/Phase06GroupBundleBatchIntegrationTest.java`)**:
+      - 시나리오 1: `groupName` 51자 `400 COMMON_INVALID_INPUT` 차단, 공백 트리밍(`"  비염약  "` -> `"비염약"`)/공백 `null` 저장, `GET .../medications/groups`(`activeOnly` 분기, 오름차순, `VIEWER` 허용/`403` 차단), `?groupName=` 필터 시 타 그룹 활성 약물과의 DUR 교차 경고(`CONCOMITANT_CONTRAINDICATION`) 누락 방지, `?groupName=`(빈 문자열) 미분류 필터, `PATCH` 생략 유지/`""` 해제/비활성화 분기 및 스케줄·체크리스트·순응도 통계 응답(`medicationGroupName`/`groupName`) 전파 E2E 검증.
+      - 시나리오 2: `POST .../schedules/batch` 빈 배열(`400`)·31건 초과(`400`)·`VIEWER`(`403`) 차단, 타 프로필 약물 혼입(`404 MEDICATION_NOT_FOUND`) 및 `endDate < startDate`(`400 SCHEDULE_INVALID_CONFIG`) 시 스케줄/당일 `IntakeLog` 부분 저장 `0건` 원자적 롤백 검증, `CAREGIVER_EDITOR` 권한 30건 경계 일괄 등록(당일 29건 + 내일 시작 1건 -> 당일 `IntakeLog` 29건 선별 보정) 검증.
+      - 시나리오 3: 실 JPA/H2 + `IntakeNotificationBatchService` + Virtual Threads `WebPushNotificationService` 기반 3종 알림(`INTAKE_REMINDER`, `INTAKE_SNOOZE_REMINDER`, `CAREGIVER_MISSED_ALERT`) 동시간대·그룹 단위 묶음(`"[비염약 · 코싹정 외 1건]"`)·단건(`"[혈압약 · 노바스크]"`)·미분류 개별 발송(`"[비타민D]"`, `"[유산균]"`), `instructionsMemo` 비노출, 묶음 내 로그 상태 플래그(`reminderSent`, `snoozeReminderSent`, `MISSED`) 일괄 갱신, `INTAKE_SNOOZE_REMINDER` 시간 무관 `(profileId, groupName)` 묶음 및 최대 `snoozeCount` 산출, `receiveMissedAlert=true` 보호자 필터링 및 Jackson 3 `JsonMapper` `sw.js` 호환 JSON 직렬화 검증.
+    - **전체 Gradle 빌드·테스트 검증**: `.\gradlew.bat clean test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL in 29s` (JUnit XML 집계 **44개 테스트 클래스, 200개 테스트 케이스, 실패 0, 오류 0, 건너뜀 0**).
+    - **기존 데이터 보유 로컬 PostgreSQL `ddl-auto: update` 마이그레이션 & 실 HTTP E2E 스모크 검증**:
+      - 운영 데이터 복제본(`phillog_qa_p06`, `medications` 33건에서 `group_name` 컬럼 및 `idx_medications_profile_active_group` 인덱스를 사전 삭제해 Phase 05 상태 재현)에 `bootRun --args="--server.port=18080 --spring.datasource.url=jdbc:postgresql://localhost:5432/phillog_qa_p06"` 기동(3.498초) 결과 DDL 오류·경고 0건, `group_name character varying(50)` 및 `idx_medications_profile_active_group` 자동 생성과 기존 33건 데이터 무손실 유지 확인.
+      - 실 PostgreSQL·Redis 연동 라이브 서버(`http://localhost:18080`) 대상 `live_p06_verify.ps1` 실행 결과 `ALL_LIVE_P06_E2E_PASSED`(회원가입 201, 51자 400, 그룹 CRUD·해제·정렬·필터, 일괄 스케줄 롤백 `404`/`0건` 및 2건 등록 201, 체크리스트/통계 50.0% 전파, 로그아웃 후 임시 DB/Redis 키 정리 완료).
+      - 기본 로컬 `phillog` DB(`users` 46, `profiles` 63, `medications` 33, `intake_schedules` 34, `intake_logs` 62) 대상 `bootRun --args="--server.port=18080"` 추가 기동(3.589초) 및 `/api/health` `200 OK` 확인 후 임시 18080 프로세스 종료(기존 8080 IDE 서버 무간섭).
+  - 미실행/유의 사항:
+    - 실제 브라우저/OS 단말 VAPID 푸시 송수신은 `WebPushSender` Mock 격리(`VapidWebPushSender` 직렬화 포맷은 Jackson 3 `JsonMapper` 검증 완료) 범위까지 검증했으며, `FEATURES.md` 기능 카탈로그/`README.md`/`front/.md/docs/*` 최종 릴리스 동기화는 후속 `TASK-P06-PM-02`에서 수행한다.
