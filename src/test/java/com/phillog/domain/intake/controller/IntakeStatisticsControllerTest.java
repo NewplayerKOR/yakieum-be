@@ -68,7 +68,7 @@ class IntakeStatisticsControllerTest {
 				25,
 				1,
 				1,
-				List.of(new MedicationAdherenceResponse(201L, "타이레놀 500mg", 9, 9, 0, 100.0))
+				List.of(new MedicationAdherenceResponse(201L, "타이레놀 500mg", "해열·진통약", 9, 9, 0, 100.0))
 		);
 
 		when(intakeStatisticsService.getAdherenceStatistics(1L, 12L, startDate, endDate))
@@ -84,6 +84,7 @@ class IntakeStatisticsControllerTest {
 				.andExpect(jsonPath("$.data.overallAdherenceRate").value(92.5))
 				.andExpect(jsonPath("$.data.totalScheduledCount").value(27))
 				.andExpect(jsonPath("$.data.byMedication[0].medicationId").value(201))
+				.andExpect(jsonPath("$.data.byMedication[0].groupName").value("해열·진통약"))
 				.andExpect(jsonPath("$.data.byMedication[0].adherenceRate").value(100.0));
 	}
 

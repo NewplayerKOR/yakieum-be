@@ -105,7 +105,11 @@ public class IntakeStatisticsService {
 			Long medicationId = log.getMedication().getId();
 			MedicationAccumulator acc = medicationMap.computeIfAbsent(
 					medicationId,
-					id -> new MedicationAccumulator(id, log.getMedication().getDisplayName())
+					id -> new MedicationAccumulator(
+							id,
+							log.getMedication().getDisplayName(),
+							log.getMedication().getGroupName()
+					)
 			);
 			acc.record(status);
 		}
@@ -184,13 +188,15 @@ public class IntakeStatisticsService {
 	private static final class MedicationAccumulator {
 		private final Long medicationId;
 		private final String displayName;
+		private final String groupName;
 		private int totalCount;
 		private int takenCount;
 		private int missedCount;
 
-		private MedicationAccumulator(Long medicationId, String displayName) {
+		private MedicationAccumulator(Long medicationId, String displayName, String groupName) {
 			this.medicationId = medicationId;
 			this.displayName = displayName;
+			this.groupName = groupName;
 		}
 
 		private Long medicationId() {
@@ -210,6 +216,7 @@ public class IntakeStatisticsService {
 			return new MedicationAdherenceResponse(
 					medicationId,
 					displayName,
+					groupName,
 					totalCount,
 					takenCount,
 					missedCount,

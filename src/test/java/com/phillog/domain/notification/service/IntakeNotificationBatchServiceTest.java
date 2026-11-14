@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -206,6 +207,195 @@ class IntakeNotificationBatchServiceTest {
 		verify(webPushNotificationService, never()).sendToUserAsync(any(), any());
 	}
 
+	@Test
+	@DisplayName("정시 복약 알림 시 동일 시간·그룹 약물은 묶음 발송하고 미분류 약물은 개별 발송하며 복용 메모는 제외한다")
+	void processDueRemindersBundlesSameTimeGroupAndKeepsUncategorizedSingle() {
+		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		Profile profile = createProfile(10L, owner, "어머니", 60);
+		Medication allergyRep = createMedication(20L, profile, "코싹정", "비염약", "졸음 유발 주의");
+		Medication allergyTwo = createMedication(21L, profile, "나조넥스", "비염약", "식전 분무");
+		Medication allergyThree = createMedication(22L, profile, "싱귤레어", "비염약", null);
+		Medication bpMed = createMedication(23L, profile, "아모잘탄", "혈압약", null);
+		Medication ungroupedA = createMedication(24L, profile, "비타민D", null, "오전 식후");
+		Medication ungroupedB = createMedication(25L, profile, "유산균", "   ", null);
+
+		OffsetDateTime scheduledKst = OffsetDateTime.parse("2026-11-14T08:00:00+09:00");
+		OffsetDateTime scheduledUtcSameInstant = OffsetDateTime.parse("2026-11-13T23:00:00Z");
+		OffsetDateTime noon = OffsetDateTime.parse("2026-11-14T12:00:00+09:00");
+		OffsetDateTime now = OffsetDateTime.parse("2026-11-14T12:01:00+09:00");
+
+		// logId 역순 입력으로 id 오름차순 대표 선정 검증 + 서로 다른 Offset 표현 동일 Instant 묶음 검증
+		IntakeLog g3 = createIntakeLog(1003L, createSchedule(103L, profile, allergyThree, LocalTime.of(8, 0), "1111111"),
+				profile, allergyThree, scheduledKst, IntakeStatus.PENDING, 0);
+		IntakeLog g1 = createIntakeLog(1001L, createSchedule(101L, profile, allergyRep, LocalTime.of(8, 0), "1111111"),
+				profile, allergyRep, scheduledUtcSameInstant, IntakeStatus.PENDING, 0);
+		IntakeLog g2 = createIntakeLog(1002L, createSchedule(102L, profile, allergyTwo, LocalTime.of(8, 0), "1111111"),
+				profile, allergyTwo, scheduledKst, IntakeStatus.PENDING, 0);
+		IntakeLog bpNoonSingle = createIntakeLog(1010L, createSchedule(110L, profile, bpMed, LocalTime.of(12, 0), "1111111"),
+				profile, bpMed, noon, IntakeStatus.PENDING, 0);
+		IntakeLog u1 = createIntakeLog(2001L, createSchedule(201L, profile, ungroupedA, LocalTime.of(8, 0), "1111111"),
+				profile, ungroupedA, scheduledKst, IntakeStatus.PENDING, 0);
+		IntakeLog u2 = createIntakeLog(2002L, createSchedule(202L, profile, ungroupedB, LocalTime.of(8, 0), "1111111"),
+				profile, ungroupedB, scheduledKst, IntakeStatus.PENDING, 0);
+
+		when(intakeLogRepository.findPendingDueForReminder(now.minusMinutes(15), now))
+				.thenReturn(List.of(g3, g1, g2, bpNoonSingle, u1, u2));
+		when(intakeLogRepository.findSnoozedDueForReminder(now)).thenReturn(List.of());
+
+		int sentCount = batchService.processDueReminders(now);
+
+		// 묶음 1건(1001..1003) + 그룹 단건 1건(1010) + 미분류 개별 2건(2001, 2002) = 총 4건 발송
+		assertThat(sentCount).isEqualTo(4);
+		assertThat(g1.isReminderSent()).isTrue();
+		assertThat(g2.isReminderSent()).isTrue();
+		assertThat(g3.isReminderSent()).isTrue();
+		assertThat(bpNoonSingle.isReminderSent()).isTrue();
+		assertThat(u1.isReminderSent()).isTrue();
+		assertThat(u2.isReminderSent()).isTrue();
+
+		ArgumentCaptor<WebPushPayload> captor = ArgumentCaptor.forClass(WebPushPayload.class);
+		verify(webPushNotificationService, times(4)).sendToUserAsync(eq(1L), captor.capture());
+
+		List<WebPushPayload> payloads = captor.getAllValues();
+		assertThat(payloads).extracting(WebPushPayload::body).containsExactly(
+				"어머니님의 [비염약 · 코싹정 외 2건] 복용 시간입니다.",
+				"어머니님의 [혈압약 · 아모잘탄] 복용 시간입니다.",
+				"어머니님의 [비타민D] 복용 시간입니다.",
+				"어머니님의 [유산균] 복용 시간입니다."
+		);
+		assertThat(payloads).allSatisfy(payload -> {
+			assertThat(payload.body()).doesNotContain("졸음 유발 주의");
+			assertThat(payload.body()).doesNotContain("오전 식후");
+		});
+
+		WebPushPayload bundled = payloads.get(0);
+		assertThat(bundled.tag()).isEqualTo("intake-reminder-group-1001");
+		assertThat(bundled.data()).containsEntry("type", "INTAKE_REMINDER")
+				.containsEntry("profileId", 10L)
+				.containsEntry("intakeLogId", 1001L)
+				.containsEntry("intakeLogIds", List.of(1001L, 1002L, 1003L))
+				.containsEntry("count", 3)
+				.containsEntry("groupName", "비염약");
+
+		WebPushPayload singleGrouped = payloads.get(1);
+		assertThat(singleGrouped.tag()).isEqualTo("intake-reminder-1010");
+		assertThat(singleGrouped.data()).containsEntry("count", 1)
+				.containsEntry("intakeLogId", 1010L)
+				.containsEntry("groupName", "혈압약");
+
+		WebPushPayload uncategorizedFirst = payloads.get(2);
+		assertThat(uncategorizedFirst.tag()).isEqualTo("intake-reminder-2001");
+		assertThat(uncategorizedFirst.data()).containsEntry("count", 1)
+				.containsEntry("intakeLogId", 2001L)
+				.containsEntry("groupName", null);
+	}
+
+	@Test
+	@DisplayName("Snooze 재알림 시 프로필·그룹 단위로 묶어 최대 snoozeCount를 유지하고 모든 로그 플래그를 갱신한다")
+	void processDueRemindersBundlesSnoozedByProfileAndGroupWithMaxSnoozeCount() {
+		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		Profile profile = createProfile(10L, owner, "어머니", 60);
+		Medication med1 = createMedication(20L, profile, "암로디핀", "혈압약", "어지럼 주의");
+		Medication med2 = createMedication(21L, profile, "텔미사르탄", "혈압약", null);
+		Medication med3 = createMedication(22L, profile, "코싹정", "비염약", null);
+
+		OffsetDateTime morning = OffsetDateTime.parse("2026-11-14T08:00:00+09:00");
+		OffsetDateTime lunch = OffsetDateTime.parse("2026-11-14T12:00:00+09:00");
+		OffsetDateTime now = OffsetDateTime.parse("2026-11-14T12:15:00+09:00");
+
+		IntakeLog bp2 = createIntakeLog(3002L, createSchedule(302L, profile, med2, LocalTime.of(12, 0), "1111111"),
+				profile, med2, lunch, IntakeStatus.SNOOZED, 3);
+		IntakeLog bp1 = createIntakeLog(3001L, createSchedule(301L, profile, med1, LocalTime.of(8, 0), "1111111"),
+				profile, med1, morning, IntakeStatus.SNOOZED, 1);
+		IntakeLog allergySingle = createIntakeLog(3010L, createSchedule(310L, profile, med3, LocalTime.of(12, 0), "1111111"),
+				profile, med3, lunch, IntakeStatus.SNOOZED, 2);
+
+		when(intakeLogRepository.findPendingDueForReminder(now.minusMinutes(15), now)).thenReturn(List.of());
+		when(intakeLogRepository.findSnoozedDueForReminder(now)).thenReturn(List.of(bp2, bp1, allergySingle));
+
+		int sentCount = batchService.processDueReminders(now);
+
+		assertThat(sentCount).isEqualTo(2);
+		assertThat(bp1.isSnoozeReminderSent()).isTrue();
+		assertThat(bp2.isSnoozeReminderSent()).isTrue();
+		assertThat(allergySingle.isSnoozeReminderSent()).isTrue();
+
+		ArgumentCaptor<WebPushPayload> captor = ArgumentCaptor.forClass(WebPushPayload.class);
+		verify(webPushNotificationService, times(2)).sendToUserAsync(eq(1L), captor.capture());
+
+		WebPushPayload bpBundled = captor.getAllValues().get(0);
+		assertThat(bpBundled.title()).isEqualTo("다시 알림 - 복약 시간");
+		assertThat(bpBundled.body()).isEqualTo("어머니님의 [혈압약 · 암로디핀 외 1건] 복용 확인을 잊지 마세요.");
+		assertThat(bpBundled.body()).doesNotContain("어지럼 주의");
+		assertThat(bpBundled.tag()).isEqualTo("intake-snooze-group-3001-3");
+		assertThat(bpBundled.data()).containsEntry("type", "INTAKE_SNOOZE_REMINDER")
+				.containsEntry("profileId", 10L)
+				.containsEntry("intakeLogId", 3001L)
+				.containsEntry("intakeLogIds", List.of(3001L, 3002L))
+				.containsEntry("count", 2)
+				.containsEntry("groupName", "혈압약")
+				.containsEntry("snoozeCount", 3);
+
+		WebPushPayload allergyPayload = captor.getAllValues().get(1);
+		assertThat(allergyPayload.body()).isEqualTo("어머니님의 [비염약 · 코싹정] 복용 확인을 잊지 마세요.");
+		assertThat(allergyPayload.tag()).isEqualTo("intake-snooze-3010-2");
+		assertThat(allergyPayload.data()).containsEntry("snoozeCount", 2).containsEntry("count", 1);
+	}
+
+	@Test
+	@DisplayName("미복용 케어 알림 시 전체 경과 로그를 MISSED로 전환하고 동시간대·그룹 단위로 묶어 보호자에게 발송한다")
+	void processMissedIntakeLogsMarksAllMissedAndBundlesCaregiverAlerts() {
+		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		User caregiver = createUser(2L, "care1@phillog.com", "보호자1");
+		Profile profile = createProfile(10L, owner, "어머니", 60);
+		Medication med1 = createMedication(20L, profile, "코싹정", "비염약", "식후 30분");
+		Medication med2 = createMedication(21L, profile, "나조넥스", "비염약", null);
+		Medication ungrouped = createMedication(22L, profile, "비타민D", null, null);
+
+		OffsetDateTime scheduled = OffsetDateTime.parse("2026-11-14T08:00:00+09:00");
+		OffsetDateTime now = OffsetDateTime.parse("2026-11-14T09:05:00+09:00");
+
+		IntakeLog l2 = createIntakeLog(1005L, createSchedule(105L, profile, med2, LocalTime.of(8, 0), "1111111"),
+				profile, med2, scheduled, IntakeStatus.PENDING, 0);
+		IntakeLog l1 = createIntakeLog(1002L, createSchedule(102L, profile, med1, LocalTime.of(8, 0), "1111111"),
+				profile, med1, scheduled, IntakeStatus.PENDING, 0);
+		IntakeLog u1 = createIntakeLog(2001L, createSchedule(201L, profile, ungrouped, LocalTime.of(8, 0), "1111111"),
+				profile, ungrouped, scheduled, IntakeStatus.PENDING, 0);
+
+		when(intakeLogRepository.findAllByStatusInAndScheduledDateTimeBefore(
+				List.of(IntakeStatus.PENDING, IntakeStatus.SNOOZED), now))
+				.thenReturn(List.of(l2, u1, l1));
+		when(profileShareRepository.findAcceptedAlertTargetsByProfileId(10L))
+				.thenReturn(List.of(createAlertShare(profile, caregiver)));
+
+		int missedCount = batchService.processMissedIntakeLogs(now);
+
+		assertThat(missedCount).isEqualTo(3);
+		assertThat(l1.getStatus()).isEqualTo(IntakeStatus.MISSED);
+		assertThat(l2.getStatus()).isEqualTo(IntakeStatus.MISSED);
+		assertThat(u1.getStatus()).isEqualTo(IntakeStatus.MISSED);
+
+		ArgumentCaptor<WebPushPayload> captor = ArgumentCaptor.forClass(WebPushPayload.class);
+		verify(webPushNotificationService, times(2)).sendToUsersAsync(eq(List.of(2L)), captor.capture());
+
+		WebPushPayload groupedAlert = captor.getAllValues().get(0);
+		assertThat(groupedAlert.title()).isEqualTo("미복용 케어 알림");
+		assertThat(groupedAlert.body()).isEqualTo("어머니님이 [비염약 · 코싹정 외 1건] 복용을 아직 완료하지 않았습니다.");
+		assertThat(groupedAlert.body()).doesNotContain("식후 30분");
+		assertThat(groupedAlert.tag()).isEqualTo("intake-missed-group-1002");
+		assertThat(groupedAlert.data()).containsEntry("type", "CAREGIVER_MISSED_ALERT")
+				.containsEntry("profileId", 10L)
+				.containsEntry("intakeLogId", 1002L)
+				.containsEntry("intakeLogIds", List.of(1002L, 1005L))
+				.containsEntry("count", 2)
+				.containsEntry("groupName", "비염약");
+
+		WebPushPayload singleAlert = captor.getAllValues().get(1);
+		assertThat(singleAlert.body()).isEqualTo("어머니님이 [비타민D] 복용을 아직 완료하지 않았습니다.");
+		assertThat(singleAlert.tag()).isEqualTo("intake-missed-2001");
+		assertThat(singleAlert.data()).containsEntry("count", 1).containsEntry("groupName", null);
+	}
+
 	private WebPushPayload argMatchesTitle(String title) {
 		return org.mockito.ArgumentMatchers.argThat(payload -> payload != null && title.equals(payload.title()));
 	}
@@ -233,15 +423,60 @@ class IntakeNotificationBatchServiceTest {
 	}
 
 	private Medication createMedication(Long id, Profile profile, String displayName) {
+		return createMedication(id, profile, displayName, null, null);
+	}
+
+	private Medication createMedication(
+			Long id,
+			Profile profile,
+			String displayName,
+			String groupName,
+			String instructionsMemo
+	) {
 		Medication medication = Medication.builder()
 				.profile(profile)
 				.displayName(displayName)
+				.groupName(groupName)
+				.instructionsMemo(instructionsMemo)
 				.dosageAmount(BigDecimal.ONE)
 				.dosageUnit(DosageUnit.TABLET)
 				.active(true)
 				.build();
 		ReflectionTestUtils.setField(medication, "id", id);
 		return medication;
+	}
+
+	private IntakeLog createIntakeLog(
+			Long id,
+			IntakeSchedule schedule,
+			Profile profile,
+			Medication medication,
+			OffsetDateTime scheduledDateTime,
+			IntakeStatus status,
+			int snoozeCount
+	) {
+		IntakeLog intakeLog = IntakeLog.builder()
+				.schedule(schedule)
+				.profile(profile)
+				.medication(medication)
+				.scheduledDate(scheduledDateTime.toLocalDate())
+				.scheduledDateTime(scheduledDateTime)
+				.status(status)
+				.snoozeCount(snoozeCount)
+				.nextSnoozeAt(status == IntakeStatus.SNOOZED ? scheduledDateTime.plusMinutes(10) : null)
+				.build();
+		ReflectionTestUtils.setField(intakeLog, "id", id);
+		return intakeLog;
+	}
+
+	private ProfileShare createAlertShare(Profile profile, User caregiver) {
+		return ProfileShare.builder()
+				.profile(profile)
+				.sharedUser(caregiver)
+				.shareRole(ShareRole.VIEWER)
+				.status(ShareStatus.ACCEPTED)
+				.receiveMissedAlert(true)
+				.build();
 	}
 
 	private IntakeSchedule createSchedule(

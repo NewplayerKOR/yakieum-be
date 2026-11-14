@@ -1,5 +1,7 @@
 package com.phillog.domain.schedule.controller;
 
+import com.phillog.domain.schedule.dto.IntakeScheduleBatchCreateRequest;
+import com.phillog.domain.schedule.dto.IntakeScheduleBatchCreateResponse;
 import com.phillog.domain.schedule.dto.IntakeScheduleCreateRequest;
 import com.phillog.domain.schedule.dto.IntakeScheduleResponse;
 import com.phillog.domain.schedule.dto.IntakeScheduleUpdateRequest;
@@ -48,6 +50,24 @@ public class IntakeScheduleController {
 		);
 		return ResponseEntity.status(HttpStatus.CREATED)
 				.body(ApiResponse.ok("복약 스케줄이 등록되었습니다.", response));
+	}
+
+	/**
+	 * 복수 시간대·다건 복약 스케줄 일괄 등록 (POST /api/v1/profiles/{profileId}/schedules/batch).
+	 */
+	@PostMapping("/batch")
+	public ResponseEntity<ApiResponse<IntakeScheduleBatchCreateResponse>> createSchedulesBatch(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@Valid @RequestBody IntakeScheduleBatchCreateRequest request
+	) {
+		IntakeScheduleBatchCreateResponse response = intakeScheduleService.createSchedulesBatch(
+				principal.userId(),
+				profileId,
+				request
+		);
+		return ResponseEntity.status(HttpStatus.CREATED)
+				.body(ApiResponse.ok("복약 스케줄 " + response.createdCount() + "건이 일괄 등록되었습니다.", response));
 	}
 
 	/**

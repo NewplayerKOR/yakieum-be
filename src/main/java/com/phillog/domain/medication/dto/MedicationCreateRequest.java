@@ -18,6 +18,9 @@ public record MedicationCreateRequest(
 		@Size(max = 200, message = "표시 약품명은 200자 이하여야 합니다.")
 		String displayName,
 
+		@Size(max = 50, message = "약물 그룹명은 50자 이하여야 합니다.")
+		String groupName,
+
 		@NotNull(message = "1회 복용량은 필수입니다.")
 		@DecimalMin(value = "0.01", message = "1회 복용량은 0보다 커야 합니다.")
 		BigDecimal dosageAmount,

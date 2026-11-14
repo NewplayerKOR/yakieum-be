@@ -83,6 +83,7 @@ class MedicationControllerTest {
 						"https://nedrug.mfds.go.kr/itemImage/202106092"
 				),
 				"해열진통제 (타이레놀 500mg)",
+				"해열·진통약",
 				new BigDecimal("1.00"),
 				DosageUnit.TABLET,
 				new BigDecimal("30.00"),
@@ -109,6 +110,7 @@ class MedicationControllerTest {
 				{
 				  "itemSeq": "202106092",
 				  "displayName": "해열진통제 (타이레놀 500mg)",
+				  "groupName": "해열·진통약",
 				  "dosageAmount": 1.0,
 				  "dosageUnit": "TABLET",
 				  "totalQuantity": 30.0,
@@ -124,6 +126,7 @@ class MedicationControllerTest {
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.success").value(true))
 				.andExpect(jsonPath("$.data.medicationId").value(201))
+				.andExpect(jsonPath("$.data.groupName").value("해열·진통약"))
 				.andExpect(jsonPath("$.data.drugInfo.itemSeq").value("202106092"))
 				.andExpect(jsonPath("$.data.drugInfo.etcOtcName").value("일반의약품"))
 				.andExpect(jsonPath("$.data.lowStockWarning").value(false))
@@ -265,6 +268,7 @@ class MedicationControllerTest {
 				12L,
 				null,
 				"오메가3",
+				null,
 				new BigDecimal("2.00"),
 				DosageUnit.CAPSULE,
 				new BigDecimal("60.00"),
@@ -275,7 +279,7 @@ class MedicationControllerTest {
 				List.of()
 		);
 
-		when(medicationService.getMedications(1L, 12L, true)).thenReturn(List.of(item));
+		when(medicationService.getMedications(1L, 12L, true, null)).thenReturn(List.of(item));
 
 		mockMvc.perform(get("/api/v1/profiles/12/medications")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
@@ -287,6 +291,47 @@ class MedicationControllerTest {
 	}
 
 	@Test
+	@DisplayName("GET .../medications?groupName= 및 GET .../medications/groups 엔드포인트가 정상 동작한다")
+	void getMedicationsWithGroupFilterAndGroupsListReturns200() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		MedicationResponse filteredItem = new MedicationResponse(
+				202L,
+				12L,
+				null,
+				"코싹정",
+				"비염약",
+				new BigDecimal("1.00"),
+				DosageUnit.TABLET,
+				null,
+				null,
+				false,
+				null,
+				true,
+				List.of()
+		);
+
+		when(medicationService.getMedications(1L, 12L, true, "비염약")).thenReturn(List.of(filteredItem));
+		when(medicationService.getMedicationGroups(1L, 12L, true))
+				.thenReturn(List.of("고혈압약", "비염약", "해열·진통약"));
+
+		mockMvc.perform(get("/api/v1/profiles/12/medications")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.param("activeOnly", "true")
+						.param("groupName", "비염약"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data[0].medicationId").value(202))
+				.andExpect(jsonPath("$.data[0].groupName").value("비염약"));
+
+		mockMvc.perform(get("/api/v1/profiles/12/medications/groups")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.data[0]").value("고혈압약"))
+				.andExpect(jsonPath("$.data[1]").value("비염약"))
+				.andExpect(jsonPath("$.data[2]").value("해열·진통약"));
+	}
+
+	@Test
 	@DisplayName("PATCH 및 DELETE /api/v1/profiles/{profileId}/medications/{medicationId} 호출 시 정상 응답을 반환한다")
 	void updateAndDeactivateMedicationReturns200() throws Exception {
 		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
@@ -295,6 +340,7 @@ class MedicationControllerTest {
 				12L,
 				null,
 				"오메가3 프리미엄",
+				null,
 				new BigDecimal("2.00"),
 				DosageUnit.CAPSULE,
 				new BigDecimal("60.00"),
@@ -312,6 +358,7 @@ class MedicationControllerTest {
 		String patchBody = """
 				{
 				  "displayName": "오메가3 프리미엄",
+				  "groupName": "",
 				  "remainingQuantity": 30.0
 				}
 				""";
@@ -322,11 +369,21 @@ class MedicationControllerTest {
 						.content(patchBody))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.displayName").value("오메가3 프리미엄"))
+				.andExpect(jsonPath("$.data.groupName").isEmpty())
 				.andExpect(jsonPath("$.data.lowStockWarning").value(false));
 
 		mockMvc.perform(delete("/api/v1/profiles/12/medications/201")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.success").value(true));
+
+		// groupName 50자 초과 시 400 COMMON_INVALID_INPUT 검증
+		String overLengthGroup = "가".repeat(51);
+		mockMvc.perform(patch("/api/v1/profiles/12/medications/201")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"groupName\": \"" + overLengthGroup + "\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("COMMON_INVALID_INPUT"));
 	}
 }

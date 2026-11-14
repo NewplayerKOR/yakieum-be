@@ -11,12 +11,16 @@ import com.phillog.domain.schedule.entity.IntakeSchedule;
 import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
 import com.phillog.domain.schedule.service.ScheduleTimeCalculator;
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +39,8 @@ public class IntakeNotificationBatchService {
 
 	private static final ZoneId DEFAULT_ZONE_ID = ZoneId.of("Asia/Seoul");
 	private static final int ON_TIME_LOOKBACK_MINUTES = 15;
+	private static final Comparator<IntakeLog> LOG_ID_ASC =
+			Comparator.comparing(IntakeLog::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
 	private final IntakeScheduleRepository intakeScheduleRepository;
 	private final IntakeLogRepository intakeLogRepository;
@@ -87,7 +93,7 @@ public class IntakeNotificationBatchService {
 	}
 
 	/**
-	 * 정시 복약 알림(PENDING) 및 다시 알림(SNOOZED) 도래 대상을 조회하여 Web Push를 비동기 발송한다.
+	 * 정시 복약 알림(PENDING) 및 다시 알림(SNOOZED) 도래 대상을 프로필·그룹 단위로 묶어 Web Push를 비동기 발송한다.
 	 */
 	@Transactional
 	public int processDueReminders(OffsetDateTime now) {
@@ -97,43 +103,42 @@ public class IntakeNotificationBatchService {
 				now.minusMinutes(ON_TIME_LOOKBACK_MINUTES),
 				now
 		);
-		for (IntakeLog intakeLog : onTimeLogs) {
-			intakeLog.markReminderSent();
-			Long ownerUserId = intakeLog.getProfile().getOwnerUser().getId();
-			WebPushPayload payload = new WebPushPayload(
+		for (GroupedNotification group : partitionLogsByGroup(onTimeLogs, true)) {
+			group.logs().forEach(IntakeLog::markReminderSent);
+			Long ownerUserId = group.profile().getOwnerUser().getId();
+			String body = String.format("%s님의 %s 복용 시간입니다.",
+					group.profile().getName(),
+					buildMedicationLabel(group));
+			WebPushPayload payload = buildNotificationPayload(
+					"INTAKE_REMINDER",
 					"복약 시간 알림",
-					String.format("%s님의 [%s] 복용 시간입니다.",
-							intakeLog.getProfile().getName(),
-							intakeLog.getMedication().getDisplayName()),
-					"/profiles/" + intakeLog.getProfile().getId() + "/intake-logs",
-					"intake-reminder-" + intakeLog.getId(),
-					Map.of(
-							"type", "INTAKE_REMINDER",
-							"profileId", intakeLog.getProfile().getId(),
-							"intakeLogId", intakeLog.getId()
-					)
+					body,
+					"intake-reminder",
+					group,
+					null
 			);
 			webPushNotificationService.sendToUserAsync(ownerUserId, payload);
 			sentCount++;
 		}
 
 		List<IntakeLog> snoozeLogs = intakeLogRepository.findSnoozedDueForReminder(now);
-		for (IntakeLog intakeLog : snoozeLogs) {
-			intakeLog.markSnoozeReminderSent();
-			Long ownerUserId = intakeLog.getProfile().getOwnerUser().getId();
-			WebPushPayload payload = new WebPushPayload(
+		for (GroupedNotification group : partitionLogsByGroup(snoozeLogs, false)) {
+			group.logs().forEach(IntakeLog::markSnoozeReminderSent);
+			Long ownerUserId = group.profile().getOwnerUser().getId();
+			int maxSnoozeCount = group.logs().stream()
+					.mapToInt(IntakeLog::getSnoozeCount)
+					.max()
+					.orElse(0);
+			String body = String.format("%s님의 %s 복용 확인을 잊지 마세요.",
+					group.profile().getName(),
+					buildMedicationLabel(group));
+			WebPushPayload payload = buildNotificationPayload(
+					"INTAKE_SNOOZE_REMINDER",
 					"다시 알림 - 복약 시간",
-					String.format("%s님의 [%s] 복용 확인을 잊지 마세요.",
-							intakeLog.getProfile().getName(),
-							intakeLog.getMedication().getDisplayName()),
-					"/profiles/" + intakeLog.getProfile().getId() + "/intake-logs",
-					"intake-snooze-" + intakeLog.getId() + "-" + intakeLog.getSnoozeCount(),
-					Map.of(
-							"type", "INTAKE_SNOOZE_REMINDER",
-							"profileId", intakeLog.getProfile().getId(),
-							"intakeLogId", intakeLog.getId(),
-							"snoozeCount", intakeLog.getSnoozeCount()
-					)
+					body,
+					"intake-snooze",
+					group,
+					maxSnoozeCount
 			);
 			webPushNotificationService.sendToUserAsync(ownerUserId, payload);
 			sentCount++;
@@ -144,7 +149,7 @@ public class IntakeNotificationBatchService {
 
 	/**
 	 * 유예 시간(missedThresholdMinutes)이 경과한 PENDING/SNOOZED 로그를 MISSED로 전환하고
-	 * 수신 동의된 보호자(ProfileShare.receiveMissedAlert=true)에게 케어 알림을 발송한다.
+	 * 수신 동의된 보호자(ProfileShare.receiveMissedAlert=true)에게 동시간대·그룹 단위 케어 알림을 발송한다.
 	 */
 	@Transactional
 	public int processMissedIntakeLogs(OffsetDateTime now) {
@@ -156,9 +161,7 @@ public class IntakeNotificationBatchService {
 			return 0;
 		}
 
-		Map<Long, List<Long>> caregiverCache = new HashMap<>();
-		int missedCount = 0;
-
+		List<IntakeLog> expiredLogs = new ArrayList<>();
 		for (IntakeLog intakeLog : candidates) {
 			Profile profile = intakeLog.getProfile();
 			int thresholdMinutes = Math.max(0, profile.getMissedThresholdMinutes());
@@ -169,8 +172,22 @@ public class IntakeNotificationBatchService {
 			}
 
 			intakeLog.markMissed();
-			missedCount++;
+			expiredLogs.add(intakeLog);
+		}
 
+		if (expiredLogs.isEmpty()) {
+			return 0;
+		}
+
+		// MISSED 후보 조회 쿼리에 ORDER BY가 없으므로 그룹 내/그룹 간 대표 선정 순서를 결정적으로 고정한다.
+		expiredLogs.sort(
+				Comparator.comparing((IntakeLog l) -> l.getScheduledDateTime().toInstant())
+						.thenComparing(LOG_ID_ASC)
+		);
+
+		Map<Long, List<Long>> caregiverCache = new HashMap<>();
+		for (GroupedNotification group : partitionLogsByGroup(expiredLogs, true)) {
+			Profile profile = group.profile();
 			List<Long> caregiverUserIds = caregiverCache.computeIfAbsent(
 					profile.getId(),
 					this::findAlertTargetUserIds
@@ -179,26 +196,141 @@ public class IntakeNotificationBatchService {
 				continue;
 			}
 
-			WebPushPayload payload = new WebPushPayload(
+			String body = String.format("%s님이 %s 복용을 아직 완료하지 않았습니다.",
+					profile.getName(),
+					buildMedicationLabel(group));
+			WebPushPayload payload = buildNotificationPayload(
+					"CAREGIVER_MISSED_ALERT",
 					"미복용 케어 알림",
-					String.format("%s님이 [%s] 복용을 아직 완료하지 않았습니다.",
-							profile.getName(),
-							intakeLog.getMedication().getDisplayName()),
-					"/profiles/" + profile.getId() + "/intake-logs",
-					"intake-missed-" + intakeLog.getId(),
-					Map.of(
-							"type", "CAREGIVER_MISSED_ALERT",
-							"profileId", profile.getId(),
-							"intakeLogId", intakeLog.getId()
-					)
+					body,
+					"intake-missed",
+					group,
+					null
 			);
 			webPushNotificationService.sendToUsersAsync(caregiverUserIds, payload);
 		}
 
-		if (missedCount > 0) {
-			log.info("유예 시간 경과 복약 기록 {}건을 MISSED로 전환했습니다.", missedCount);
-		}
+		int missedCount = expiredLogs.size();
+		log.info("유예 시간 경과 복약 기록 {}건을 MISSED로 전환했습니다.", missedCount);
 		return missedCount;
+	}
+
+	private List<GroupedNotification> partitionLogsByGroup(List<IntakeLog> logs, boolean groupByScheduledTime) {
+		if (logs == null || logs.isEmpty()) {
+			return List.of();
+		}
+
+		Map<BundleKey, List<IntakeLog>> buckets = new LinkedHashMap<>();
+		int singletonSeq = 0;
+
+		for (IntakeLog intakeLog : logs) {
+			String groupName = normalizeGroupName(intakeLog.getMedication().getGroupName());
+			BundleKey key;
+			if (groupName == null) {
+				// 미분류 약물(groupName == null)은 임의로 묶지 않고 개별 단건 발송을 유지한다.
+				key = new BundleKey(intakeLog.getProfile().getId(), null, null, singletonSeq++);
+			} else {
+				Instant scheduledInstant = groupByScheduledTime
+						? intakeLog.getScheduledDateTime().toInstant()
+						: null;
+				key = new BundleKey(intakeLog.getProfile().getId(), scheduledInstant, groupName, null);
+			}
+			buckets.computeIfAbsent(key, ignored -> new ArrayList<>()).add(intakeLog);
+		}
+
+		List<GroupedNotification> result = new ArrayList<>(buckets.size());
+		for (Map.Entry<BundleKey, List<IntakeLog>> entry : buckets.entrySet()) {
+			List<IntakeLog> groupLogs = entry.getValue();
+			groupLogs.sort(LOG_ID_ASC);
+			IntakeLog representative = groupLogs.getFirst();
+			result.add(new GroupedNotification(
+					representative.getProfile(),
+					entry.getKey().groupName(),
+					Collections.unmodifiableList(groupLogs)
+			));
+		}
+		return result;
+	}
+
+	private WebPushPayload buildNotificationPayload(
+			String type,
+			String title,
+			String body,
+			String tagPrefix,
+			GroupedNotification group,
+			Integer snoozeCount
+	) {
+		Long representativeId = group.representative().getId();
+		String tagBase = group.isBundled()
+				? tagPrefix + "-group-" + representativeId
+				: tagPrefix + "-" + representativeId;
+		String tag = snoozeCount != null ? tagBase + "-" + snoozeCount : tagBase;
+		String url = "/profiles/" + group.profile().getId() + "/intake-logs";
+		Map<String, Object> data = buildPayloadData(type, group, snoozeCount);
+		return new WebPushPayload(title, body, url, tag, data);
+	}
+
+	private String buildMedicationLabel(GroupedNotification group) {
+		String representativeName = group.representative().getMedication().getDisplayName();
+		String groupName = group.groupName();
+		if (groupName == null) {
+			return "[" + representativeName + "]";
+		}
+		if (group.logs().size() == 1) {
+			return "[" + groupName + " \u00b7 " + representativeName + "]";
+		}
+		return "[" + groupName + " \u00b7 " + representativeName + " 외 " + (group.logs().size() - 1) + "건]";
+	}
+
+	private Map<String, Object> buildPayloadData(
+			String type,
+			GroupedNotification group,
+			Integer snoozeCount
+	) {
+		Map<String, Object> data = new LinkedHashMap<>();
+		data.put("type", type);
+		data.put("profileId", group.profile().getId());
+		data.put("intakeLogId", group.representative().getId());
+		data.put("intakeLogIds", group.logIds());
+		data.put("count", group.logs().size());
+		data.put("groupName", group.groupName());
+		if (snoozeCount != null) {
+			data.put("snoozeCount", snoozeCount);
+		}
+		return Collections.unmodifiableMap(data);
+	}
+
+	private String normalizeGroupName(String groupName) {
+		if (groupName == null || groupName.isBlank()) {
+			return null;
+		}
+		return groupName.trim();
+	}
+
+	private record BundleKey(
+			Long profileId,
+			Instant scheduledInstant,
+			String groupName,
+			Integer singletonSeq
+	) {
+	}
+
+	private record GroupedNotification(
+			Profile profile,
+			String groupName,
+			List<IntakeLog> logs
+	) {
+		private IntakeLog representative() {
+			return logs.getFirst();
+		}
+
+		private boolean isBundled() {
+			return groupName != null && logs.size() >= 2;
+		}
+
+		private List<Long> logIds() {
+			return logs.stream().map(IntakeLog::getId).toList();
+		}
 	}
 
 	private List<Long> findAlertTargetUserIds(Long profileId) {

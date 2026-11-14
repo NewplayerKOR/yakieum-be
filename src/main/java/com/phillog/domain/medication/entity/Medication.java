@@ -29,7 +29,8 @@ import lombok.NoArgsConstructor;
 @Table(
 		name = "medications",
 		indexes = {
-				@Index(name = "idx_medications_profile_active", columnList = "profile_id, active")
+				@Index(name = "idx_medications_profile_active", columnList = "profile_id, active"),
+				@Index(name = "idx_medications_profile_active_group", columnList = "profile_id, active, group_name")
 		}
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -49,6 +50,9 @@ public class Medication extends BaseTimeEntity {
 
 	@Column(name = "display_name", nullable = false, length = 200)
 	private String displayName;
+
+	@Column(name = "group_name", length = 50)
+	private String groupName;
 
 	@Column(name = "dosage_amount", nullable = false, precision = 10, scale = 2)
 	private BigDecimal dosageAmount = new BigDecimal("1.00");
@@ -74,6 +78,7 @@ public class Medication extends BaseTimeEntity {
 			Profile profile,
 			DrugCache drugCache,
 			String displayName,
+			String groupName,
 			BigDecimal dosageAmount,
 			DosageUnit dosageUnit,
 			BigDecimal totalQuantity,
@@ -84,6 +89,7 @@ public class Medication extends BaseTimeEntity {
 		this.profile = profile;
 		this.drugCache = drugCache;
 		this.displayName = displayName;
+		this.groupName = groupName;
 		this.dosageAmount = dosageAmount != null ? dosageAmount : new BigDecimal("1.00");
 		this.dosageUnit = dosageUnit != null ? dosageUnit : DosageUnit.TABLET;
 		this.totalQuantity = totalQuantity;
@@ -146,6 +152,16 @@ public class Medication extends BaseTimeEntity {
 		if (active != null) {
 			this.active = active;
 		}
+	}
+
+	/**
+	 * 복용 약물 그룹명을 부분 수정한다(null이면 유지, 빈/공백 문자열이면 그룹 지정을 해제한다).
+	 */
+	public void patchGroupName(String rawGroupName) {
+		if (rawGroupName == null) {
+			return;
+		}
+		this.groupName = rawGroupName.isBlank() ? null : rawGroupName.trim();
 	}
 
 	/**

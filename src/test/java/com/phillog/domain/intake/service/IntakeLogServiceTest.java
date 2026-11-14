@@ -127,6 +127,7 @@ class IntakeLogServiceTest {
 		assertThat(response.summary().takenCount()).isEqualTo(1);
 		assertThat(response.summary().pendingCount()).isEqualTo(1);
 		assertThat(response.logs()).hasSize(2);
+		assertThat(response.logs().getFirst().medicationGroupName()).isEqualTo("해열·진통약");
 		assertThat(response.logs().getFirst().checkedByUserName()).isEqualTo("홍길동");
 	}
 
@@ -328,6 +329,7 @@ class IntakeLogServiceTest {
 		Medication medication = Medication.builder()
 				.profile(profile)
 				.displayName(displayName)
+				.groupName("해열·진통약")
 				.dosageAmount(dosageAmount)
 				.dosageUnit(DosageUnit.TABLET)
 				.totalQuantity(new BigDecimal("30.00"))

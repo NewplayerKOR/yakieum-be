@@ -1,8 +1,11 @@
 package com.phillog.domain.schedule.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +20,8 @@ import com.phillog.domain.profile.entity.ProfileRole;
 import com.phillog.domain.profile.entity.RelationshipType;
 import com.phillog.domain.profile.service.ProfileAccessValidator;
 import com.phillog.domain.profile.service.ProfileAccessValidator.ProfileAccessContext;
+import com.phillog.domain.schedule.dto.IntakeScheduleBatchCreateRequest;
+import com.phillog.domain.schedule.dto.IntakeScheduleBatchCreateResponse;
 import com.phillog.domain.schedule.dto.IntakeScheduleCreateRequest;
 import com.phillog.domain.schedule.dto.IntakeScheduleResponse;
 import com.phillog.domain.schedule.dto.IntakeScheduleUpdateRequest;
@@ -27,13 +32,17 @@ import com.phillog.domain.schedule.entity.TimeSlot;
 import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
 import com.phillog.domain.user.entity.AuthProvider;
 import com.phillog.domain.user.entity.User;
+import com.phillog.global.error.BusinessException;
+import com.phillog.global.error.ErrorCode;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -73,7 +82,7 @@ class IntakeScheduleServiceTest {
 	void createScheduleCalculatesPlannedTimeAndCreatesTodayIntakeLog() {
 		User owner = createUser(1L);
 		Profile profile = createProfile(12L, owner);
-		Medication medication = createMedication(201L, profile, "해열진통제 (타이레놀 500mg)");
+		Medication medication = createMedication(201L, profile, "해열진통제 (타이레놀 500mg)", "해열·진통약");
 		LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
 
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
@@ -104,6 +113,7 @@ class IntakeScheduleServiceTest {
 		IntakeScheduleResponse response = intakeScheduleService.createSchedule(1L, 12L, request);
 
 		assertThat(response.scheduleId()).isEqualTo(301L);
+		assertThat(response.medicationGroupName()).isEqualTo("해열·진통약");
 		assertThat(response.plannedTime()).isEqualTo(LocalTime.of(8, 0)); // 07:30 + 30m
 		assertThat(response.daysOfWeek()).containsExactly("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
 
@@ -120,8 +130,8 @@ class IntakeScheduleServiceTest {
 	void getSchedulesFiltersByMedicationId() {
 		User owner = createUser(1L);
 		Profile profile = createProfile(12L, owner);
-		Medication med1 = createMedication(201L, profile, "타이레놀");
-		Medication med2 = createMedication(202L, profile, "오메가3");
+		Medication med1 = createMedication(201L, profile, "타이레놀", "해열·진통약");
+		Medication med2 = createMedication(202L, profile, "오메가3", null);
 
 		IntakeSchedule schedule1 = IntakeSchedule.builder()
 				.medication(med1)
@@ -156,6 +166,7 @@ class IntakeScheduleServiceTest {
 		assertThat(filtered).hasSize(1);
 		assertThat(filtered.getFirst().scheduleId()).isEqualTo(301L);
 		assertThat(filtered.getFirst().medicationDisplayName()).isEqualTo("타이레놀");
+		assertThat(filtered.getFirst().medicationGroupName()).isEqualTo("해열·진통약");
 	}
 
 	@Test
@@ -289,6 +300,138 @@ class IntakeScheduleServiceTest {
 		verify(intakeLogRepository, never()).delete(takenLog);
 	}
 
+	@Test
+	@DisplayName("스케줄 일괄 등록 시 동일 약물 조회를 재사용하며 전체 저장 및 당일 유효 스케줄 IntakeLog 일괄 보정을 수행한다")
+	void createSchedulesBatchSavesAllAndCreatesTodayLogsForScheduledItems() {
+		User owner = createUser(1L);
+		Profile profile = createProfile(12L, owner);
+		Medication med1 = createMedication(201L, profile, "타이레놀", "해열·진통약");
+		Medication med2 = createMedication(202L, profile, "비타민D", null);
+		LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+
+		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
+				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
+		when(medicationRepository.findWithDrugCacheByIdAndProfileId(201L, 12L))
+				.thenReturn(Optional.of(med1));
+		when(medicationRepository.findWithDrugCacheByIdAndProfileId(202L, 12L))
+				.thenReturn(Optional.of(med2));
+
+		AtomicLong idSeq = new AtomicLong(301L);
+		when(intakeScheduleRepository.saveAll(anyList())).thenAnswer(invocation -> {
+			List<IntakeSchedule> entities = invocation.getArgument(0);
+			entities.forEach(entity -> ReflectionTestUtils.setField(entity, "id", idSeq.getAndIncrement()));
+			return entities;
+		});
+
+		List<String> allDays = List.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
+		IntakeScheduleBatchCreateRequest request = new IntakeScheduleBatchCreateRequest(List.of(
+				new IntakeScheduleCreateRequest(
+						201L, ScheduleType.TIME_SLOT, TimeSlot.MORNING, MealTiming.AFTER_MEAL,
+						null, null, allDays, today.minusDays(1), today.plusDays(7), true
+				),
+				new IntakeScheduleCreateRequest(
+						201L, ScheduleType.TIME_SLOT, TimeSlot.DINNER, MealTiming.AFTER_MEAL,
+						null, null, allDays, today.minusDays(1), today.plusDays(7), true
+				),
+				new IntakeScheduleCreateRequest(
+						202L, ScheduleType.EXACT_TIME, null, MealTiming.ANYTIME,
+						LocalTime.of(21, 0), null, allDays, today.plusDays(3), today.plusDays(10), false
+				)
+		));
+
+		IntakeScheduleBatchCreateResponse response = intakeScheduleService.createSchedulesBatch(1L, 12L, request);
+
+		assertThat(response.createdCount()).isEqualTo(3);
+		assertThat(response.schedules()).hasSize(3);
+		assertThat(response.schedules().get(0).medicationGroupName()).isEqualTo("해열·진통약");
+		assertThat(response.schedules().get(0).plannedTime()).isEqualTo(LocalTime.of(8, 0));
+		assertThat(response.schedules().get(1).plannedTime()).isEqualTo(LocalTime.of(19, 0));
+		assertThat(response.schedules().get(2).medicationGroupName()).isNull();
+		verify(medicationRepository, times(1)).findWithDrugCacheByIdAndProfileId(201L, 12L);
+		verify(intakeScheduleRepository).saveAll(anyList());
+
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<List<IntakeLog>> logsCaptor = ArgumentCaptor.forClass(List.class);
+		verify(intakeLogRepository).saveAll(logsCaptor.capture());
+		assertThat(logsCaptor.getValue()).hasSize(2);
+	}
+
+	@Test
+	@DisplayName("스케줄 일괄 등록 중 1건이라도 약물 미존재 또는 설정 오류이면 저장을 전혀 수행하지 않고 예외를 발생시킨다")
+	void createSchedulesBatchFailsAtomicallyWithoutPersistingWhenAnyItemInvalid() {
+		User owner = createUser(1L);
+		Profile profile = createProfile(12L, owner);
+		Medication med1 = createMedication(201L, profile, "타이레놀", "해열·진통약");
+		LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+		List<String> allDays = List.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
+
+		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
+				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
+		when(medicationRepository.findWithDrugCacheByIdAndProfileId(201L, 12L))
+				.thenReturn(Optional.of(med1));
+		when(medicationRepository.findWithDrugCacheByIdAndProfileId(999L, 12L))
+				.thenReturn(Optional.empty());
+
+		IntakeScheduleBatchCreateRequest missingMedRequest = new IntakeScheduleBatchCreateRequest(List.of(
+				new IntakeScheduleCreateRequest(
+						201L, ScheduleType.TIME_SLOT, TimeSlot.MORNING, MealTiming.AFTER_MEAL,
+						null, null, allDays, today, null, true
+				),
+				new IntakeScheduleCreateRequest(
+						999L, ScheduleType.TIME_SLOT, TimeSlot.DINNER, MealTiming.AFTER_MEAL,
+						null, null, allDays, today, null, true
+				)
+		));
+
+		assertThatThrownBy(() -> intakeScheduleService.createSchedulesBatch(1L, 12L, missingMedRequest))
+				.isInstanceOf(BusinessException.class)
+				.extracting("errorCode")
+				.isEqualTo(ErrorCode.MEDICATION_NOT_FOUND);
+
+		IntakeScheduleBatchCreateRequest invalidConfigRequest = new IntakeScheduleBatchCreateRequest(List.of(
+				new IntakeScheduleCreateRequest(
+						201L, ScheduleType.TIME_SLOT, TimeSlot.MORNING, MealTiming.AFTER_MEAL,
+						null, null, allDays, today, null, true
+				),
+				new IntakeScheduleCreateRequest(
+						201L, ScheduleType.EXACT_TIME, null, MealTiming.EMPTY_STOMACH,
+						null, null, allDays, today, null, true
+				)
+		));
+
+		assertThatThrownBy(() -> intakeScheduleService.createSchedulesBatch(1L, 12L, invalidConfigRequest))
+				.isInstanceOf(BusinessException.class)
+				.extracting("errorCode")
+				.isEqualTo(ErrorCode.SCHEDULE_INVALID_CONFIG);
+
+		verify(intakeScheduleRepository, never()).saveAll(anyList());
+		verify(intakeLogRepository, never()).saveAll(anyList());
+	}
+
+	@Test
+	@DisplayName("스케줄 일괄 등록 시 최대 허용 건수(30건)를 초과하면 COMMON_INVALID_INPUT 예외가 발생한다")
+	void createSchedulesBatchRejectsExceedingMaxBatchSize() {
+		User owner = createUser(1L);
+		Profile profile = createProfile(12L, owner);
+		LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
+				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
+
+		IntakeScheduleCreateRequest sample = new IntakeScheduleCreateRequest(
+				201L, ScheduleType.TIME_SLOT, TimeSlot.MORNING, MealTiming.AFTER_MEAL,
+				null, null, List.of("MON"), today, null, true
+		);
+		IntakeScheduleBatchCreateRequest oversizedRequest =
+				new IntakeScheduleBatchCreateRequest(Collections.nCopies(31, sample));
+
+		assertThatThrownBy(() -> intakeScheduleService.createSchedulesBatch(1L, 12L, oversizedRequest))
+				.isInstanceOf(BusinessException.class)
+				.extracting("errorCode")
+				.isEqualTo(ErrorCode.COMMON_INVALID_INPUT);
+
+		verify(intakeScheduleRepository, never()).saveAll(anyList());
+	}
+
 	private User createUser(Long id) {
 		User user = User.builder()
 				.email("owner@phillog.com")
@@ -315,9 +458,14 @@ class IntakeScheduleServiceTest {
 	}
 
 	private Medication createMedication(Long id, Profile profile, String displayName) {
+		return createMedication(id, profile, displayName, null);
+	}
+
+	private Medication createMedication(Long id, Profile profile, String displayName, String groupName) {
 		Medication medication = Medication.builder()
 				.profile(profile)
 				.displayName(displayName)
+				.groupName(groupName)
 				.dosageAmount(BigDecimal.ONE)
 				.dosageUnit(DosageUnit.TABLET)
 				.active(true)

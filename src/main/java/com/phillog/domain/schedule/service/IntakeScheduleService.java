@@ -7,6 +7,8 @@ import com.phillog.domain.medication.entity.Medication;
 import com.phillog.domain.medication.repository.MedicationRepository;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.service.ProfileAccessValidator;
+import com.phillog.domain.schedule.dto.IntakeScheduleBatchCreateRequest;
+import com.phillog.domain.schedule.dto.IntakeScheduleBatchCreateResponse;
 import com.phillog.domain.schedule.dto.IntakeScheduleCreateRequest;
 import com.phillog.domain.schedule.dto.IntakeScheduleResponse;
 import com.phillog.domain.schedule.dto.IntakeScheduleUpdateRequest;
@@ -24,14 +26,17 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 하이브리드 복약 스케줄(IntakeSchedule) 생성·조회·수정·비활성화 및 당일 IntakeLog 보정 서비스 (SRS.md 5.1, 5.5절, API_SPEC.md 8.1~8.2절).
+ * 하이브리드 복약 스케줄(IntakeSchedule) 생성·일괄 등록·조회·수정·비활성화 및 당일 IntakeLog 보정 서비스 (SRS.md 5.1, 5.5, 5.8절, API_SPEC.md 8.1~8.3절).
  */
 @Service
 @RequiredArgsConstructor
@@ -39,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class IntakeScheduleService {
 
 	private static final ZoneId DEFAULT_ZONE_ID = ZoneId.of("Asia/Seoul");
+	private static final int MAX_BATCH_SCHEDULE_COUNT = 30;
 
 	private final IntakeScheduleRepository intakeScheduleRepository;
 	private final MedicationRepository medicationRepository;
@@ -56,40 +62,66 @@ public class IntakeScheduleService {
 			IntakeScheduleCreateRequest request
 	) {
 		Profile profile = profileAccessValidator.validateEditorOrAbove(profileId, userId).profile();
-		Medication medication = medicationRepository
-				.findWithDrugCacheByIdAndProfileId(request.medicationId(), profileId)
-				.orElseThrow(() -> new BusinessException(ErrorCode.MEDICATION_NOT_FOUND));
-
-		NormalizedScheduleConfig config = scheduleTimeCalculator.validateAndResolve(
-				profile,
-				request.scheduleType(),
-				request.timeSlot(),
-				request.mealTiming(),
-				request.customPlannedTime(),
-				request.intervalHours(),
-				request.daysOfWeek(),
-				request.startDate(),
-				request.endDate()
-		);
-
-		IntakeSchedule schedule = IntakeSchedule.builder()
-				.medication(medication)
-				.profile(profile)
-				.scheduleType(config.scheduleType())
-				.timeSlot(config.timeSlot())
-				.mealTiming(config.mealTiming())
-				.plannedTime(config.plannedTime())
-				.intervalHours(config.intervalHours())
-				.daysOfWeekMask(config.daysOfWeekMask())
-				.startDate(request.startDate())
-				.endDate(request.endDate())
-				.alarmEnabled(request.alarmEnabled() != null ? request.alarmEnabled() : true)
-				.active(true)
-				.build();
+		Medication medication = findProfileMedicationOrThrow(request.medicationId(), profileId);
+		IntakeSchedule schedule = prepareScheduleEntity(profile, medication, request);
 
 		IntakeSchedule saved = intakeScheduleRepository.save(schedule);
 		syncTodayIntakeLog(saved, profile);
 		return IntakeScheduleResponse.from(saved);
+	}
+
+	/**
+	 * 복수 시간대·다건 복약 스케줄을 단일 트랜잭션 경계에서 일괄 검증·생성하고 당일 IntakeLog를 보정한다 (POST /api/v1/profiles/{profileId}/schedules/batch).
+	 */
+	@Transactional
+	public IntakeScheduleBatchCreateResponse createSchedulesBatch(
+			Long userId,
+			Long profileId,
+			IntakeScheduleBatchCreateRequest request
+	) {
+		Profile profile = profileAccessValidator.validateEditorOrAbove(profileId, userId).profile();
+		if (request == null || request.schedules() == null || request.schedules().isEmpty()) {
+			throw new BusinessException(ErrorCode.COMMON_INVALID_INPUT, "일괄 등록할 스케줄 목록은 최소 1건 이상이어야 합니다.");
+		}
+		if (request.schedules().size() > MAX_BATCH_SCHEDULE_COUNT) {
+			throw new BusinessException(
+					ErrorCode.COMMON_INVALID_INPUT,
+					"복약 스케줄은 한 번에 최대 " + MAX_BATCH_SCHEDULE_COUNT + "건까지 일괄 등록할 수 있습니다."
+			);
+		}
+
+		// 저장 전 전 항목의 약물 소유권·설정 유효성을 먼저 검증해 1건 실패 시 부분 저장 없이 전체 롤백을 보장한다.
+		Map<Long, Medication> medicationCache = new HashMap<>();
+		List<IntakeSchedule> newSchedules = new ArrayList<>(request.schedules().size());
+		for (IntakeScheduleCreateRequest item : request.schedules()) {
+			if (item == null || item.medicationId() == null) {
+				throw new BusinessException(ErrorCode.COMMON_INVALID_INPUT, "스케줄 항목과 대상 약물 ID는 필수입니다.");
+			}
+			Medication medication = medicationCache.computeIfAbsent(
+					item.medicationId(),
+					medId -> findProfileMedicationOrThrow(medId, profileId)
+			);
+			newSchedules.add(prepareScheduleEntity(profile, medication, item));
+		}
+
+		List<IntakeSchedule> savedSchedules = intakeScheduleRepository.saveAll(newSchedules);
+
+		ZoneId zoneId = resolveZoneId(profile);
+		LocalDate today = LocalDate.now(zoneId);
+		List<IntakeLog> todayLogs = new ArrayList<>();
+		for (IntakeSchedule savedSchedule : savedSchedules) {
+			if (savedSchedule.getId() != null && scheduleTimeCalculator.isScheduledOnDate(savedSchedule, today)) {
+				todayLogs.add(buildPendingIntakeLog(savedSchedule, profile, today, zoneId));
+			}
+		}
+		if (!todayLogs.isEmpty()) {
+			intakeLogRepository.saveAll(todayLogs);
+		}
+
+		List<IntakeScheduleResponse> responses = savedSchedules.stream()
+				.map(IntakeScheduleResponse::from)
+				.toList();
+		return IntakeScheduleBatchCreateResponse.of(responses);
 	}
 
 	/**
@@ -192,6 +224,64 @@ public class IntakeScheduleService {
 		cleanupTodayPendingOrSnoozedLog(schedule.getId(), LocalDate.now(zoneId));
 	}
 
+	private Medication findProfileMedicationOrThrow(Long medicationId, Long profileId) {
+		return medicationRepository
+				.findWithDrugCacheByIdAndProfileId(medicationId, profileId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.MEDICATION_NOT_FOUND));
+	}
+
+	private IntakeSchedule prepareScheduleEntity(
+			Profile profile,
+			Medication medication,
+			IntakeScheduleCreateRequest request
+	) {
+		NormalizedScheduleConfig config = scheduleTimeCalculator.validateAndResolve(
+				profile,
+				request.scheduleType(),
+				request.timeSlot(),
+				request.mealTiming(),
+				request.customPlannedTime(),
+				request.intervalHours(),
+				request.daysOfWeek(),
+				request.startDate(),
+				request.endDate()
+		);
+
+		return IntakeSchedule.builder()
+				.medication(medication)
+				.profile(profile)
+				.scheduleType(config.scheduleType())
+				.timeSlot(config.timeSlot())
+				.mealTiming(config.mealTiming())
+				.plannedTime(config.plannedTime())
+				.intervalHours(config.intervalHours())
+				.daysOfWeekMask(config.daysOfWeekMask())
+				.startDate(request.startDate())
+				.endDate(request.endDate())
+				.alarmEnabled(request.alarmEnabled() != null ? request.alarmEnabled() : true)
+				.active(true)
+				.build();
+	}
+
+	private IntakeLog buildPendingIntakeLog(
+			IntakeSchedule schedule,
+			Profile profile,
+			LocalDate scheduledDate,
+			ZoneId zoneId
+	) {
+		OffsetDateTime scheduledDateTime = ZonedDateTime
+				.of(scheduledDate, schedule.getPlannedTime(), zoneId)
+				.toOffsetDateTime();
+		return IntakeLog.builder()
+				.schedule(schedule)
+				.profile(profile)
+				.medication(schedule.getMedication())
+				.scheduledDate(scheduledDate)
+				.scheduledDateTime(scheduledDateTime)
+				.status(IntakeStatus.PENDING)
+				.build();
+	}
+
 	private IntakeSchedule findScheduleOrThrow(Long scheduleId, Long profileId) {
 		return intakeScheduleRepository.findWithMedicationByIdAndProfileId(scheduleId, profileId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
@@ -234,15 +324,7 @@ public class IntakeScheduleService {
 					existingLog.updateScheduledDateTime(scheduledDateTime);
 				}
 			} else {
-				IntakeLog createdLog = IntakeLog.builder()
-						.schedule(schedule)
-						.profile(profile)
-						.medication(schedule.getMedication())
-						.scheduledDate(today)
-						.scheduledDateTime(scheduledDateTime)
-						.status(IntakeStatus.PENDING)
-						.build();
-				intakeLogRepository.save(createdLog);
+				intakeLogRepository.save(buildPendingIntakeLog(schedule, profile, today, zoneId));
 			}
 		} else {
 			cleanupTodayPendingOrSnoozedLog(schedule.getId(), today);

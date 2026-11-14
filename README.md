@@ -8,7 +8,7 @@
 
 현대인의 불규칙한 생활 습관, 만성질환자의 다약제 복용(Polypharmacy), 영유아 및 고령 환자의 복약 관리 어려움으로 인해 *"내가 약을 먹었나, 안 먹었나?"* 하는 복약 혼선이 빈번하게 발생합니다.
 
-**필로그(phill-log)**는 직관적인 원터치 복약 체크, 3단계 상태 관리(복용/건너뜀/Snooze 재알림), 가족 및 간병인을 위한 다중 프로필 공유, 그리고 공공데이터(식약처 e약은요) 기반의 의약품 상세 정보를 제공하여 안전하고 지속 가능한 복약 루틴을 지원합니다.
+**필로그(phill-log)**는 직관적인 원터치 복약 체크, 3단계 상태 관리(복용/건너뜀/Snooze 재알림), 가족 및 간병인을 위한 다중 프로필 공유, 그리고 공공데이터(식약처 의약품 제품 허가정보·e약은요·DUR) 기반의 의약품 상세·안전성 정보를 제공하여 안전하고 지속 가능한 복약 루틴을 지원합니다.
 
 ---
 
@@ -45,12 +45,12 @@
       │ 1:N
 [ IntakeLog (일일 복용 기록 - 복용/건너뜀/Snooze) ]
       │ N:1
-[ Medication (처방/복용 의약품) ] ──── N:1 ──── [ DrugCache (식약처 e약은요 캐시) ]
+[ Medication (처방/복용 의약품) ] ──── N:1 ──── [ DrugCache / DrugDurCache (식약처 허가·e약은요·DUR 캐시) ]
 ```
 
 ### 도메인 특징
 1. **하이브리드 스케줄링**: '아침/점심/저녁/취침전' 고정 슬롯과 특정 시각(HH:mm) 및 N시간 간격을 유연하게 결합.
-2. **온디맨드 공공데이터 캐싱**: 식약처 API에서 사용자가 검색/선택한 의약품 데이터를 로컬 DB에 캐싱하여 외부 API 장애 격리.
+2. **온디맨드 공공데이터 캐싱**: 식약처 제품 허가정보·e약은요·DUR API에서 사용자가 검색/선택한 의약품·안전성 데이터를 로컬 DB 및 Redis에 캐싱하여 외부 API 장애 격리.
 3. **다중 프로필 & 보호자 위임**: 계정 없는 피보호자(유아, 노인)를 프로필로 등록하고 초대 코드를 통해 여러 보호자가 공동 관리.
 4. **Web Push & 미복용 케어**: 알림 후 일정 시간 미응답 시 'MISSED' 자동 판정 및 보호자에게 미복용 알림 발송.
 
@@ -74,8 +74,10 @@
   - PWA Web Push 구독 및 Java 25 Virtual Threads 비동기 발송 (`TASK-P04-DEV-01`)
   - Redis 분산 락 기반 자정 선생성·정시/Snooze 알림·미복용(`MISSED`) 자동 판정 및 보호자 케어 알림 스케줄러 (`TASK-P04-DEV-02`)
   - 월간 복약 캘린더·순응도 통계 리포트, 전체 E2E 회귀 검증 및 릴리스 반영 (`TASK-P04-DEV-03`, `TASK-P04-QA-01`, `TASK-P04-PM-01`)
-- **Phase 05: 의약품 제품 허가정보 · DUR 안전성 검증 확장 (기획/명세 완료 · 개발 대기)**
-  - 식약처 제품 허가정보(`DrugPrdtPrmsnInfoService08`)·DUR(`DURPrdlstInfoService03`) 하이브리드 연동, `Profile.pregnantOrNursing` 임부금기·병용금기·효능중복 교차 검증 및 `dur-check` 사전 점검 API (`TASK-P05-PM-01` 완료, `TASK-P05-DEV-01~03` / `QA-01` 대기)
+- **Phase 05: 의약품 제품 허가정보 · DUR 안전성 검증 확장 (완료)**
+  - `Profile.pregnantOrNursing` 임부금기 정밀 판정 및 식약처 제품 허가정보(`DrugPrdtPrmsnInfoService08`)·DUR(`DURPrdlstInfoService03`) 하이브리드 연동 (`TASK-P05-PM-01`, `TASK-P05-DEV-01`, `TASK-P05-DEV-02`)
+  - 검색 필터(`etcOtc`, `includeCanceled`), `Medication` 교차 경고 연동, 다건 `dur-check` API 및 기존 DB DDL·비표준 게이트웨이 JSON 방어 보완 (`TASK-P05-DEV-03` ~ `TASK-P05-DEV-05`)
+  - 실 OpenAPI 스모크·E2E 회귀 검증(`43개 테스트 클래스 / 182개 케이스`), `FEATURES.md`·프론트엔드 문서 최종 릴리스 반영 (`TASK-P05-QA-01`, `TASK-P05-PM-02`)
 
 ---
 

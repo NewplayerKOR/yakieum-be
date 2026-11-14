@@ -89,6 +89,7 @@ class IntakeLogControllerTest {
 						301L,
 						201L,
 						"해열진통제 (타이레놀 500mg)",
+						"해열·진통약",
 						new BigDecimal("1.00"),
 						DosageUnit.TABLET,
 						TimeSlot.MORNING,
@@ -115,6 +116,7 @@ class IntakeLogControllerTest {
 				.andExpect(jsonPath("$.data.summary.totalCount").value(2))
 				.andExpect(jsonPath("$.data.summary.takenCount").value(1))
 				.andExpect(jsonPath("$.data.logs[0].logId").value(1001))
+				.andExpect(jsonPath("$.data.logs[0].medicationGroupName").value("해열·진통약"))
 				.andExpect(jsonPath("$.data.logs[0].status").value("TAKEN"));
 	}
 

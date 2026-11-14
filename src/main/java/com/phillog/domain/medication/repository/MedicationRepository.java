@@ -49,4 +49,25 @@ public interface MedicationRepository extends JpaRepository<Medication, Long> {
 			@Param("medicationId") Long medicationId,
 			@Param("profileId") Long profileId
 	);
+
+	@Query("""
+			SELECT DISTINCT m.groupName
+			FROM Medication m
+			WHERE m.profile.id = :profileId
+			  AND m.active = true
+			  AND m.groupName IS NOT NULL
+			  AND TRIM(m.groupName) <> ''
+			ORDER BY m.groupName ASC
+			""")
+	List<String> findDistinctGroupNamesByProfileIdAndActiveTrue(@Param("profileId") Long profileId);
+
+	@Query("""
+			SELECT DISTINCT m.groupName
+			FROM Medication m
+			WHERE m.profile.id = :profileId
+			  AND m.groupName IS NOT NULL
+			  AND TRIM(m.groupName) <> ''
+			ORDER BY m.groupName ASC
+			""")
+	List<String> findDistinctGroupNamesByProfileId(@Param("profileId") Long profileId);
 }

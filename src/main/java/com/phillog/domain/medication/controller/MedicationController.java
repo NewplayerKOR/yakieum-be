@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 프로필별 복용 약물(Medication) CRUD, 잔여 수량 관리 및 일괄 DUR 사전 점검 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 7.1~7.3절).
+ * 프로필별 복용 약물(Medication) CRUD, 그룹 목록, 잔여 수량 관리 및 일괄 DUR 사전 점검 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 7.1~7.4절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/medications")
@@ -70,20 +70,39 @@ public class MedicationController {
 	}
 
 	/**
-	 * 프로필별 복용 약물 목록 조회 (GET /api/v1/profiles/{profileId}/medications?activeOnly=true).
+	 * 프로필별 복용 약물 목록 조회 (GET /api/v1/profiles/{profileId}/medications?activeOnly=true&groupName=...).
 	 */
 	@GetMapping
 	public ResponseEntity<ApiResponse<List<MedicationResponse>>> getMedications(
 			@AuthenticationPrincipal CustomUserPrincipal principal,
 			@PathVariable Long profileId,
-			@RequestParam(value = "activeOnly", defaultValue = "true") boolean activeOnly
+			@RequestParam(value = "activeOnly", defaultValue = "true") boolean activeOnly,
+			@RequestParam(value = "groupName", required = false) String groupName
 	) {
 		List<MedicationResponse> responses = medicationService.getMedications(
 				principal.userId(),
 				profileId,
-				activeOnly
+				activeOnly,
+				groupName
 		);
 		return ResponseEntity.ok(ApiResponse.ok("조회 성공", responses));
+	}
+
+	/**
+	 * 프로필별 약물 고유 그룹명 목록 조회 (GET /api/v1/profiles/{profileId}/medications/groups?activeOnly=true).
+	 */
+	@GetMapping("/groups")
+	public ResponseEntity<ApiResponse<List<String>>> getMedicationGroups(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@RequestParam(value = "activeOnly", defaultValue = "true") boolean activeOnly
+	) {
+		List<String> groups = medicationService.getMedicationGroups(
+				principal.userId(),
+				profileId,
+				activeOnly
+		);
+		return ResponseEntity.ok(ApiResponse.ok("조회 성공", groups));
 	}
 
 	/**

@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.1.0
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-13)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`
+- **문서 버전**: v1.2.0
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-14)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -160,6 +160,7 @@ erDiagram
         bigint profile_id FK
         bigint drug_cache_id FK
         varchar display_name
+        varchar group_name
         numeric dosage_amount
         varchar dosage_unit
         numeric total_quantity
@@ -349,6 +350,7 @@ erDiagram
 | `profile` | `profile_id` | `Profile` / `BIGINT` | N | - | FK (`profiles.id`), 복용 대상 프로필 |
 | `drugCache` | `drug_cache_id` | `DrugCache` / `BIGINT` | Y | `NULL` | FK (`drug_caches.id`), 공공데이터 연동 약품 참조 (수기 등록 시 `NULL`) |
 | `displayName` | `display_name` | `String` / `VARCHAR(200)` | N | - | 사용자 지정 표시 약품명 (예: "아침 혈압약", "해열시럽") |
+| `groupName` | `group_name` | `String` / `VARCHAR(50)` | Y | `NULL` | 사용자 지정 복용 목적/그룹명 (예: "비염약", "고혈압약"; 최대 50자) |
 | `dosageAmount` | `dosage_amount` | `BigDecimal` / `NUMERIC(10,2)` | N | `1.00` | 1회 복용량 (예: `1.00`, `0.50`, `5.00`) |
 | `dosageUnit` | `dosage_unit` | `DosageUnit` / `VARCHAR(30)` | N | `'TABLET'` | 복용 단위 (`TABLET`, `CAPSULE`, `PACKET`, `ML`, `DROP`, `PUFF`, `PATCH`, `OTHER`) |
 | `totalQuantity` | `total_quantity` | `BigDecimal` / `NUMERIC(10,2)` | Y | `NULL` | 최초 처방/보유 총량 |
@@ -360,8 +362,12 @@ erDiagram
 
 - **Enum 정의 (`DosageUnit`)**:
   - `TABLET`(정/알), `CAPSULE`(캡슐), `PACKET`(포), `ML`(밀리리터/시럽), `DROP`(방울/점안액), `PUFF`(흡입), `PATCH`(패치), `OTHER`(기타)
+- **그룹명 정규화 및 해제 규칙**:
+  - 등록(`POST`) 시 `groupName`이 `null` 또는 공백이면 `NULL`로 저장하고, 문자열이 있으면 앞뒤 공백을 제거(`.trim()`)해 저장한다.
+  - 수정(`PATCH`) 시 `groupName`을 생략하거나 `null`로 보내면 기존 값을 유지하며, 빈 문자열(`""` 또는 공백 문자열)을 전달하면 `NULL`로 초기화해 그룹 지정을 해제한다.
 - **인덱스**:
   - `idx_medications_profile_active`: `(profile_id, active)`
+  - `idx_medications_profile_active_group`: `(profile_id, active, group_name)`
 
 ---
 
@@ -556,6 +562,27 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - **Refresh Token**: XSS 방어를 위해 `HttpOnly`, `Secure`(운영), `SameSite=Lax` 쿠키(`refresh_token`)로 설정하며 서버 Redis에 저장하여 회전(Rotation) 및 폐기를 관리한다.
 2. **프론트 주도 OAuth2 인가 코드 교환**:
    - 프론트엔드(SPA/PWA)가 카카오/구글 인증 화면에서 인가 코드(`code`)를 수신한 후 백엔드 `POST /api/v1/auth/oauth2/{provider}`로 전달하면, 백엔드가 OAuth2 제공자와 토큰/프로필을 교환하고 자체 JWT(Access Token 바디 + Refresh Token HttpOnly 쿠키)를 발급한다.
+
+### 5.8 약물 그룹화, 일괄 스케줄 등록 및 Web Push 그룹 묶음 알림 규칙 (Phase 06 확정)
+1. **약물 그룹화 및 전파 원칙 (`Medication.groupName`)**:
+   - 동일 프로필 내 복수 약물을 복용 목적·질환 묶음 단위(`groupName`, 최대 50자, `nullable`)로 분류하여 다중 기기 및 공유 보호자(`CAREGIVER_EDITOR`, `VIEWER`) 화면 전반에 일관되게 동기화한다.
+   - `groupName`은 `MedicationResponse`, `IntakeScheduleResponse`(`medicationGroupName`), `IntakeLogItemResponse`(`medicationGroupName`), `MedicationAdherenceResponse`(`groupName`)까지 `JOIN FETCH` 기반으로 추가 N+1 쿼리 없이 전파한다.
+   - 목록 필터 조회(`GET .../medications?groupName=...`) 시에도 **DUR 교차 경고(`CONCOMITANT_CONTRAINDICATION`, `EFFICACY_DUPLICATION`) 평가는 필터링되지 않은 프로필 전체 활성 약물(`active = true`)을 기준**으로 수행하여 다른 그룹 약물과의 충돌 누락을 방지한다.
+2. **복수 시간대·다건 스케줄 원자적 일괄 등록 (`POST .../schedules/batch`)**:
+   - 1일 다회 복용 약물(예: 아침·저녁 식후 30분)을 한 번에 등록할 수 있도록 `schedules` 배열(`1`~`30`건)을 단일 `@Transactional` 경계에서 처리한다.
+   - 요청 내 1건이라도 `MEDICATION_NOT_FOUND` 또는 `SCHEDULE_INVALID_CONFIG` 검증에 실패하면 전체 요청을 롤백(부분 저장 금지)하고, 전체 성공 시 당일 `IntakeLog` 즉시 보정(`5.5`절)을 일괄 적용한다.
+3. **Web Push 문구 개선 및 동시간대 그룹 단위 묶음 알림 (`Option A`)**:
+   - 정시 알림(`INTAKE_REMINDER`), 다시 알림(`INTAKE_SNOOZE_REMINDER`), 보호자 미복용 알림(`CAREGIVER_MISSED_ALERT`) 3종 모두에 `Medication.groupName`을 반영한다(잠금화면 노출 길이·프라이버시 보호를 위해 `instructionsMemo`는 푸시 본문에서 제외).
+   - **묶음 기준**:
+     - `INTAKE_REMINDER`: 동일 `(profileId, scheduledDateTime, groupName)`
+     - `CAREGIVER_MISSED_ALERT`: 동일 배치 내 `MISSED` 전환 대상 중 동일 `(profileId, scheduledDateTime, groupName)`
+     - `INTAKE_SNOOZE_REMINDER`: 동일 배치 내 재알림 도래 대상 중 동일 `(profileId, groupName)` (`snoozeCount`는 그룹 내 최댓값 기준)
+     - **`groupName`이 `NULL`인 미분류 약물은 임의로 묶지 않고 기존처럼 개별 단건 푸시로 발송한다.**
+   - **메시지 포맷**:
+     - 그룹 지정 단건(`count == 1`): `"[<groupName> · <displayName>]"` (예: `"어머니님의 [비염약 · 코싹정] 복용 시간입니다."`)
+     - 그룹 지정 묶음(`count >= 2`): `"[<groupName> · <대표 displayName> 외 <count-1>건]"` (예: `"어머니님의 [비염약 · 코싹정 외 2건] 복용 시간입니다."`; 대표 항목은 `logId` 오름차순 첫 번째 항목)
+     - 미분류 단건(`groupName == null`): 기존 `"[<displayName>]"` 유지
+   - **상태 일괄 갱신 및 `sw.js` 하위 호환성**: 묶음 발송 시에도 묶음에 속한 모든 `IntakeLog`의 상태(`reminderSent`, `snoozeReminderSent`, `MISSED`)를 일괄 갱신하며, `WebPushPayload.data`는 기존 `sw.js`가 사용하는 `type`, `profileId`, `intakeLogId`(대표 로그 ID), `snoozeCount`를 그대로 유지하면서 `intakeLogIds`, `count`, `groupName` 확장 메타데이터를 함께 전달한다.
 
 ---
 

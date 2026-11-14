@@ -21,52 +21,55 @@
 
 ## 2. Backlog (대기 중인 작업)
 
-### [PM]
+### [DEV]
 
-- [ ] `TASK-P05-PM-02` Phase 05 다중 식약처 API · DUR 고도화 완료 검수 및 `FEATURES.md` 릴리스 반영
-  - 우선순위: P1 | Phase: 05 | 담당: PM | 선행 조건: `TASK-P05-QA-01`
-  - 목표: `TASK-P05-DEV-01~03` 및 `TASK-P05-QA-01` 완료 후 실응답 JSON 구조 보완 여부, 37개 API 명세 정합성, `FEATURES.md` 기능 목록/파일 경로 최신화 및 `front/.md/docs/*` 최종 구현 상태 배지 정리를 수행한다.
-  - 완료 기준 (DoD):
-    - `TASKS_PHASE_05.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
-    - `FEATURES.md`에 Phase 05 신규/확장 기능(`Profile.pregnantOrNursing`, 허가정보+DUR 하이브리드 연동, `POST .../dur-check`) 반영 및 모든 파일 링크 실존 검증
-    - `README.md` Phase 05 로드맵 `(완료)` 전환 및 `front/.md/docs/*` 최종 동기화 완료
+(현재 대기 중인 DEV 작업 없음)
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P05-QA-01` 다중 식약처 OpenAPI 통합 검색·DUR 교차검증·임부금기·사전체크 E2E 회귀 검증
-  - 우선순위: P0 | Phase: 05 | 담당: QA_DEVOPS | 선행 조건: `TASK-P05-DEV-03`
-  - 목표: 전문의약품(허가정보 전용) 검색/상세 동기화, 일반의약품(`e약은요`+허가정보 하이브리드), `pregnantOrNursing=true` 임부금기 `DANGER` 판정, 활성 약물 간 병용금기/효능군중복, 다건 `dur-check` API 및 의사·약사 상담 문구 노출을 통합 테스트로 검증한다.
+- [ ] `TASK-P06-QA-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 E2E 회귀 및 DB 호환 검증
+  - 우선순위: P1 | Phase: 06 | 담당: QA_DEVOPS | 선행 조건: `TASK-P06-DEV-01`, `TASK-P06-DEV-02`, `TASK-P06-DEV-03` (완료)
+  - 목표: 약물 `groupName` CRUD·빈 문자열 해제·`?groupName=` 필터·`/medications/groups`·스케줄/체크리스트/통계 응답 전파, 3종 알림 그룹/묶음 Web Push 페이로드 및 로그 플래그 정합성, `/schedules/batch` 1건 오류 시 전체 롤백·RBAC, 기존 데이터 잔존 로컬 PostgreSQL `ddl-auto: update` 무오류 기동을 통합 E2E 검증한다.
   - 완료 기준 (DoD):
-    - 신규 통합 QA 테스트 추가 및 `.\gradlew.bat clean test check --no-daemon` 100% 통과(실패·건너뜀 0건)
-    - 가능 시 로컬 Docker + 실제 API Key 기반 스모크 테스트로 `items` 응답 구조 실측 결과 기록
+    - 신규 통합 테스트 포함 `.\gradlew.bat clean test check --no-daemon` 100% 통과(실패·건너뜀 0건)
+    - 기존 데이터 보유 로컬 PostgreSQL `bootRun` 기동 시 `group_name`·`idx_medications_profile_active_group` 무손실 반영 확인 및 결과 기록
+
+### [PM]
+
+- [ ] `TASK-P06-PM-02` Phase 06 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 `BACKEND_RECOMMENDATIONS.md` 최종 동기화
+  - 우선순위: P1 | Phase: 06 | 담당: PM | 선행 조건: `TASK-P06-QA-01`
+  - 목표: `TASK-P06-DEV-01~03` 및 `TASK-P06-QA-01` 완료 산출물 검수 후 39개 API 명세 실제 구현 일치 점검, `FEATURES.md`·`README.md` 릴리스 반영, `front/.md/docs/*` 최종 구현 완료 상태 갱신 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) `완료(Resolved)` 전환을 완료한다.
+  - 완료 기준 (DoD):
+    - `TASKS_PHASE_06.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
+    - `FEATURES.md`·`README.md` 및 `front/.md/docs/*` 4종(실존 파일·링크·UTF-8·CJK) 최종 무결성 검증 완료
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
 
-- [x] `TASK-P05-DEV-05` 식약처 OpenAPI 비표준 게이트웨이 JSON 응답의 빈 결과(`404 DRUG_NOT_FOUND`) 오분류 방지 방어 강화 (완료일: 2026-11-13, GitHub Issue #8)
-  - 핵심 결과: `MfdsResponseSupport.isNoDataOrValidateEnvelope` 공용 검증 헬퍼를 도입해 `resultCode="03"`만 정상 빈 결과로 허용하고 `header`·`body` 동시 누락, `resultCode` 누락, `body` 누락 등 비표준 JSON 응답을 `502 DRUG_EXTERNAL_API_ERROR`로 격리함. `MfdsEasyDrugClient.validateApiResponse`의 중복 검증을 해당 공용 헬퍼로 통합했으며, `DrugService.getOrSyncDrugCacheByItemSeq`가 외부 API 실패/미존재 시 `upsertDurCache`를 먼저 실행하지 않도록 순서를 정비해 불필요한 시퀀스 소비·롤백을 차단함.
-  - 검증 범위: `MfdsResponseSupportTest`, `MfdsEasyDrugClientTest`, `DrugServiceTest` 비표준 JSON 및 DUR 미저장 검증 케이스 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 42개 테스트 클래스 179개 케이스 100% 통과(통과 179, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
+- [x] `TASK-P06-DEV-03` 복수 시간대·다건 스케줄 원자적 일괄 등록 API(`POST /api/v1/profiles/{profileId}/schedules/batch`) 구현 (완료일: 2026-11-14, GitHub Issue #12)
+  - 핵심 결과: `IntakeScheduleBatchCreateRequest`(1~30건 검증)·`IntakeScheduleBatchCreateResponse`를 신설하고, `IntakeScheduleService` 공용 헬퍼(`findProfileMedicationOrThrow`, `prepareScheduleEntity`, `buildPendingIntakeLog`) 기반 단일 `@Transactional` `createSchedulesBatch` 및 `IntakeScheduleController` `@PostMapping("/batch")` 엔드포인트를 구현함. 전 항목 선행 검증 후 `saveAll`·당일 `IntakeLog` 일괄 보정을 수행해 1건 실패 시 부분 저장 없이 전체 롤백을 보장함.
+  - 검증 범위: `IntakeScheduleServiceTest` 3건·`IntakeScheduleControllerTest` 3건·`DrugMedicationScheduleIntakeIntegrationTest` 1건(`VIEWER` 403·원자적 롤백·2건 일괄 생성) 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 197개 케이스 100% 통과(통과 197, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
-- [x] `TASK-P05-DEV-04` 기존 데이터 보유 PostgreSQL DB(`phillog`) `NOT NULL` 컬럼 `ddl-auto: update` 누락 HTTP 500 결함 수정 (완료일: 2026-11-13, GitHub Issue #7)
-  - 핵심 결과: `Profile.pregnantOrNursing`(`@ColumnDefault("false")`) 및 `DrugCache.dataSource`(`@ColumnDefault("'EASY_DRUG'")`)에 DB `DEFAULT` 제약을 추가해 기존 행이 존재하는 PostgreSQL DB에서도 Hibernate `ddl-auto: update`가 `ALTER TABLE ... ADD COLUMN ... DEFAULT ... NOT NULL`을 경고 없이 무중단 적용하도록 수정함.
-  - 검증 범위: 수정 전 `phillog` 복제본(`phillog_repro`)에서 DDL 오류 및 `POST /api/v1/auth/signup` 500 재현 후, 수정본으로 복제 DB 및 실제 Docker `phillog`(`profiles` 40행·`drug_caches` 9행 보존) 기동 시 DDL 경고 0건·기본값 백필·회원가입/프로필/의약품 API 정상 응답 및 `DomainEntityMappingTest` Native `INSERT` 테스트 포함 전체 42개 테스트 클래스 179개 케이스 100% 통과 확인 완료.
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
+- [x] `TASK-P06-DEV-02` 약물 그룹명 반영 Web Push 문구 개선 및 동시간대 그룹 단위 묶음(Bundled) 알림 발송 구현 (완료일: 2026-11-14, GitHub Issue #11)
+  - 핵심 결과: `IntakeNotificationBatchService`에 `partitionLogsByGroup`·`buildNotificationPayload`·`buildMedicationLabel` 공용 헬퍼를 도입하여 정시(`INTAKE_REMINDER`)·보호자 미복용(`CAREGIVER_MISSED_ALERT`)은 `(profileId, scheduledDateTime.toInstant(), groupName)`, 다시 알림(`INTAKE_SNOOZE_REMINDER`)은 `(profileId, groupName)` 기준으로 동시간대·그룹 단위 묶음 발송(`"[그룹명 · 대표약품명 외 N-1건]"`, 단건 `"[그룹명 · 약품명]"`, 미분류 개별 `"[약품명]"`, `instructionsMemo` 제외)을 구현하고 묶음 내 전체 `IntakeLog` 상태 플래그 일괄 갱신 및 `sw.js` 호환 `WebPushPayload.data`(`intakeLogId`, `intakeLogIds`, `count`, `groupName`, 최대 `snoozeCount`)를 적용함.
+  - 검증 범위: `IntakeNotificationBatchServiceTest` 3종 시나리오 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 190개 케이스 100% 통과(통과 190, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
-- [x] `TASK-P05-DEV-03` 검색 필터 확장, `POST .../medications/dur-check` 일괄 사전 체크 API 및 기존 API 연동 구현 (완료일: 2026-11-13, GitHub Issue #5)
-  - 핵심 결과: `DrugController` 검색 엔드포인트(`GET /api/v1/drugs/search`)에 `etcOtc`(`ALL`/`ETC`/`OTC`), `includeCanceled` 필터를 추가하고, `MedicationDrugInfoResponse`에 `etcOtcName`을 추가(하위 호환 유지)함. `DrugService.findDurCacheMapByItemSeqs` 배치 조회 헬퍼를 공용화하여 `MedicationService`의 등록·목록·상세·수정 전체 경로에 활성 약물 간 DUR 교차 경고를 N+1 없이 연동함. 또한 `POST /api/v1/profiles/{profileId}/medications/dur-check`(`VIEWER` 이상, `itemSeqs` 1~20건·`includeActiveMedications` 기본 `true`)를 구현해 신규 약물 상호 충돌 + 기존 활성 약물 충돌 + 단일 DUR/알레르기 경고 + `consultationNotice`를 반환함.
-  - 검증 범위: `DrugControllerTest`(5건), `MedicationControllerTest`(6건), `MedicationServiceTest`(11건) 확장 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 42개 테스트 클래스 175개 케이스 100% 통과(통과 175, 실패 0, 오류 0, 건너뜀 0) 확인 완료 (Phase 05 통합 E2E 회귀 및 실 OpenAPI 스모크 검증은 후속 `TASK-P05-QA-01`에서 진행).
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
+- [x] `TASK-P06-DEV-01` 약물 그룹화(`Medication.groupName`) 모델·CRUD·필터·고유 목록 및 스케줄/체크리스트/통계 응답 전파 구현 (완료일: 2026-11-14, GitHub Issue #10)
+  - 핵심 결과: `Medication.groupName`(`VARCHAR(50)`, `nullable`, 인덱스 `idx_medications_profile_active_group`)·`patchGroupName`·고유 그룹 목록 쿼리를 추가하고, 등록/수정/목록 필터(`?groupName=` 비공백 `.trim()` 및 `""` 미분류 필터; DUR 교차 경고 전체 활성 풀 `activePeersPool` 유지)·`GET .../medications/groups?activeOnly=`·하위 DTO(`IntakeScheduleResponse.medicationGroupName`, `IntakeLogItemResponse.medicationGroupName`, `MedicationAdherenceResponse.groupName`) 전파를 완료함.
+  - 검증 범위: 9개 테스트 파일 보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 187개 케이스 100% 통과(실패·오류·건너뜀 0건), 복제 PostgreSQL(`phillog_p06_verify`, `medications` 33건) `ddl-auto=update` 기동(3.955초)·데이터 무손실·인덱스 생성 검증 완료.
+  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
-- [x] `TASK-P05-DEV-02` `DrugCache`/`DrugDurCache` 하이브리드 동기화·검색 캐싱 및 DUR 교차 검증 엔진 고도화 (완료일: 2026-11-13, GitHub Issue #3)
-  - 핵심 결과: `DrugDataSource`, `DurContraindicatedTarget`, `DrugDurCache`(`drug_dur_caches` JSONB) 및 `DrugCache` 허가 메타·`pnDocText`·`permitRawPayload`·`permitSyncedAt` 확장을 구현함. `DrugService.searchDrugs`에 허가 목록 중심 검색·취소 필터링·Redis 6시간 fail-open 캐시(`drug:search:...`)·로컬 `e약은요` 요약 병합을 적용하고, `getOrSyncDrugCacheByItemSeq`에 `Executors.newVirtualThreadPerTaskExecutor()` 기반 허가상세/`e약은요`/DUR 번들 병렬 동기화 및 부분 장애 격리를 구현함. `DrugSafetyWarningEvaluator`에 DUR 7규칙 + 알레르기 교차 검증 8종, 양방향 병용·효능중복 매칭 및 `"담당 의사 또는 약사"` 상담 권고 문구 정책을 반영함.
-  - 검증 범위: `DomainEntityMappingTest`(`DrugDurCache` JSONB 라운드트립), `DrugSafetyWarningEvaluatorTest`, `DrugServiceTest`, `DrugMedicationScheduleIntakeIntegrationTest` 확장 검증 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 42개 테스트 클래스 166개 케이스 100% 통과(통과 166, 실패 0, 오류 0, 건너뜀 0) 확인 완료 (`DrugController` 필터·`dur-check` 엔드포인트는 후속 `TASK-P05-DEV-03`, 실 OpenAPI 라이브 검증은 `TASK-P05-QA-01`에서 진행).
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
+- [x] `TASK-P06-PM-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 기획, `SRS`/`API_SPEC` 개정, WBS 등록 및 프론트 문서 동기화 (완료일: 2026-11-14)
+  - 핵심 결과: 프론트엔드 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md)를 검토·수용하여 `Medication.groupName`(최대 50자, 빈 문자열 해제, `?groupName=` 필터, `GET .../medications/groups`, 스케줄·체크리스트·통계 DTO 전파), 3종 Web Push `"[그룹명 · 약품명]"` 표기 및 동시간대 프로필+그룹 단위 묶음 발송(`sw.js` 대표 `intakeLogId` 호환), `POST .../schedules/batch`(1~30건 단일 트랜잭션, `P2`) 계약을 `SRS.md` v1.2.0 및 `API_SPEC.md` v1.2.0(39개 엔드포인트)에 확정 반영함. 또한 Phase 06 WBS(`DEV-01~03`, `QA-01`, `PM-02`)를 등록하고 `front/.md/docs/*` 4종(`API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`, `BACKEND_RECOMMENDATIONS.md`)을 Phase 01~05 완료/Phase 06 구현 대기 구분과 함께 동기화함.
+  - 검증 범위: 수정·신규 문서 8종 UTF-8 인코딩 및 CJK·치환문자(`U+FFFD`) 0건, 양방향 `API_SPEC.md` 일치·39개 엔드포인트 행·링크 실존 검증, `TASKS.md` `Recent Completions` 5개 제한 준수, `git status` 기준 제품 소스 코드 미수정 확인 완료.
+  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
-- [x] `TASK-P05-DEV-01` `Profile.pregnantOrNursing` 확장 및 식약처 제품 허가정보·DUR OpenAPI 클라이언트/XML 파서 구현 (완료일: 2026-11-13, GitHub Issue #1)
-  - 핵심 결과: `Profile` 엔티티·DTO(`ProfileCreateRequest`, `ProfileUpdateRequest`, `ProfileDetailResponse`, `ProfileSummaryResponse`)·`ProfileService`에 `pregnantOrNursing`(기본 `false`)을 하위 호환 확장하고, `application.yaml` / `.env.example` / `SecurityConfig`에 `mfds.permit.*`, `mfds.dur.*` 설정을 등록함. `MfdsResponseSupport`(다형성 `body.items` JSON 파서 및 키 정규화 공용화), `MfdsXmlDocParser`(XXE 차단 DOM 파서 및 `NB_DOC_DATA` 경고·상호작용·이상반응 섹션 분리), `MfdsPermitClient`(3종), `MfdsDurClient`(9종)를 구현함.
-  - 검증 범위: `MfdsResponseSupportTest`, `MfdsXmlDocParserTest`, `MfdsPermitClientTest`, `MfdsDurClientTest` 10개 신규 테스트 및 `ProfileServiceTest`/`ProfileControllerTest` 보강 포함 전체 42개 테스트 클래스 161개 케이스 100% 통과(통과 161, 실패 0, 오류 0, 건너뜀 0) 및 `.\gradlew.bat test check --no-daemon` 성공 확인 완료 (실 API 라이브 응답 확인은 실제 서비스키 환경에서 후속 진행).
+- [x] `TASK-P05-PM-02` Phase 05 다중 식약처 API · DUR 고도화 완료 검수 및 `FEATURES.md` 릴리스 반영 (완료일: 2026-11-13)
+  - 핵심 결과: `TASK-P05-QA-01` 실응답·E2E 통과 결과 검수 후 37개 API 명세 및 실제 구현 세부 계약(`drugCacheId: null`, `@JsonInclude(NON_NULL)`, `dur-check` `consultationNotice` 2종 분기·`conflicts` 구조 등)을 `back/.md/docs/API_SPEC.md`·`front/.md/docs/*` 3종에 최종 동기화하고, `FEATURES.md` 기능 카탈로그/파일 링크 52종 및 `README.md` Phase 05 `(완료)` 로드맵을 릴리스 반영함.
+  - 검증 범위: 수정 문서 9종 UTF-8·CJK 오염 0건, 양방향 `API_SPEC.md` 본문 일치(`Compare-Object`)·37개 엔드포인트 행·`FEATURES.md` Java 파일 52종 및 `archive/TASKS_PHASE_01~05.md` 실존 검증(`MISSING 0건`), `TASKS.md` `Recent Completions` 5개 제한 준수, `git status` 소스 코드 미수정 확인 완료.
   - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
 
 ---
@@ -78,3 +81,4 @@
 - [Phase 03 완료 보관 기록 (TASKS_PHASE_03.md)](archive/TASKS_PHASE_03.md)
 - [Phase 04 완료 보관 기록 (TASKS_PHASE_04.md)](archive/TASKS_PHASE_04.md)
 - [Phase 05 완료 보관 기록 (TASKS_PHASE_05.md)](archive/TASKS_PHASE_05.md)
+- [Phase 06 완료 보관 기록 (TASKS_PHASE_06.md)](archive/TASKS_PHASE_06.md)
