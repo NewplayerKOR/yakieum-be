@@ -23,15 +23,54 @@
 
 ### [DEV]
 
-(대기 중인 작업 없음)
+- [ ] `TASK-P06-DEV-01` 약물 그룹화(`Medication.groupName`) 모델·CRUD·필터·고유 목록 및 스케줄/체크리스트/통계 응답 전파 구현
+  - 우선순위: P1 | Phase: 06 | 담당: DEV | 선행 조건: `TASK-P06-PM-01` (완료)
+  - 목표: [SRS.md](../docs/SRS.md) 4.5·5.8절 및 [API_SPEC.md](../docs/API_SPEC.md) 7.1~7.4·8.1~8.2·9.1·9.5절 명세에 따라 `Medication.groupName`(`VARCHAR(50)`, `nullable`, 인덱스 `idx_medications_profile_active_group`)을 추가하고, 등록/수정(생략·`null` 시 유지 vs `""`·공백 전달 시 `null` 해제)·목록 필터(`?groupName=` — 비공백 `.trim()` 일치 및 `""` 미분류 필터; DUR 교차 경고는 필터 무관 전체 활성 약물 기준 유지)·고유 그룹 목록(`GET .../medications/groups`) 및 `IntakeScheduleResponse.medicationGroupName`·`IntakeLogItemResponse.medicationGroupName`·`MedicationAdherenceResponse.groupName` 전파를 구현한다.
+  - 완료 기준 (DoD):
+    - 기존 데이터 보유 PostgreSQL `ddl-auto: update` 무오류 호환 및 기존 `JOIN FETCH` 쿼리 N+1 미발생 확인
+    - `MedicationServiceTest`, `MedicationControllerTest`, `IntakeScheduleServiceTest`, `IntakeLogServiceTest`, `IntakeStatisticsServiceTest`, `DomainEntityMappingTest` 보강 및 `.\gradlew.bat test check --no-daemon` 100% 통과
+
+- [ ] `TASK-P06-DEV-02` 약물 그룹명 반영 Web Push 문구 개선 및 동시간대 그룹 단위 묶음(Bundled) 알림 발송 구현
+  - 우선순위: P1 | Phase: 06 | 담당: DEV | 선행 조건: `TASK-P06-DEV-01`
+  - 목표: [SRS.md](../docs/SRS.md) 5.8절 및 [API_SPEC.md](../docs/API_SPEC.md) 10.3절 명세에 따라 `IntakeNotificationBatchService`의 정시(`INTAKE_REMINDER`), 다시 알림(`INTAKE_SNOOZE_REMINDER`), 보호자 미복용(`CAREGIVER_MISSED_ALERT`) 3종 알림 발송 시 `Medication.groupName` 기반 문구(`"[그룹명 · 약품명]"`) 및 동시간대 프로필+그룹 단위 묶음 발송(`"[그룹명 · 대표약품명 외 N건]"`, 미분류 `groupName == null`은 개별 단건 발송)을 구현한다(`instructionsMemo` 미포함).
+  - 완료 기준 (DoD):
+    - 묶음 발송 시에도 묶음 내 모든 `IntakeLog`의 `reminderSent`/`snoozeReminderSent`/`MISSED` 상태 일괄 갱신 보장
+    - `public/sw.js` 하위 호환 대표 `data.intakeLogId`(`snoozeCount` 포함) 유지 및 확장 필드(`intakeLogIds`, `count`, `groupName`) 전달
+    - `IntakeNotificationBatchServiceTest` 단건/그룹묶음/미분류개별/3종알림 케이스 보강 및 `.\gradlew.bat test check --no-daemon` 100% 통과
+
+- [ ] `TASK-P06-DEV-03` 복수 시간대·다건 스케줄 원자적 일괄 등록 API(`POST /api/v1/profiles/{profileId}/schedules/batch`) 구현
+  - 우선순위: P2 | Phase: 06 | 담당: DEV | 선행 조건: `TASK-P06-PM-01` (완료)
+  - 목표: [API_SPEC.md](../docs/API_SPEC.md) 8.3절 명세에 따라 `IntakeScheduleController`·`IntakeScheduleService`에 `IntakeScheduleBatchCreateRequest`(`schedules`: 1~30건) 및 `IntakeScheduleBatchCreateResponse`를 구현하여 단일 `@Transactional` 경계에서 검증·생성하고 당일 `IntakeLog`를 일괄 보정한다(기존 단건 `POST .../schedules` 계약 유지).
+  - 완료 기준 (DoD):
+    - 요청 내 1건이라도 실패(`MEDICATION_NOT_FOUND`, `SCHEDULE_INVALID_CONFIG`) 시 전체 롤백 및 `EDITOR` 이상 권한 검증 완료
+    - `IntakeScheduleControllerTest`, `IntakeScheduleServiceTest` 보강 및 `.\gradlew.bat test check --no-daemon` 100% 통과
+
+### [QA / DevOps]
+
+- [ ] `TASK-P06-QA-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 E2E 회귀 및 DB 호환 검증
+  - 우선순위: P1 | Phase: 06 | 담당: QA_DEVOPS | 선행 조건: `TASK-P06-DEV-01`, `TASK-P06-DEV-02`, `TASK-P06-DEV-03`
+  - 목표: 약물 `groupName` CRUD·빈 문자열 해제·`?groupName=` 필터·`/medications/groups`·스케줄/체크리스트/통계 응답 전파, 3종 알림 그룹/묶음 Web Push 페이로드 및 로그 플래그 정합성, `/schedules/batch` 1건 오류 시 전체 롤백·RBAC, 기존 데이터 잔존 로컬 PostgreSQL `ddl-auto: update` 무오류 기동을 통합 E2E 검증한다.
+  - 완료 기준 (DoD):
+    - 신규 통합 테스트 포함 `.\gradlew.bat clean test check --no-daemon` 100% 통과(실패·건너뜀 0건)
+    - 기존 데이터 보유 로컬 PostgreSQL `bootRun` 기동 시 `group_name`·`idx_medications_profile_active_group` 무손실 반영 확인 및 결과 기록
 
 ### [PM]
 
-(대기 중인 작업 없음)
+- [ ] `TASK-P06-PM-02` Phase 06 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 `BACKEND_RECOMMENDATIONS.md` 최종 동기화
+  - 우선순위: P1 | Phase: 06 | 담당: PM | 선행 조건: `TASK-P06-QA-01`
+  - 목표: `TASK-P06-DEV-01~03` 및 `TASK-P06-QA-01` 완료 산출물 검수 후 39개 API 명세 실제 구현 일치 점검, `FEATURES.md`·`README.md` 릴리스 반영, `front/.md/docs/*` 최종 구현 완료 상태 갱신 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) `완료(Resolved)` 전환을 완료한다.
+  - 완료 기준 (DoD):
+    - `TASKS_PHASE_06.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
+    - `FEATURES.md`·`README.md` 및 `front/.md/docs/*` 4종(실존 파일·링크·UTF-8·CJK) 최종 무결성 검증 완료
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P06-PM-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 기획, `SRS`/`API_SPEC` 개정, WBS 등록 및 프론트 문서 동기화 (완료일: 2026-11-14)
+  - 핵심 결과: 프론트엔드 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md)를 검토·수용하여 `Medication.groupName`(최대 50자, 빈 문자열 해제, `?groupName=` 필터, `GET .../medications/groups`, 스케줄·체크리스트·통계 DTO 전파), 3종 Web Push `"[그룹명 · 약품명]"` 표기 및 동시간대 프로필+그룹 단위 묶음 발송(`sw.js` 대표 `intakeLogId` 호환), `POST .../schedules/batch`(1~30건 단일 트랜잭션, `P2`) 계약을 `SRS.md` v1.2.0 및 `API_SPEC.md` v1.2.0(39개 엔드포인트)에 확정 반영함. 또한 Phase 06 WBS(`DEV-01~03`, `QA-01`, `PM-02`)를 등록하고 `front/.md/docs/*` 4종(`API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`, `BACKEND_RECOMMENDATIONS.md`)을 Phase 01~05 완료/Phase 06 구현 대기 구분과 함께 동기화함.
+  - 검증 범위: 수정·신규 문서 8종 UTF-8 인코딩 및 CJK·치환문자(`U+FFFD`) 0건, 양방향 `API_SPEC.md` 일치·39개 엔드포인트 행·링크 실존 검증, `TASKS.md` `Recent Completions` 5개 제한 준수, `git status` 기준 제품 소스 코드 미수정 확인 완료.
+  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
 - [x] `TASK-P05-PM-02` Phase 05 다중 식약처 API · DUR 고도화 완료 검수 및 `FEATURES.md` 릴리스 반영 (완료일: 2026-11-13)
   - 핵심 결과: `TASK-P05-QA-01` 실응답·E2E 통과 결과 검수 후 37개 API 명세 및 실제 구현 세부 계약(`drugCacheId: null`, `@JsonInclude(NON_NULL)`, `dur-check` `consultationNotice` 2종 분기·`conflicts` 구조 등)을 `back/.md/docs/API_SPEC.md`·`front/.md/docs/*` 3종에 최종 동기화하고, `FEATURES.md` 기능 카탈로그/파일 링크 52종 및 `README.md` Phase 05 `(완료)` 로드맵을 릴리스 반영함.
@@ -53,11 +92,6 @@
   - 검증 범위: 수정 전 `phillog` 복제본(`phillog_repro`)에서 DDL 오류 및 `POST /api/v1/auth/signup` 500 재현 후, 수정본으로 복제 DB 및 실제 Docker `phillog`(`profiles` 40행·`drug_caches` 9행 보존) 기동 시 DDL 경고 0건·기본값 백필·회원가입/프로필/의약품 API 정상 응답 및 `DomainEntityMappingTest` Native `INSERT` 테스트 포함 전체 42개 테스트 클래스 179개 케이스 100% 통과 확인 완료.
   - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
 
-- [x] `TASK-P05-DEV-03` 검색 필터 확장, `POST .../medications/dur-check` 일괄 사전 체크 API 및 기존 API 연동 구현 (완료일: 2026-11-13, GitHub Issue #5)
-  - 핵심 결과: `DrugController` 검색 엔드포인트(`GET /api/v1/drugs/search`)에 `etcOtc`(`ALL`/`ETC`/`OTC`), `includeCanceled` 필터를 추가하고, `MedicationDrugInfoResponse`에 `etcOtcName`을 추가(하위 호환 유지)함. `DrugService.findDurCacheMapByItemSeqs` 배치 조회 헬퍼를 공용화하여 `MedicationService`의 등록·목록·상세·수정 전체 경로에 활성 약물 간 DUR 교차 경고를 N+1 없이 연동함. 또한 `POST /api/v1/profiles/{profileId}/medications/dur-check`(`VIEWER` 이상, `itemSeqs` 1~20건·`includeActiveMedications` 기본 `true`)를 구현해 신규 약물 상호 충돌 + 기존 활성 약물 충돌 + 단일 DUR/알레르기 경고 + `consultationNotice`를 반환함.
-  - 검증 범위: `DrugControllerTest`(5건), `MedicationControllerTest`(6건), `MedicationServiceTest`(11건) 확장 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 42개 테스트 클래스 175개 케이스 100% 통과(통과 175, 실패 0, 오류 0, 건너뜀 0) 확인 완료 (Phase 05 통합 E2E 회귀 및 실 OpenAPI 스모크 검증은 후속 `TASK-P05-QA-01`에서 진행).
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
-
 ---
 
 ## 4. Phase Archives (Phase별 보관 목록)
@@ -67,3 +101,4 @@
 - [Phase 03 완료 보관 기록 (TASKS_PHASE_03.md)](archive/TASKS_PHASE_03.md)
 - [Phase 04 완료 보관 기록 (TASKS_PHASE_04.md)](archive/TASKS_PHASE_04.md)
 - [Phase 05 완료 보관 기록 (TASKS_PHASE_05.md)](archive/TASKS_PHASE_05.md)
+- [Phase 06 완료 보관 기록 (TASKS_PHASE_06.md)](archive/TASKS_PHASE_06.md)
