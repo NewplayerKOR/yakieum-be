@@ -69,3 +69,25 @@
     - `IntakeNotificationBatchServiceTest`에 정시 묶음/미분류 개별/`Instant` 동등성·그룹 단건 케이스, Snooze 묶음(`max snoozeCount`) 케이스, 보호자 미복용 묶음·`MISSED` 일괄 전환·복용 메모 미노출 검증 3종을 추가하고, `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 `BUILD SUCCESSFUL in 25s` (`CLASSES=43, TESTS=190, FAILURES=0, ERRORS=0, SKIPPED=0`) 확인함.
   - 미실행/유의 사항:
     - 실 Web Push VAPID 단말 수신 E2E 확인은 후속 `TASK-P06-QA-01`에서 환경에 맞춰 추가 검증하며, 동일 브랜치에서 `TASK-P06-DEV-03` 일괄 스케줄 등록 구현이 이어서 진행됨.
+
+---
+
+- [x] `TASK-P06-DEV-03` 복수 시간대·다건 스케줄 원자적 일괄 등록 API(`POST /api/v1/profiles/{profileId}/schedules/batch`) 구현
+  - 우선순위: P2
+  - Phase: 06
+  - 담당: DEV
+  - 선행 조건: `TASK-P06-PM-01`
+  - 완료일: 2026-11-14
+  - GitHub Issue: `#12` (`feat/phase06-dev-01-03` 브랜치)
+  - 목표: 복수 시간대·다건 스케줄(`1`~`30`건)을 단일 `@Transactional` 경계에서 원자적으로 검증·등록하고 당일 `IntakeLog`를 일괄 보정 생성한다(1건이라도 실패 시 전체 롤백, 기존 단건 `POST .../schedules` 계약 유지).
+  - 구현 결과:
+    - **요청/응답 DTO (`IntakeScheduleBatchCreateRequest`, `IntakeScheduleBatchCreateResponse`)**: `@NotEmpty`, `@Size(min = 1, max = 30)`, `@Valid` 항목 검증 및 `createdCount`·`schedules`(`IntakeScheduleResponse` 목록, `medicationGroupName` 포함) 응답 구조 구현.
+    - **서비스·컨트롤러 (`IntakeScheduleService`, `IntakeScheduleController`)**:
+      - 기존 `createSchedule`의 약물 조회·유효성 검증·엔티티 조립·`IntakeLog` 생성 로직을 `findProfileMedicationOrThrow`, `prepareScheduleEntity`, `buildPendingIntakeLog` 공용 헬퍼로 추출해 로직 중복 제거 및 단건 계약 100% 유지.
+      - `@Transactional createSchedulesBatch`: `EDITOR` 이상 권한 검증 및 건수(`1`~`30`건) 방어 검증 후, `medicationCache`로 동일 `medicationId` 중복 조회를 방지하면서 전 항목을 선행 검증·조립하고(`MEDICATION_NOT_FOUND` / `SCHEDULE_INVALID_CONFIG` 시 저장 전 예외 및 전체 롤백), 통과 시 `intakeScheduleRepository.saveAll` 및 당일 유효 스케줄 대상 `intakeLogRepository.saveAll` 일괄 보정 수행.
+      - `POST /api/v1/profiles/{profileId}/schedules/batch` (`201 Created`, `"복약 스케줄 N건이 일괄 등록되었습니다."`) 매핑 추가.
+  - 검증 범위 및 결과:
+    - `IntakeScheduleServiceTest`(일괄 등록·동일 약물 조회 재사용·당일 유효 로그 선별 보정, 약물 미존재/설정 오류 시 `saveAll` 미호출, 30건 초과 `COMMON_INVALID_INPUT`), `IntakeScheduleControllerTest`(201 응답, 0건/31건 400 Bean Validation, 서비스 예외 매핑), `DrugMedicationScheduleIntakeIntegrationTest`(실제 DB·보안 컨텍스트에서 `VIEWER` 403 차단, 1건 실패 시 부분 저장 0건 원자적 롤백, 정상 2건 일괄 생성·당일 체크리스트 2건 보정·`medicationGroupName` 전파) 보강.
+    - `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 `BUILD SUCCESSFUL in 25s` (`CLASSES=43, TESTS=197, FAILURES=0, ERRORS=0, SKIPPED=0`) 확인함.
+  - 미실행/유의 사항:
+    - Phase 06 개발 일감(`DEV-01`~`DEV-03`)이 단일 브랜치(`feat/phase06-dev-01-03`)에서 모두 구현되었으며, QA 종합 E2E 회귀 및 로컬 실 PostgreSQL 기동·문서 최종 동기화는 후속 `TASK-P06-QA-01` 및 `TASK-P06-PM-02`에서 수행한다.

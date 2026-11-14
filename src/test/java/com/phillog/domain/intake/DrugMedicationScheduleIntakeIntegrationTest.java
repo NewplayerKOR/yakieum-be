@@ -806,6 +806,137 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 				.andExpect(jsonPath("$.data.logs[0].status").value("TAKEN"));
 	}
 
+	@Test
+	@DisplayName("Phase 06 통합: 스케줄 일괄 등록 원자적 롤백(1건 실패 시 전체 미저장)·다건 일괄 생성·VIEWER 403 권한 제어를 검증한다")
+	void scheduleBatchCreateAtomicRollbackAndSuccess() throws Exception {
+		String ownerToken = signupAndGetAccessToken("batch-owner@phillog.com", "일괄등록소유자");
+		String viewerToken = signupAndGetAccessToken("batch-viewer@phillog.com", "조회자");
+
+		MvcResult profileResult = mockMvc.perform(post("/api/v1/profiles")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "name": "자녀",
+								  "relationship": "CHILD"
+								}
+								"""))
+				.andExpect(status().isCreated())
+				.andReturn();
+		Long profileId = readLong(profileResult, "$.data.profileId");
+
+		inviteAndAccept(ownerToken, viewerToken, profileId, "VIEWER");
+
+		MvcResult medResult = mockMvc.perform(post("/api/v1/profiles/{profileId}/medications", profileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "displayName": "코싹정",
+								  "groupName": "비염약",
+								  "dosageAmount": 1,
+								  "dosageUnit": "TABLET"
+								}
+								"""))
+				.andExpect(status().isCreated())
+				.andReturn();
+		Long medicationId = readLong(medResult, "$.data.medicationId");
+		LocalDate today = LocalDate.now(SEOUL_ZONE);
+
+		// 1. VIEWER 권한 차단 (403 PROFILE_ACCESS_DENIED)
+		mockMvc.perform(post("/api/v1/profiles/{profileId}/schedules/batch", profileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "schedules": [
+								    {
+								      "medicationId": %d,
+								      "scheduleType": "TIME_SLOT",
+								      "timeSlot": "MORNING",
+								      "mealTiming": "AFTER_MEAL",
+								      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+								      "startDate": "%s",
+								      "alarmEnabled": true
+								    }
+								  ]
+								}
+								""".formatted(medicationId, today)))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("PROFILE_ACCESS_DENIED"));
+
+		// 2. 원자적 롤백: 1건 정상 + 2번째 약물 미존재(999999) 시 부분 저장 0건 보장
+		mockMvc.perform(post("/api/v1/profiles/{profileId}/schedules/batch", profileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "schedules": [
+								    {
+								      "medicationId": %d,
+								      "scheduleType": "TIME_SLOT",
+								      "timeSlot": "MORNING",
+								      "mealTiming": "AFTER_MEAL",
+								      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+								      "startDate": "%s",
+								      "alarmEnabled": true
+								    },
+								    {
+								      "medicationId": 999999,
+								      "scheduleType": "TIME_SLOT",
+								      "timeSlot": "DINNER",
+								      "mealTiming": "AFTER_MEAL",
+								      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+								      "startDate": "%s",
+								      "alarmEnabled": true
+								    }
+								  ]
+								}
+								""".formatted(medicationId, today, today)))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("MEDICATION_NOT_FOUND"));
+
+		assertThat(intakeScheduleRepository.findAllWithMedicationByProfileId(profileId)).isEmpty();
+		assertThat(intakeLogRepository.findAllWithDetailsByProfileIdAndScheduledDate(profileId, today)).isEmpty();
+
+		// 3. 정상 다건 일괄 등록 -> 스케줄 2건 및 당일 체크리스트 PENDING 2건 생성 + medicationGroupName 전파
+		mockMvc.perform(post("/api/v1/profiles/{profileId}/schedules/batch", profileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "schedules": [
+								    {
+								      "medicationId": %d,
+								      "scheduleType": "TIME_SLOT",
+								      "timeSlot": "MORNING",
+								      "mealTiming": "AFTER_MEAL",
+								      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+								      "startDate": "%s",
+								      "alarmEnabled": true
+								    },
+								    {
+								      "medicationId": %d,
+								      "scheduleType": "TIME_SLOT",
+								      "timeSlot": "DINNER",
+								      "mealTiming": "AFTER_MEAL",
+								      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+								      "startDate": "%s",
+								      "alarmEnabled": true
+								    }
+								  ]
+								}
+								""".formatted(medicationId, today, medicationId, today)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.createdCount").value(2))
+				.andExpect(jsonPath("$.data.schedules.length()").value(2))
+				.andExpect(jsonPath("$.data.schedules[0].medicationGroupName").value("비염약"))
+				.andExpect(jsonPath("$.data.schedules[1].medicationGroupName").value("비염약"));
+
+		assertThat(intakeScheduleRepository.findAllWithMedicationByProfileId(profileId)).hasSize(2);
+		assertThat(intakeLogRepository.findAllWithDetailsByProfileIdAndScheduledDate(profileId, today)).hasSize(2);
+	}
+
 	private String signupAndGetAccessToken(String email, String name) throws Exception {
 		MvcResult result = mockMvc.perform(post("/api/v1/auth/signup")
 						.contentType(MediaType.APPLICATION_JSON)

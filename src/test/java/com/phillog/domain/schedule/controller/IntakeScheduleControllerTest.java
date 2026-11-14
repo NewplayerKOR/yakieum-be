@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.phillog.domain.schedule.dto.IntakeScheduleBatchCreateRequest;
+import com.phillog.domain.schedule.dto.IntakeScheduleBatchCreateResponse;
 import com.phillog.domain.schedule.dto.IntakeScheduleCreateRequest;
 import com.phillog.domain.schedule.dto.IntakeScheduleResponse;
 import com.phillog.domain.schedule.dto.IntakeScheduleUpdateRequest;
@@ -28,6 +30,7 @@ import com.phillog.global.security.JwtAuthenticationFilter;
 import com.phillog.global.security.JwtTokenProvider;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -191,5 +194,126 @@ class IntakeScheduleControllerTest {
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.success").value(true));
+	}
+
+	@Test
+	@DisplayName("POST /api/v1/profiles/{profileId}/schedules/batch 호출 시 201 Created와 createdCount·schedules를 반환한다")
+	void createSchedulesBatchReturns201() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		IntakeScheduleResponse morning = new IntakeScheduleResponse(
+				301L, 12L, 201L, "해열진통제 (타이레놀 500mg)", "해열·진통약",
+				ScheduleType.TIME_SLOT, TimeSlot.MORNING, MealTiming.AFTER_MEAL, LocalTime.of(8, 0), null,
+				List.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"),
+				LocalDate.of(2026, 11, 14), LocalDate.of(2026, 11, 28), true, true
+		);
+		IntakeScheduleResponse dinner = new IntakeScheduleResponse(
+				302L, 12L, 201L, "해열진통제 (타이레놀 500mg)", "해열·진통약",
+				ScheduleType.TIME_SLOT, TimeSlot.DINNER, MealTiming.AFTER_MEAL, LocalTime.of(18, 30), null,
+				List.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"),
+				LocalDate.of(2026, 11, 14), LocalDate.of(2026, 11, 28), true, true
+		);
+		when(intakeScheduleService.createSchedulesBatch(eq(1L), eq(12L), any(IntakeScheduleBatchCreateRequest.class)))
+				.thenReturn(IntakeScheduleBatchCreateResponse.of(List.of(morning, dinner)));
+
+		String requestBody = """
+				{
+				  "schedules": [
+				    {
+				      "medicationId": 201,
+				      "scheduleType": "TIME_SLOT",
+				      "timeSlot": "MORNING",
+				      "mealTiming": "AFTER_MEAL",
+				      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+				      "startDate": "2026-11-14",
+				      "endDate": "2026-11-28",
+				      "alarmEnabled": true
+				    },
+				    {
+				      "medicationId": 201,
+				      "scheduleType": "TIME_SLOT",
+				      "timeSlot": "DINNER",
+				      "mealTiming": "AFTER_MEAL",
+				      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+				      "startDate": "2026-11-14",
+				      "endDate": "2026-11-28",
+				      "alarmEnabled": true
+				    }
+				  ]
+				}
+				""";
+
+		mockMvc.perform(post("/api/v1/profiles/12/schedules/batch")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestBody))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.message").value("복약 스케줄 2건이 일괄 등록되었습니다."))
+				.andExpect(jsonPath("$.data.createdCount").value(2))
+				.andExpect(jsonPath("$.data.schedules.length()").value(2))
+				.andExpect(jsonPath("$.data.schedules[0].scheduleId").value(301))
+				.andExpect(jsonPath("$.data.schedules[0].medicationGroupName").value("해열·진통약"))
+				.andExpect(jsonPath("$.data.schedules[1].scheduleId").value(302));
+	}
+
+	@Test
+	@DisplayName("POST /api/v1/profiles/{profileId}/schedules/batch 호출 시 빈 배열 또는 30건 초과는 400 COMMON_INVALID_INPUT을 반환한다")
+	void createSchedulesBatchRejectsEmptyAndOverLimit() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+
+		mockMvc.perform(post("/api/v1/profiles/12/schedules/batch")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"schedules\": []}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("COMMON_INVALID_INPUT"));
+
+		String itemJson = """
+				{
+				  "medicationId": 201,
+				  "scheduleType": "TIME_SLOT",
+				  "timeSlot": "MORNING",
+				  "mealTiming": "AFTER_MEAL",
+				  "startDate": "2026-11-14"
+				}
+				""";
+		String thirtyOneItems = "{\"schedules\": [" + String.join(",", Collections.nCopies(31, itemJson)) + "]}";
+
+		mockMvc.perform(post("/api/v1/profiles/12/schedules/batch")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(thirtyOneItems))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("COMMON_INVALID_INPUT"));
+	}
+
+	@Test
+	@DisplayName("POST /api/v1/profiles/{profileId}/schedules/batch 호출 시 서비스 예외가 전파되면 표준 에러 코드를 반환한다")
+	void createSchedulesBatchPropagatesBusinessException() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		when(intakeScheduleService.createSchedulesBatch(eq(1L), eq(12L), any(IntakeScheduleBatchCreateRequest.class)))
+				.thenThrow(new BusinessException(ErrorCode.MEDICATION_NOT_FOUND));
+
+		String requestBody = """
+				{
+				  "schedules": [
+				    {
+				      "medicationId": 999,
+				      "scheduleType": "TIME_SLOT",
+				      "timeSlot": "MORNING",
+				      "mealTiming": "AFTER_MEAL",
+				      "startDate": "2026-11-14"
+				    }
+				  ]
+				}
+				""";
+
+		mockMvc.perform(post("/api/v1/profiles/12/schedules/batch")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestBody))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.success").value(false))
+				.andExpect(jsonPath("$.code").value("MEDICATION_NOT_FOUND"));
 	}
 }

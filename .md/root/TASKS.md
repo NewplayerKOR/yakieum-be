@@ -23,17 +23,12 @@
 
 ### [DEV]
 
-- [ ] `TASK-P06-DEV-03` 복수 시간대·다건 스케줄 원자적 일괄 등록 API(`POST /api/v1/profiles/{profileId}/schedules/batch`) 구현
-  - 우선순위: P2 | Phase: 06 | 담당: DEV | 선행 조건: `TASK-P06-PM-01` (완료)
-  - 목표: [API_SPEC.md](../docs/API_SPEC.md) 8.3절 명세에 따라 `IntakeScheduleController`·`IntakeScheduleService`에 `IntakeScheduleBatchCreateRequest`(`schedules`: 1~30건) 및 `IntakeScheduleBatchCreateResponse`를 구현하여 단일 `@Transactional` 경계에서 검증·생성하고 당일 `IntakeLog`를 일괄 보정한다(기존 단건 `POST .../schedules` 계약 유지).
-  - 완료 기준 (DoD):
-    - 요청 내 1건이라도 실패(`MEDICATION_NOT_FOUND`, `SCHEDULE_INVALID_CONFIG`) 시 전체 롤백 및 `EDITOR` 이상 권한 검증 완료
-    - `IntakeScheduleControllerTest`, `IntakeScheduleServiceTest` 보강 및 `.\gradlew.bat test check --no-daemon` 100% 통과
+(현재 대기 중인 DEV 작업 없음)
 
 ### [QA / DevOps]
 
 - [ ] `TASK-P06-QA-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 E2E 회귀 및 DB 호환 검증
-  - 우선순위: P1 | Phase: 06 | 담당: QA_DEVOPS | 선행 조건: `TASK-P06-DEV-01`, `TASK-P06-DEV-02`, `TASK-P06-DEV-03`
+  - 우선순위: P1 | Phase: 06 | 담당: QA_DEVOPS | 선행 조건: `TASK-P06-DEV-01`, `TASK-P06-DEV-02`, `TASK-P06-DEV-03` (완료)
   - 목표: 약물 `groupName` CRUD·빈 문자열 해제·`?groupName=` 필터·`/medications/groups`·스케줄/체크리스트/통계 응답 전파, 3종 알림 그룹/묶음 Web Push 페이로드 및 로그 플래그 정합성, `/schedules/batch` 1건 오류 시 전체 롤백·RBAC, 기존 데이터 잔존 로컬 PostgreSQL `ddl-auto: update` 무오류 기동을 통합 E2E 검증한다.
   - 완료 기준 (DoD):
     - 신규 통합 테스트 포함 `.\gradlew.bat clean test check --no-daemon` 100% 통과(실패·건너뜀 0건)
@@ -51,6 +46,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P06-DEV-03` 복수 시간대·다건 스케줄 원자적 일괄 등록 API(`POST /api/v1/profiles/{profileId}/schedules/batch`) 구현 (완료일: 2026-11-14, GitHub Issue #12)
+  - 핵심 결과: `IntakeScheduleBatchCreateRequest`(1~30건 검증)·`IntakeScheduleBatchCreateResponse`를 신설하고, `IntakeScheduleService` 공용 헬퍼(`findProfileMedicationOrThrow`, `prepareScheduleEntity`, `buildPendingIntakeLog`) 기반 단일 `@Transactional` `createSchedulesBatch` 및 `IntakeScheduleController` `@PostMapping("/batch")` 엔드포인트를 구현함. 전 항목 선행 검증 후 `saveAll`·당일 `IntakeLog` 일괄 보정을 수행해 1건 실패 시 부분 저장 없이 전체 롤백을 보장함.
+  - 검증 범위: `IntakeScheduleServiceTest` 3건·`IntakeScheduleControllerTest` 3건·`DrugMedicationScheduleIntakeIntegrationTest` 1건(`VIEWER` 403·원자적 롤백·2건 일괄 생성) 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 197개 케이스 100% 통과(통과 197, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
 - [x] `TASK-P06-DEV-02` 약물 그룹명 반영 Web Push 문구 개선 및 동시간대 그룹 단위 묶음(Bundled) 알림 발송 구현 (완료일: 2026-11-14, GitHub Issue #11)
   - 핵심 결과: `IntakeNotificationBatchService`에 `partitionLogsByGroup`·`buildNotificationPayload`·`buildMedicationLabel` 공용 헬퍼를 도입하여 정시(`INTAKE_REMINDER`)·보호자 미복용(`CAREGIVER_MISSED_ALERT`)은 `(profileId, scheduledDateTime.toInstant(), groupName)`, 다시 알림(`INTAKE_SNOOZE_REMINDER`)은 `(profileId, groupName)` 기준으로 동시간대·그룹 단위 묶음 발송(`"[그룹명 · 대표약품명 외 N-1건]"`, 단건 `"[그룹명 · 약품명]"`, 미분류 개별 `"[약품명]"`, `instructionsMemo` 제외)을 구현하고 묶음 내 전체 `IntakeLog` 상태 플래그 일괄 갱신 및 `sw.js` 호환 `WebPushPayload.data`(`intakeLogId`, `intakeLogIds`, `count`, `groupName`, 최대 `snoozeCount`)를 적용함.
@@ -70,11 +70,6 @@
 - [x] `TASK-P05-PM-02` Phase 05 다중 식약처 API · DUR 고도화 완료 검수 및 `FEATURES.md` 릴리스 반영 (완료일: 2026-11-13)
   - 핵심 결과: `TASK-P05-QA-01` 실응답·E2E 통과 결과 검수 후 37개 API 명세 및 실제 구현 세부 계약(`drugCacheId: null`, `@JsonInclude(NON_NULL)`, `dur-check` `consultationNotice` 2종 분기·`conflicts` 구조 등)을 `back/.md/docs/API_SPEC.md`·`front/.md/docs/*` 3종에 최종 동기화하고, `FEATURES.md` 기능 카탈로그/파일 링크 52종 및 `README.md` Phase 05 `(완료)` 로드맵을 릴리스 반영함.
   - 검증 범위: 수정 문서 9종 UTF-8·CJK 오염 0건, 양방향 `API_SPEC.md` 본문 일치(`Compare-Object`)·37개 엔드포인트 행·`FEATURES.md` Java 파일 52종 및 `archive/TASKS_PHASE_01~05.md` 실존 검증(`MISSING 0건`), `TASKS.md` `Recent Completions` 5개 제한 준수, `git status` 소스 코드 미수정 확인 완료.
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
-
-- [x] `TASK-P05-QA-01` 다중 식약처 OpenAPI 통합 검색·DUR 교차검증·임부금기·사전체크 E2E 회귀 검증 (완료일: 2026-11-13)
-  - 핵심 결과: `Phase05MultiApiDurSafetyIntegrationTest` 3개 시나리오 작성 및 `TASK-P05-DEV-04`·`TASK-P05-DEV-05` 수정 병합 후 `.\gradlew.bat clean test check --no-daemon` 전체 **43개 테스트 클래스 / 182개 케이스 100% 통과**(실패·오류·건너뜀 0건) 확인함.
-  - 검증 범위: 기존 데이터 잔존 기본 로컬 `phillog` DB(`profiles` 41행, `drug_caches` 15행) 대상 `bootRun` 기동 시 DDL 경고·오류 0건 및 `.env` 실 공공데이터 OpenAPI 키 기반 검색/Redis 캐시(`9ms`)·상세 동기화(`PERMIT_INFO`/`EASY_DRUG`/`HYBRID`)·임부금기(`DANGER`)·`dur-check` 교차검증·미존재 `999999999` DUR 무오염(`404`)·비표준 JSON `502` 차단 회귀 E2E 검증 완료함.
   - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
 
 ---
