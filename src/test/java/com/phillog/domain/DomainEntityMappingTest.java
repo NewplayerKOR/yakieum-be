@@ -377,7 +377,6 @@ class DomainEntityMappingTest {
 		DrugCache loadedDrug = drugCacheRepository.findByItemSeq("202600999").orElseThrow();
 		assertThat(loadedDrug.getDataSource()).isEqualTo(DrugDataSource.EASY_DRUG);
 	}
-
 	@Test
 	@DisplayName("Medication.groupName 영속화 및 프로필별 고유 그룹명 조회 쿼리(activeOnly 분기·공백 제외·오름차순)를 검증한다")
 	void saveMedicationGroupNameAndQueryDistinctGroups() {

@@ -125,7 +125,6 @@
     - `MfdsResponseSupportTest`, `MfdsEasyDrugClientTest`, `DrugServiceTest` 비표준 게이트웨이 JSON(`{}`, `OpenAPI_ServiceResponse`, `resultCode` 누락 `header`, `body` 누락 `"00"` 응답 등) 및 DUR 시퀀스 선점 차단 테스트 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 **42개 테스트 클래스 / 179개 테스트 케이스 100% 통과**(`failures=0, errors=0, skipped=0`) 확인.
   - 미실행/유의 사항:
     - 실제 공공데이터 게이트웨이 간헐적 비표준 응답은 장애 재발 시점에 운영/스모크 로그를 통해 간접 확인.
-
 ---
 
 - [x] `TASK-P05-QA-01` 다중 식약처 OpenAPI 통합 검색·DUR 교차검증·임부금기·사전체크 E2E 회귀 검증 (완료일: 2026-11-13)
