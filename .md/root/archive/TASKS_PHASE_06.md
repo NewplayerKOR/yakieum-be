@@ -28,3 +28,23 @@
     - 수정·신규 문서 8종(`SRS.md`, `back/.md/docs/API_SPEC.md`, `front/.md/docs/API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`, `BACKEND_RECOMMENDATIONS.md`, `TASKS.md`, `archive/TASKS_PHASE_06.md`) 대상 UTF-8 인코딩 및 CJK·치환문자(`U+FFFD`) `0건` 검증, `API_SPEC.md` 양방향 본문 비교(프론트용 `FRONTEND_HANDOFF.md` 참조 3행 외 완전 일치) 및 39개 엔드포인트 요약표 행 수 검증, 전체 상대/파일 링크 실존 검증, `TASKS.md` `Recent Completions` 5개 제한 준수 및 `PM.md` 소스 코드(`.java`/`.ts`) 미수정(`git status` 확인) 검증 완료.
   - 미실행/유의 사항:
     - 본 작업은 PM 사전 계약·기획 및 WBS 할당 작업이므로 Java 제품 코드 수정 및 Gradle 빌드·테스트는 수행하지 않았으며, 백엔드 구현·단위/통합 테스트·DB 호환 검증은 후속 `TASK-P06-DEV-01`~`03` 및 `TASK-P06-QA-01`에서 수행한다.
+
+---
+
+- [x] `TASK-P06-DEV-01` 약물 그룹화(`Medication.groupName`) 모델·CRUD·필터·고유 목록 및 스케줄/체크리스트/통계 응답 전파 구현
+  - 우선순위: P1
+  - Phase: 06
+  - 담당: DEV
+  - 선행 조건: `TASK-P06-PM-01`
+  - 완료일: 2026-11-14
+  - GitHub Issue: `#10` (`feat/phase06-dev-01-03` 브랜치)
+  - 목표: 약물 엔티티에 선택적 그룹명(`groupName`)을 도입하고, 등록/수정/조회/필터링/고유 목록 조회 API와 스케줄·체크리스트·통계 응답까지 일관되게 전파한다.
+  - 구현 결과:
+    - **엔티티·리포지토리 (`Medication`, `MedicationRepository`)**: `medications.group_name`(`VARCHAR(50)`, nullable) 및 복합 인덱스 `idx_medications_profile_active_group(profile_id, active, group_name)` 추가, `patchGroupName(String)` 공백 정규화(`trim()` 후 빈 문자열이면 `null`) 구현, 활성/전체 고유 그룹명 `DISTINCT` 정렬 조회 쿼리(`findDistinctGroupNamesByProfileIdAndActiveTrue`, `findDistinctGroupNamesByProfileId`) 추가.
+    - **DTO·서비스·컨트롤러 (`MedicationCreateRequest`, `MedicationUpdateRequest`, `MedicationResponse`, `MedicationService`, `MedicationController`)**: `@Size(max = 50)` 검증 및 등록/부분수정(`null` 미전달 시 유지, `""`/공백 전달 시 `null` 해제) 지원, `GET /api/v1/profiles/{profileId}/medications?groupName=` 필터링(공백/빈 문자열 `groupName=""`은 미지정 약물 필터, 미필터 활성 풀 `activePeersPool` 보존으로 DUR 교차 경고 누락 방지), `GET /api/v1/profiles/{profileId}/medications/groups?activeOnly=` 고유 그룹 목록 엔드포인트 구현.
+    - **하위 도메인 응답 전파 (`IntakeScheduleResponse`, `IntakeLogItemResponse`, `MedicationAdherenceResponse`, `IntakeStatisticsService`)**: 스케줄 응답 `medicationGroupName`, 복약 기록 응답 `medicationGroupName`, 복약 순응도 통계 응답 `groupName` 전파 완료.
+  - 검증 범위 및 결과:
+    - 9개 테스트 파일(`DomainEntityMappingTest`, `MedicationServiceTest`, `MedicationControllerTest`, `IntakeScheduleServiceTest`, `IntakeScheduleControllerTest`, `IntakeLogServiceTest`, `IntakeLogControllerTest`, `IntakeStatisticsServiceTest`, `IntakeStatisticsControllerTest`) 보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 `BUILD SUCCESSFUL in 25s` (`CLASSES=43, TESTS=187, FAILURES=0, ERRORS=0, SKIPPED=0`).
+    - 운영 스키마 기반 복제 PostgreSQL(`phillog_p06_verify`, `medications` 33건, `group_name` 삭제 상태) 대상 `bootJar` `ddl-auto=update` 부팅 검증 결과 3.955초 기동 성공(`BOOT_STARTED=True`), 기존 33건 데이터 손실 0건 및 `group_name character varying(50)`·`idx_medications_profile_active_group` 생성 확인.
+  - 미실행/유의 사항:
+    - 실환경 배포 DB에서 기존에 다른 스키마/데이터 변동이 있는 경우 최종 배포 직전 마이그레이션 점검 필요; 이후 묶음 Web Push(`TASK-P06-DEV-02`) 및 일괄 스케줄 등록(`TASK-P06-DEV-03`)이 동일 브랜치에서 순차 구현됨.

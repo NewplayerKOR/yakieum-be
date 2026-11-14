@@ -33,7 +33,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 프로필별 복용 약물(Medication) CRUD, 잔여 수량, DUR 교차 경고 및 다건 사전 점검 서비스 (SRS.md 4.5, 5.2, 5.6절, API_SPEC.md 7.1~7.3절).
+ * 프로필별 복용 약물(Medication) CRUD, 잔여 수량, DUR 교차 경고 및 다건 사전 점검 서비스 (SRS.md 4.5, 5.2, 5.6, 5.8절, API_SPEC.md 7.1~7.4절).
  */
 @Service
 @RequiredArgsConstructor
@@ -66,19 +66,16 @@ public class MedicationService {
 			drugCache = drugService.getOrSyncDrugCacheByItemSeq(request.itemSeq().trim());
 		}
 
-		String normalizedInstructionsMemo = (request.instructionsMemo() != null && !request.instructionsMemo().isBlank())
-				? request.instructionsMemo().trim()
-				: null;
-
 		Medication medication = Medication.builder()
 				.profile(profile)
 				.drugCache(drugCache)
 				.displayName(request.displayName().trim())
+				.groupName(normalizeNullableText(request.groupName()))
 				.dosageAmount(request.dosageAmount())
 				.dosageUnit(request.dosageUnit())
 				.totalQuantity(request.totalQuantity())
 				.remainingQuantity(request.remainingQuantity())
-				.instructionsMemo(normalizedInstructionsMemo)
+				.instructionsMemo(normalizeNullableText(request.instructionsMemo()))
 				.active(true)
 				.build();
 
@@ -88,28 +85,65 @@ public class MedicationService {
 	}
 
 	/**
-	 * 특정 프로필의 복용 약물 목록을 조회한다 (GET /api/v1/profiles/{profileId}/medications?activeOnly=true).
+	 * 특정 프로필의 복용 약물 목록을 조회한다 (GET /api/v1/profiles/{profileId}/medications?activeOnly=true&groupName=...).
 	 */
-	public List<MedicationResponse> getMedications(Long userId, Long profileId, boolean activeOnly) {
+	public List<MedicationResponse> getMedications(
+			Long userId,
+			Long profileId,
+			boolean activeOnly,
+			String groupName
+	) {
 		Profile profile = profileAccessValidator.validateViewerOrAbove(profileId, userId).profile();
 
 		List<Medication> medications = activeOnly
-				? medicationRepository.findAllWithDrugCacheByProfileIdAndActive(profileId, true)
-				: medicationRepository.findAllWithDrugCacheByProfileId(profileId);
-		if (medications == null || medications.isEmpty()) {
+				? safeList(medicationRepository.findAllWithDrugCacheByProfileIdAndActive(profileId, true))
+				: safeList(medicationRepository.findAllWithDrugCacheByProfileId(profileId));
+		if (medications.isEmpty()) {
 			return List.of();
 		}
 
+		// groupName 필터 여부와 무관하게 DUR 교차 경고는 프로필 전체 활성 약물(active = true) 기준으로 평가한다.
 		List<Medication> activePeersPool = activeOnly
 				? medications
 				: medications.stream().filter(Medication::isActive).toList();
-		Map<String, DrugDurCache> durCacheMap = loadDurCacheMapForMedications(medications);
+		if (activePeersPool.isEmpty() && !activeOnly) {
+			activePeersPool = List.of();
+		}
 
-		return medications.stream()
+		List<Medication> targetMedications = filterMedicationsByGroupName(medications, groupName);
+		if (targetMedications.isEmpty()) {
+			return List.of();
+		}
+
+		List<Medication> durLookupTargets = new ArrayList<>(targetMedications.size() + activePeersPool.size());
+		durLookupTargets.addAll(targetMedications);
+		durLookupTargets.addAll(activePeersPool);
+		Map<String, DrugDurCache> durCacheMap = loadDurCacheMapForMedications(durLookupTargets);
+
+		List<Medication> finalActivePeersPool = activePeersPool;
+		return targetMedications.stream()
 				.map(medication -> MedicationResponse.of(
 						medication,
-						evaluateSingleWithPeers(medication, profile, activePeersPool, durCacheMap)
+						evaluateSingleWithPeers(medication, profile, finalActivePeersPool, durCacheMap)
 				))
+				.toList();
+	}
+
+	/**
+	 * 특정 프로필의 약물 고유 그룹명 목록을 중복 제거·오름차순 정렬하여 조회한다 (GET /api/v1/profiles/{profileId}/medications/groups).
+	 */
+	public List<String> getMedicationGroups(Long userId, Long profileId, boolean activeOnly) {
+		profileAccessValidator.validateViewerOrAbove(profileId, userId);
+
+		List<String> rawGroups = activeOnly
+				? medicationRepository.findDistinctGroupNamesByProfileIdAndActiveTrue(profileId)
+				: medicationRepository.findDistinctGroupNamesByProfileId(profileId);
+
+		return safeList(rawGroups).stream()
+				.filter(MedicationService::hasText)
+				.map(String::trim)
+				.distinct()
+				.sorted()
 				.toList();
 	}
 
@@ -154,6 +188,7 @@ public class MedicationService {
 				request.instructionsMemo(),
 				request.active()
 		);
+		medication.patchGroupName(request.groupName());
 
 		if (Boolean.FALSE.equals(request.active())) {
 			deactivateLinkedSchedules(medicationId);
@@ -473,5 +508,27 @@ public class MedicationService {
 
 	private static boolean hasText(String value) {
 		return value != null && !value.isBlank();
+	}
+
+	private static String normalizeNullableText(String value) {
+		return hasText(value) ? value.trim() : null;
+	}
+
+	private static List<Medication> filterMedicationsByGroupName(
+			List<Medication> medications,
+			String groupName
+	) {
+		if (groupName == null) {
+			return medications;
+		}
+		if (groupName.isBlank()) {
+			return medications.stream()
+					.filter(med -> med.getGroupName() == null)
+					.toList();
+		}
+		String normalizedGroup = groupName.trim();
+		return medications.stream()
+				.filter(med -> normalizedGroup.equals(med.getGroupName()))
+				.toList();
 	}
 }

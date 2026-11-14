@@ -69,6 +69,7 @@ class IntakeStatisticsServiceTest {
 		medA = Medication.builder()
 				.profile(profile)
 				.displayName("타이레놀 500mg")
+				.groupName("해열·진통약")
 				.dosageAmount(BigDecimal.ONE)
 				.dosageUnit(DosageUnit.TABLET)
 				.build();
@@ -164,8 +165,10 @@ class IntakeStatisticsServiceTest {
 
 		assertThat(response.byMedication()).hasSize(2);
 		assertThat(response.byMedication().get(0).medicationId()).isEqualTo(201L);
+		assertThat(response.byMedication().get(0).groupName()).isEqualTo("해열·진통약");
 		assertThat(response.byMedication().get(0).adherenceRate()).isEqualTo(100.0);
 		assertThat(response.byMedication().get(1).medicationId()).isEqualTo(202L);
+		assertThat(response.byMedication().get(1).groupName()).isNull();
 		assertThat(response.byMedication().get(1).missedCount()).isEqualTo(1);
 		assertThat(response.byMedication().get(1).adherenceRate()).isEqualTo(33.3);
 	}

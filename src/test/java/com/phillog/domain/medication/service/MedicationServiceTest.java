@@ -99,6 +99,7 @@ class MedicationServiceTest {
 		MedicationCreateRequest request = new MedicationCreateRequest(
 				"202106092",
 				"해열진통제 (타이레놀 500mg)",
+				"  해열·진통약  ",
 				new BigDecimal("1.00"),
 				DosageUnit.TABLET,
 				new BigDecimal("30.00"),
@@ -115,6 +116,7 @@ class MedicationServiceTest {
 		assertThat(response.drugInfo().itemSeq()).isEqualTo("202106092");
 		assertThat(response.drugInfo().etcOtcName()).isEqualTo("일반의약품");
 		assertThat(response.displayName()).isEqualTo("해열진통제 (타이레놀 500mg)");
+		assertThat(response.groupName()).isEqualTo("해열·진통약");
 		assertThat(response.lowStockWarning()).isFalse();
 		assertThat(response.active()).isTrue();
 		assertThat(response.warnings())
@@ -167,7 +169,7 @@ class MedicationServiceTest {
 				.thenReturn(Map.of("200001234", lipitorDur));
 
 		MedicationCreateRequest request = new MedicationCreateRequest(
-				"200001234", "리피토 10mg", BigDecimal.ONE, DosageUnit.TABLET, null, null, null
+				"200001234", "리피토 10mg", null, BigDecimal.ONE, DosageUnit.TABLET, null, null, null
 		);
 
 		MedicationResponse response = medicationService.createMedication(1L, 12L, request);
@@ -198,6 +200,7 @@ class MedicationServiceTest {
 		MedicationCreateRequest request = new MedicationCreateRequest(
 				null,
 				"오메가3 영양제",
+				"   ",
 				new BigDecimal("2.00"),
 				DosageUnit.CAPSULE,
 				new BigDecimal("60.00"),
@@ -208,6 +211,7 @@ class MedicationServiceTest {
 		MedicationResponse response = medicationService.createMedication(1L, 12L, request);
 
 		assertThat(response.medicationId()).isEqualTo(202L);
+		assertThat(response.groupName()).isNull();
 		assertThat(response.drugInfo()).isNull();
 		assertThat(response.lowStockWarning()).isTrue(); // 6.00 <= 2.00 * 3
 		assertThat(response.warnings()).isEmpty();
@@ -248,7 +252,7 @@ class MedicationServiceTest {
 		when(drugService.findDurCacheMapByItemSeqs(anyCollection()))
 				.thenReturn(Map.of("ITEM_A", durA, "ITEM_B", durB));
 
-		List<MedicationResponse> responses = medicationService.getMedications(1L, 12L, false);
+		List<MedicationResponse> responses = medicationService.getMedications(1L, 12L, false, null);
 
 		assertThat(responses).hasSize(2);
 		// 약물A는 비활성 중단약B와 효능군 중복으로 충돌하지 않아야 함
@@ -300,7 +304,7 @@ class MedicationServiceTest {
 
 		MedicationResponse updated = medicationService.updateMedication(
 				1L, 12L, 201L,
-				new MedicationUpdateRequest("약물A 리뉴얼", null, null, null, null, null, null)
+				new MedicationUpdateRequest("약물A 리뉴얼", null, null, null, null, null, null, null)
 		);
 		assertThat(updated.warnings())
 				.extracting(DrugWarningResponse::type)
@@ -458,6 +462,7 @@ class MedicationServiceTest {
 
 		MedicationUpdateRequest updateRequest = new MedicationUpdateRequest(
 				"고함량 비타민C 1000mg",
+				null,
 				new BigDecimal("1.00"),
 				DosageUnit.TABLET,
 				new BigDecimal("60.00"),
@@ -509,6 +514,125 @@ class MedicationServiceTest {
 
 		assertThat(medication.isActive()).isFalse();
 		assertThat(schedule1.isActive()).isFalse();
+	}
+
+	@Test
+	@DisplayName("groupName 목록 필터(?groupName= 및 빈 문자열 미분류) 적용 시에도 DUR 교차 경고는 필터링되지 않은 전체 활성 약물 기준으로 평가한다")
+	void getMedicationsFiltersByGroupNameWhilePreservingFullActiveDurCrossWarnings() {
+		User owner = createUser(1L, "owner@phillog.com");
+		Profile profile = createProfile(12L, owner, "어머니", LocalDate.of(1985, 5, 20), null, false);
+		DrugCache drugRhinitis = createDrugCache(101L, "ITEM_RHINITIS", "코싹정", "일반의약품");
+		DrugCache drugOther = createDrugCache(102L, "ITEM_OTHER", "충돌약물", "전문의약품");
+
+		Medication rhinitisMed = Medication.builder()
+				.profile(profile).drugCache(drugRhinitis).displayName("코싹정").groupName("비염약")
+				.dosageAmount(BigDecimal.ONE).dosageUnit(DosageUnit.TABLET).active(true).build();
+		ReflectionTestUtils.setField(rhinitisMed, "id", 201L);
+
+		Medication ungroupedConflictMed = Medication.builder()
+				.profile(profile).drugCache(drugOther).displayName("미분류 충돌약")
+				.dosageAmount(BigDecimal.ONE).dosageUnit(DosageUnit.TABLET).active(true).build();
+		ReflectionTestUtils.setField(ungroupedConflictMed, "id", 202L);
+
+		DrugDurCache durRhinitis = DrugDurCache.builder()
+				.itemSeq("ITEM_RHINITIS")
+				.contraindicatedItems(List.of(new DurContraindicatedTarget(
+						"ITEM_OTHER", "충돌약물", "ING01", "충돌성분", "병용 금기 사유", null
+				)))
+				.lastSyncedAt(OffsetDateTime.now())
+				.build();
+		DrugDurCache durOther = DrugDurCache.builder()
+				.itemSeq("ITEM_OTHER")
+				.lastSyncedAt(OffsetDateTime.now())
+				.build();
+
+		when(profileAccessValidator.validateViewerOrAbove(12L, 1L))
+				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
+		when(medicationRepository.findAllWithDrugCacheByProfileIdAndActive(12L, true))
+				.thenReturn(List.of(rhinitisMed, ungroupedConflictMed));
+		when(drugService.findDurCacheMapByItemSeqs(anyCollection()))
+				.thenReturn(Map.of("ITEM_RHINITIS", durRhinitis, "ITEM_OTHER", durOther));
+
+		List<MedicationResponse> groupFiltered = medicationService.getMedications(1L, 12L, true, "  비염약 ");
+		assertThat(groupFiltered).hasSize(1);
+		assertThat(groupFiltered.getFirst().medicationId()).isEqualTo(201L);
+		assertThat(groupFiltered.getFirst().groupName()).isEqualTo("비염약");
+		assertThat(groupFiltered.getFirst().warnings())
+				.extracting(DrugWarningResponse::type)
+				.contains(DrugSafetyWarningEvaluator.WARNING_TYPE_CONCOMITANT);
+		assertThat(groupFiltered.getFirst().warnings().getFirst().conflictingMedicationId()).isEqualTo(202L);
+
+		List<MedicationResponse> ungroupedFiltered = medicationService.getMedications(1L, 12L, true, "");
+		assertThat(ungroupedFiltered).hasSize(1);
+		assertThat(ungroupedFiltered.getFirst().medicationId()).isEqualTo(202L);
+		assertThat(ungroupedFiltered.getFirst().groupName()).isNull();
+		assertThat(ungroupedFiltered.getFirst().warnings())
+				.extracting(DrugWarningResponse::conflictingMedicationId)
+				.contains(201L);
+	}
+
+	@Test
+	@DisplayName("약물 부분 수정 시 groupName은 생략/null 유지, 비공백 .trim() 갱신, 빈 문자열 전달 시 null로 해제된다")
+	void updateMedicationPreservesTrimsAndClearsGroupName() {
+		User owner = createUser(1L, "owner@phillog.com");
+		Profile profile = createProfile(12L, owner, "어머니", LocalDate.of(1980, 1, 1), null, false);
+		Medication medication = Medication.builder()
+				.profile(profile).displayName("코싹정").groupName("비염약")
+				.dosageAmount(BigDecimal.ONE).dosageUnit(DosageUnit.TABLET).active(true).build();
+		ReflectionTestUtils.setField(medication, "id", 205L);
+
+		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
+				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
+		when(medicationRepository.findWithDrugCacheByIdAndProfileId(205L, 12L))
+				.thenReturn(Optional.of(medication));
+
+		// 1. null 전달 시 기존 groupName 유지
+		MedicationResponse kept = medicationService.updateMedication(
+				1L, 12L, 205L,
+				new MedicationUpdateRequest("코싹정2", null, null, null, null, null, null, null)
+		);
+		assertThat(kept.groupName()).isEqualTo("비염약");
+
+		// 2. 공백 포함 문자열 전달 시 .trim() 저장
+		MedicationResponse trimmed = medicationService.updateMedication(
+				1L, 12L, 205L,
+				new MedicationUpdateRequest(null, "  알레르기약  ", null, null, null, null, null, null)
+		);
+		assertThat(trimmed.groupName()).isEqualTo("알레르기약");
+
+		// 3. 빈 문자열("") 전달 시 groupName null 해제
+		MedicationResponse cleared = medicationService.updateMedication(
+				1L, 12L, 205L,
+				new MedicationUpdateRequest(null, "", null, null, null, null, null, null)
+		);
+		assertThat(cleared.groupName()).isNull();
+
+		// 4. 다시 지정 후 공백 문자열("   ") 전달 시에도 null 해제
+		medication.patchGroupName("비염약");
+		MedicationResponse clearedBySpaces = medicationService.updateMedication(
+				1L, 12L, 205L,
+				new MedicationUpdateRequest(null, "   ", null, null, null, null, null, null)
+		);
+		assertThat(clearedBySpaces.groupName()).isNull();
+	}
+
+	@Test
+	@DisplayName("고유 그룹명 목록 조회 시 공백/null을 제외하고 중복 제거·오름차순 정렬하여 반환한다")
+	void getMedicationGroupsReturnsSortedDistinctNamesByActiveOnly() {
+		User owner = createUser(1L, "owner@phillog.com");
+		Profile profile = createProfile(12L, owner, "어머니", LocalDate.of(1980, 1, 1), null, false);
+		when(profileAccessValidator.validateViewerOrAbove(12L, 1L))
+				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
+		when(medicationRepository.findDistinctGroupNamesByProfileIdAndActiveTrue(12L))
+				.thenReturn(List.of("해열·진통약", "고혈압약", "  비염약 ", "고혈압약", " "));
+		when(medicationRepository.findDistinctGroupNamesByProfileId(12L))
+				.thenReturn(List.of("과거감기약", "고혈압약", "비염약"));
+
+		List<String> activeGroups = medicationService.getMedicationGroups(1L, 12L, true);
+		assertThat(activeGroups).containsExactly("고혈압약", "비염약", "해열·진통약");
+
+		List<String> allGroups = medicationService.getMedicationGroups(1L, 12L, false);
+		assertThat(allGroups).containsExactly("고혈압약", "과거감기약", "비염약");
 	}
 
 	private User createUser(Long id, String email) {

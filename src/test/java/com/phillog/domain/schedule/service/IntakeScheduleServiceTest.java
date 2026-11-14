@@ -73,7 +73,7 @@ class IntakeScheduleServiceTest {
 	void createScheduleCalculatesPlannedTimeAndCreatesTodayIntakeLog() {
 		User owner = createUser(1L);
 		Profile profile = createProfile(12L, owner);
-		Medication medication = createMedication(201L, profile, "해열진통제 (타이레놀 500mg)");
+		Medication medication = createMedication(201L, profile, "해열진통제 (타이레놀 500mg)", "해열·진통약");
 		LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
 
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
@@ -104,6 +104,7 @@ class IntakeScheduleServiceTest {
 		IntakeScheduleResponse response = intakeScheduleService.createSchedule(1L, 12L, request);
 
 		assertThat(response.scheduleId()).isEqualTo(301L);
+		assertThat(response.medicationGroupName()).isEqualTo("해열·진통약");
 		assertThat(response.plannedTime()).isEqualTo(LocalTime.of(8, 0)); // 07:30 + 30m
 		assertThat(response.daysOfWeek()).containsExactly("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
 
@@ -120,8 +121,8 @@ class IntakeScheduleServiceTest {
 	void getSchedulesFiltersByMedicationId() {
 		User owner = createUser(1L);
 		Profile profile = createProfile(12L, owner);
-		Medication med1 = createMedication(201L, profile, "타이레놀");
-		Medication med2 = createMedication(202L, profile, "오메가3");
+		Medication med1 = createMedication(201L, profile, "타이레놀", "해열·진통약");
+		Medication med2 = createMedication(202L, profile, "오메가3", null);
 
 		IntakeSchedule schedule1 = IntakeSchedule.builder()
 				.medication(med1)
@@ -156,6 +157,7 @@ class IntakeScheduleServiceTest {
 		assertThat(filtered).hasSize(1);
 		assertThat(filtered.getFirst().scheduleId()).isEqualTo(301L);
 		assertThat(filtered.getFirst().medicationDisplayName()).isEqualTo("타이레놀");
+		assertThat(filtered.getFirst().medicationGroupName()).isEqualTo("해열·진통약");
 	}
 
 	@Test
@@ -315,9 +317,14 @@ class IntakeScheduleServiceTest {
 	}
 
 	private Medication createMedication(Long id, Profile profile, String displayName) {
+		return createMedication(id, profile, displayName, null);
+	}
+
+	private Medication createMedication(Long id, Profile profile, String displayName, String groupName) {
 		Medication medication = Medication.builder()
 				.profile(profile)
 				.displayName(displayName)
+				.groupName(groupName)
 				.dosageAmount(BigDecimal.ONE)
 				.dosageUnit(DosageUnit.TABLET)
 				.active(true)

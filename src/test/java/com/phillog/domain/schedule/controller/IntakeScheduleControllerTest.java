@@ -73,6 +73,7 @@ class IntakeScheduleControllerTest {
 				12L,
 				201L,
 				"해열진통제 (타이레놀 500mg)",
+				"해열·진통약",
 				ScheduleType.TIME_SLOT,
 				TimeSlot.MORNING,
 				MealTiming.AFTER_MEAL,
@@ -110,6 +111,7 @@ class IntakeScheduleControllerTest {
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.success").value(true))
 				.andExpect(jsonPath("$.data.scheduleId").value(301))
+				.andExpect(jsonPath("$.data.medicationGroupName").value("해열·진통약"))
 				.andExpect(jsonPath("$.data.plannedTime").value("08:00:00"))
 				.andExpect(jsonPath("$.data.daysOfWeek[0]").value("MON"));
 	}
@@ -151,6 +153,7 @@ class IntakeScheduleControllerTest {
 				12L,
 				201L,
 				"타이레놀",
+				"해열·진통약",
 				ScheduleType.EXACT_TIME,
 				null,
 				MealTiming.EMPTY_STOMACH,

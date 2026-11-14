@@ -218,6 +218,7 @@ class DomainEntityMappingTest {
 		Medication medication = medicationRepository.save(Medication.builder()
 				.profile(selfProfile)
 				.displayName("아침 혈압약")
+				.groupName("고혈압약")
 				.dosageAmount(new BigDecimal("1.50"))
 				.dosageUnit(DosageUnit.TABLET)
 				.totalQuantity(new BigDecimal("30.00"))
@@ -257,10 +258,28 @@ class DomainEntityMappingTest {
 		assertThat(dailyLogs).hasSize(1);
 
 		IntakeLog loadedLog = dailyLogs.getFirst();
+		assertThat(jakarta.persistence.Persistence.getPersistenceUtil().isLoaded(loadedLog.getMedication())).isTrue();
 		assertThat(loadedLog.getStatus()).isEqualTo(IntakeStatus.TAKEN);
 		assertThat(loadedLog.getMedication().getDisplayName()).isEqualTo("아침 혈압약");
+		assertThat(loadedLog.getMedication().getGroupName()).isEqualTo("고혈압약");
 		assertThat(loadedLog.getMedication().getRemainingQuantity()).isEqualByComparingTo("28.50");
 		assertThat(loadedLog.getCheckedByUser().getEmail()).isEqualTo("self@phillog.com");
+
+		entityManager.clear();
+		List<IntakeSchedule> fetchedSchedules = intakeScheduleRepository
+				.findAllWithMedicationByProfileIdAndActive(selfProfile.getId(), true);
+		assertThat(fetchedSchedules).hasSize(1);
+		assertThat(jakarta.persistence.Persistence.getPersistenceUtil().isLoaded(fetchedSchedules.getFirst().getMedication()))
+				.isTrue();
+		assertThat(fetchedSchedules.getFirst().getMedication().getGroupName()).isEqualTo("고혈압약");
+
+		entityManager.clear();
+		List<IntakeLog> rangeLogs = intakeLogRepository
+				.findAllWithMedicationByProfileIdAndScheduledDateBetween(selfProfile.getId(), today, today);
+		assertThat(rangeLogs).hasSize(1);
+		assertThat(jakarta.persistence.Persistence.getPersistenceUtil().isLoaded(rangeLogs.getFirst().getMedication()))
+				.isTrue();
+		assertThat(rangeLogs.getFirst().getMedication().getGroupName()).isEqualTo("고혈압약");
 
 		// JpaSpecificationExecutor 동적 조건 검색 검증
 		Specification<IntakeLog> takenSpec = (root, query, cb) -> cb.and(
@@ -357,5 +376,36 @@ class DomainEntityMappingTest {
 
 		DrugCache loadedDrug = drugCacheRepository.findByItemSeq("202600999").orElseThrow();
 		assertThat(loadedDrug.getDataSource()).isEqualTo(DrugDataSource.EASY_DRUG);
+	}
+
+	@Test
+	@DisplayName("Medication.groupName 영속화 및 프로필별 고유 그룹명 조회 쿼리(activeOnly 분기·공백 제외·오름차순)를 검증한다")
+	void saveMedicationGroupNameAndQueryDistinctGroups() {
+		User user = userRepository.save(User.builder()
+				.email("group-query@phillog.com")
+				.name("그룹테스트")
+				.build());
+
+		Profile profile = profileRepository.save(Profile.builder()
+				.ownerUser(user)
+				.name("어머니")
+				.relationship(RelationshipType.PARENT)
+				.build());
+
+		medicationRepository.saveAll(List.of(
+				Medication.builder().profile(profile).displayName("코싹정").groupName("비염약").active(true).build(),
+				Medication.builder().profile(profile).displayName("시잘정").groupName("비염약").active(true).build(),
+				Medication.builder().profile(profile).displayName("노바스크").groupName("고혈압약").active(true).build(),
+				Medication.builder().profile(profile).displayName("과거항생제").groupName("감기약").active(false).build(),
+				Medication.builder().profile(profile).displayName("비타민C").groupName(null).active(true).build()
+		));
+
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(medicationRepository.findDistinctGroupNamesByProfileIdAndActiveTrue(profile.getId()))
+				.containsExactly("고혈압약", "비염약");
+		assertThat(medicationRepository.findDistinctGroupNamesByProfileId(profile.getId()))
+				.containsExactly("감기약", "고혈압약", "비염약");
 	}
 }
