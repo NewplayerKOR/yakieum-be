@@ -23,14 +23,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P06-DEV-02` 약물 그룹명 반영 Web Push 문구 개선 및 동시간대 그룹 단위 묶음(Bundled) 알림 발송 구현
-  - 우선순위: P1 | Phase: 06 | 담당: DEV | 선행 조건: `TASK-P06-DEV-01` (완료)
-  - 목표: [SRS.md](../docs/SRS.md) 5.8절 및 [API_SPEC.md](../docs/API_SPEC.md) 10.3절 명세에 따라 `IntakeNotificationBatchService`의 정시(`INTAKE_REMINDER`), 다시 알림(`INTAKE_SNOOZE_REMINDER`), 보호자 미복용(`CAREGIVER_MISSED_ALERT`) 3종 알림 발송 시 `Medication.groupName` 기반 문구(`"[그룹명 · 약품명]"`) 및 동시간대 프로필+그룹 단위 묶음 발송(`"[그룹명 · 대표약품명 외 N건]"`, 미분류 `groupName == null`은 개별 단건 발송)을 구현한다(`instructionsMemo` 미포함).
-  - 완료 기준 (DoD):
-    - 묶음 발송 시에도 묶음 내 모든 `IntakeLog`의 `reminderSent`/`snoozeReminderSent`/`MISSED` 상태 일괄 갱신 보장
-    - `public/sw.js` 하위 호환 대표 `data.intakeLogId`(`snoozeCount` 포함) 유지 및 확장 필드(`intakeLogIds`, `count`, `groupName`) 전달
-    - `IntakeNotificationBatchServiceTest` 단건/그룹묶음/미분류개별/3종알림 케이스 보강 및 `.\gradlew.bat test check --no-daemon` 100% 통과
-
 - [ ] `TASK-P06-DEV-03` 복수 시간대·다건 스케줄 원자적 일괄 등록 API(`POST /api/v1/profiles/{profileId}/schedules/batch`) 구현
   - 우선순위: P2 | Phase: 06 | 담당: DEV | 선행 조건: `TASK-P06-PM-01` (완료)
   - 목표: [API_SPEC.md](../docs/API_SPEC.md) 8.3절 명세에 따라 `IntakeScheduleController`·`IntakeScheduleService`에 `IntakeScheduleBatchCreateRequest`(`schedules`: 1~30건) 및 `IntakeScheduleBatchCreateResponse`를 구현하여 단일 `@Transactional` 경계에서 검증·생성하고 당일 `IntakeLog`를 일괄 보정한다(기존 단건 `POST .../schedules` 계약 유지).
@@ -60,6 +52,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P06-DEV-02` 약물 그룹명 반영 Web Push 문구 개선 및 동시간대 그룹 단위 묶음(Bundled) 알림 발송 구현 (완료일: 2026-11-14, GitHub Issue #11)
+  - 핵심 결과: `IntakeNotificationBatchService`에 `partitionLogsByGroup`·`buildNotificationPayload`·`buildMedicationLabel` 공용 헬퍼를 도입하여 정시(`INTAKE_REMINDER`)·보호자 미복용(`CAREGIVER_MISSED_ALERT`)은 `(profileId, scheduledDateTime.toInstant(), groupName)`, 다시 알림(`INTAKE_SNOOZE_REMINDER`)은 `(profileId, groupName)` 기준으로 동시간대·그룹 단위 묶음 발송(`"[그룹명 · 대표약품명 외 N-1건]"`, 단건 `"[그룹명 · 약품명]"`, 미분류 개별 `"[약품명]"`, `instructionsMemo` 제외)을 구현하고 묶음 내 전체 `IntakeLog` 상태 플래그 일괄 갱신 및 `sw.js` 호환 `WebPushPayload.data`(`intakeLogId`, `intakeLogIds`, `count`, `groupName`, 최대 `snoozeCount`)를 적용함.
+  - 검증 범위: `IntakeNotificationBatchServiceTest` 3종 시나리오 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 190개 케이스 100% 통과(통과 190, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
+
 - [x] `TASK-P06-DEV-01` 약물 그룹화(`Medication.groupName`) 모델·CRUD·필터·고유 목록 및 스케줄/체크리스트/통계 응답 전파 구현 (완료일: 2026-11-14, GitHub Issue #10)
   - 핵심 결과: `Medication.groupName`(`VARCHAR(50)`, `nullable`, 인덱스 `idx_medications_profile_active_group`)·`patchGroupName`·고유 그룹 목록 쿼리를 추가하고, 등록/수정/목록 필터(`?groupName=` 비공백 `.trim()` 및 `""` 미분류 필터; DUR 교차 경고 전체 활성 풀 `activePeersPool` 유지)·`GET .../medications/groups?activeOnly=`·하위 DTO(`IntakeScheduleResponse.medicationGroupName`, `IntakeLogItemResponse.medicationGroupName`, `MedicationAdherenceResponse.groupName`) 전파를 완료함.
   - 검증 범위: 9개 테스트 파일 보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 187개 케이스 100% 통과(실패·오류·건너뜀 0건), 복제 PostgreSQL(`phillog_p06_verify`, `medications` 33건) `ddl-auto=update` 기동(3.955초)·데이터 무손실·인덱스 생성 검증 완료.
@@ -78,11 +75,6 @@
 - [x] `TASK-P05-QA-01` 다중 식약처 OpenAPI 통합 검색·DUR 교차검증·임부금기·사전체크 E2E 회귀 검증 (완료일: 2026-11-13)
   - 핵심 결과: `Phase05MultiApiDurSafetyIntegrationTest` 3개 시나리오 작성 및 `TASK-P05-DEV-04`·`TASK-P05-DEV-05` 수정 병합 후 `.\gradlew.bat clean test check --no-daemon` 전체 **43개 테스트 클래스 / 182개 케이스 100% 통과**(실패·오류·건너뜀 0건) 확인함.
   - 검증 범위: 기존 데이터 잔존 기본 로컬 `phillog` DB(`profiles` 41행, `drug_caches` 15행) 대상 `bootRun` 기동 시 DDL 경고·오류 0건 및 `.env` 실 공공데이터 OpenAPI 키 기반 검색/Redis 캐시(`9ms`)·상세 동기화(`PERMIT_INFO`/`EASY_DRUG`/`HYBRID`)·임부금기(`DANGER`)·`dur-check` 교차검증·미존재 `999999999` DUR 무오염(`404`)·비표준 JSON `502` 차단 회귀 E2E 검증 완료함.
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
-
-- [x] `TASK-P05-DEV-05` 식약처 OpenAPI 비표준 게이트웨이 JSON 응답의 빈 결과(`404 DRUG_NOT_FOUND`) 오분류 방지 방어 강화 (완료일: 2026-11-13, GitHub Issue #8)
-  - 핵심 결과: `MfdsResponseSupport.isNoDataOrValidateEnvelope` 공용 검증 헬퍼를 도입해 `resultCode="03"`만 정상 빈 결과로 허용하고 `header`·`body` 동시 누락, `resultCode` 누락, `body` 누락 등 비표준 JSON 응답을 `502 DRUG_EXTERNAL_API_ERROR`로 격리함. `MfdsEasyDrugClient.validateApiResponse`의 중복 검증을 해당 공용 헬퍼로 통합했으며, `DrugService.getOrSyncDrugCacheByItemSeq`가 외부 API 실패/미존재 시 `upsertDurCache`를 먼저 실행하지 않도록 순서를 정비해 불필요한 시퀀스 소비·롤백을 차단함.
-  - 검증 범위: `MfdsResponseSupportTest`, `MfdsEasyDrugClientTest`, `DrugServiceTest` 비표준 JSON 및 DUR 미저장 검증 케이스 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 42개 테스트 클래스 179개 케이스 100% 통과(통과 179, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
 
 ---

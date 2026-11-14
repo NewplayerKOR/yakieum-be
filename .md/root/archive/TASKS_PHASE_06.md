@@ -48,3 +48,24 @@
     - 운영 스키마 기반 복제 PostgreSQL(`phillog_p06_verify`, `medications` 33건, `group_name` 삭제 상태) 대상 `bootJar` `ddl-auto=update` 부팅 검증 결과 3.955초 기동 성공(`BOOT_STARTED=True`), 기존 33건 데이터 손실 0건 및 `group_name character varying(50)`·`idx_medications_profile_active_group` 생성 확인.
   - 미실행/유의 사항:
     - 실환경 배포 DB에서 기존에 다른 스키마/데이터 변동이 있는 경우 최종 배포 직전 마이그레이션 점검 필요; 이후 묶음 Web Push(`TASK-P06-DEV-02`) 및 일괄 스케줄 등록(`TASK-P06-DEV-03`)이 동일 브랜치에서 순차 구현됨.
+
+---
+
+- [x] `TASK-P06-DEV-02` 약물 그룹명 반영 Web Push 문구 개선 및 동시간대 그룹 단위 묶음(Bundled) 알림 발송 구현
+  - 우선순위: P1
+  - Phase: 06
+  - 담당: DEV
+  - 선행 조건: `TASK-P06-DEV-01`
+  - 완료일: 2026-11-14
+  - GitHub Issue: `#11` (`feat/phase06-dev-01-03` 브랜치)
+  - 목표: 정시(`INTAKE_REMINDER`), 다시 알림(`INTAKE_SNOOZE_REMINDER`), 보호자 미복용(`CAREGIVER_MISSED_ALERT`) 3종 Web Push 알림에 `Medication.groupName` 기반 문구 및 동시간대 프로필+그룹 단위 묶음 발송을 적용하고 `public/sw.js` 하위 호환 페이로드를 유지한다.
+  - 구현 결과:
+    - **그룹핑·정렬·포맷 공용화 (`IntakeNotificationBatchService`)**:
+      - `partitionLogsByGroup`, `buildNotificationPayload`, `buildMedicationLabel`, `buildPayloadData` 헬퍼 및 `BundleKey`·`GroupedNotification` 내부 레코드를 도입하여 3종 알림 로직을 일관되게 통합함.
+      - 묶음 키: `INTAKE_REMINDER`·`CAREGIVER_MISSED_ALERT`는 `(profileId, scheduledDateTime.toInstant(), groupName)`, `INTAKE_SNOOZE_REMINDER`는 `(profileId, groupName)`(그룹 내 최대 `snoozeCount` 산출) 기준으로 묶고, 미분류(`groupName == null` 또는 공백) 약물은 개별 단건으로 분리 발송함.
+      - 문구 규칙: 그룹 단건 `"[그룹명 · 약품명]"`, 그룹 다건 묶음 `"[그룹명 · 대표약품명 외 N-1건]"`(대표 약물은 `logId` 오름차순 첫 번째 항목), 미분류 단건 `"[약품명]"` 포맷을 적용하고 `instructionsMemo`는 본문에 노출하지 않음.
+      - 상태·호환 보장: 묶음 내 모든 `IntakeLog`에 대해 `markReminderSent()`, `markSnoozeReminderSent()`, `markMissed()`를 일괄 호출하고, `tag`(`intake-reminder-group-<repId>` 등) 및 `LinkedHashMap` 기반 `WebPushPayload.data`(`intakeLogId`, `intakeLogIds`, `count`, `groupName`, 선택적 `snoozeCount`)로 `public/sw.js` 호환성과 `groupName == null` NPE 방지를 보장함.
+  - 검증 범위 및 결과:
+    - `IntakeNotificationBatchServiceTest`에 정시 묶음/미분류 개별/`Instant` 동등성·그룹 단건 케이스, Snooze 묶음(`max snoozeCount`) 케이스, 보호자 미복용 묶음·`MISSED` 일괄 전환·복용 메모 미노출 검증 3종을 추가하고, `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 `BUILD SUCCESSFUL in 25s` (`CLASSES=43, TESTS=190, FAILURES=0, ERRORS=0, SKIPPED=0`) 확인함.
+  - 미실행/유의 사항:
+    - 실 Web Push VAPID 단말 수신 E2E 확인은 후속 `TASK-P06-QA-01`에서 환경에 맞춰 추가 검증하며, 동일 브랜치에서 `TASK-P06-DEV-03` 일괄 스케줄 등록 구현이 이어서 진행됨.
