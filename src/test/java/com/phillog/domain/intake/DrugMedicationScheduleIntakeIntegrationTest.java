@@ -937,6 +937,232 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 		assertThat(intakeLogRepository.findAllWithDetailsByProfileIdAndScheduledDate(profileId, today)).hasSize(2);
 	}
 
+	@Test
+	@DisplayName("TASK-P07-DEV-03: 오프라인 복약 체크 큐(Option 2-B) 재전송 시 과거 actualTakenAt 보존, MISSED -> TAKEN/SKIPPED 복구 전이 및 동일 상태 중복 재전송 400·수량 불변을 검증한다")
+	void offlineIntakeQueueReplayPreservesTimestampRecoversFromMissedAndPreventsDuplicateDeduction() throws Exception {
+		String ownerToken = signupAndGetAccessToken("p07_offline_owner@phillog.com", "김오프라인");
+		String caregiverToken = signupAndGetAccessToken("p07_offline_caregiver@phillog.com", "박공동보호자");
+
+		MvcResult profileResult = mockMvc.perform(post("/api/v1/profiles")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "name": "어머니",
+								  "relationship": "PARENT",
+								  "birthDate": "1955-04-12",
+								  "gender": "FEMALE",
+								  "morningSlotTime": "08:00",
+								  "lunchSlotTime": "12:30",
+								  "dinnerSlotTime": "18:30",
+								  "missedThresholdMinutes": 60
+								}
+								"""))
+				.andExpect(status().isCreated())
+				.andReturn();
+		Long profileId = readLong(profileResult, "$.data.profileId");
+
+		inviteAndAccept(ownerToken, caregiverToken, profileId, "CAREGIVER_EDITOR");
+
+		// 1회 2.0정, 초기 잔여 수량 10.0정 약물 등록
+		MvcResult medResult = mockMvc.perform(post("/api/v1/profiles/{profileId}/medications", profileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "displayName": "아모디핀정",
+								  "groupName": "혈압약",
+								  "dosageAmount": 2.0,
+								  "dosageUnit": "TABLET",
+								  "totalQuantity": 30.0,
+								  "remainingQuantity": 10.0
+								}
+								"""))
+				.andExpect(status().isCreated())
+				.andReturn();
+		Long medicationId = readLong(medResult, "$.data.medicationId");
+
+		LocalDate today = LocalDate.now(SEOUL_ZONE);
+
+		// 아침(08:00), 점심(12:30), 저녁(18:30) 3건 스케줄 일괄 등록
+		mockMvc.perform(post("/api/v1/profiles/{profileId}/schedules/batch", profileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "schedules": [
+								    {
+								      "medicationId": %d,
+								      "scheduleType": "TIME_SLOT",
+								      "timeSlot": "MORNING",
+								      "mealTiming": "WITH_MEAL",
+								      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+								      "startDate": "%s",
+								      "alarmEnabled": true
+								    },
+								    {
+								      "medicationId": %d,
+								      "scheduleType": "TIME_SLOT",
+								      "timeSlot": "LUNCH",
+								      "mealTiming": "WITH_MEAL",
+								      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+								      "startDate": "%s",
+								      "alarmEnabled": true
+								    },
+								    {
+								      "medicationId": %d,
+								      "scheduleType": "TIME_SLOT",
+								      "timeSlot": "DINNER",
+								      "mealTiming": "WITH_MEAL",
+								      "daysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+								      "startDate": "%s",
+								      "alarmEnabled": true
+								    }
+								  ]
+								}
+								""".formatted(medicationId, today, medicationId, today, medicationId, today)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.createdCount").value(3));
+
+		MvcResult initialChecklist = mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs", profileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.param("date", today.toString()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.logs.length()").value(3))
+				.andReturn();
+
+		Long morningLogId = readLong(initialChecklist, "$.data.logs[0].logId");
+		Long lunchLogId = readLong(initialChecklist, "$.data.logs[1].logId");
+		Long dinnerLogId = readLong(initialChecklist, "$.data.logs[2].logId");
+
+		// 오프라인 도중 유예 시간 경과로 아침(morningLogId)과 점심(lunchLogId)이 백엔드 스케줄러에 의해 MISSED로 자동 전환된 상황 시뮬레이션
+		var morningEntity = intakeLogRepository.findById(morningLogId).orElseThrow();
+		morningEntity.markMissed();
+		var lunchEntity = intakeLogRepository.findById(lunchLogId).orElseThrow();
+		lunchEntity.markMissed();
+		intakeLogRepository.saveAllAndFlush(List.of(morningEntity, lunchEntity));
+
+		// 1. 오프라인 중 MISSED 전환된 아침 로그에 대해 과거 복용 시각(actualTakenAt)을 담아 TAKEN 재전송
+		// -> 200 OK (MISSED -> TAKEN), 과거 actualTakenAt 보존, 잔여 수량 10.0 -> 8.0 1회 차감
+		String offlineMorningTakenAt = "2026-11-09T08:05:12+09:00";
+		MvcResult morningReplayResult = mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", profileId, morningLogId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "status": "TAKEN",
+								  "actualTakenAt": "%s",
+								  "note": "오프라인 아침 복용 완료"
+								}
+								""".formatted(offlineMorningTakenAt)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.previousStatus").value("MISSED"))
+				.andExpect(jsonPath("$.data.currentStatus").value("TAKEN"))
+				.andExpect(jsonPath("$.data.medicationRemainingQuantity").value(8.0))
+				.andExpect(jsonPath("$.data.lowStockWarning").value(false))
+				.andReturn();
+		assertThat(OffsetDateTime.parse(readString(morningReplayResult, "$.data.actualTakenAt")).toInstant())
+				.isEqualTo(OffsetDateTime.parse(offlineMorningTakenAt).toInstant());
+
+		// 2. 오프라인 중 MISSED 전환된 점심 로그에 대해 SKIPPED 재전송
+		// -> 200 OK (MISSED -> SKIPPED), 잔여 수량 차감 없이 8.0 유지
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", profileId, lunchLogId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "status": "SKIPPED",
+								  "note": "오프라인 점심 외출로 건너뜀"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.previousStatus").value("MISSED"))
+				.andExpect(jsonPath("$.data.currentStatus").value("SKIPPED"))
+				.andExpect(jsonPath("$.data.actualTakenAt").doesNotExist())
+				.andExpect(jsonPath("$.data.medicationRemainingQuantity").value(8.0));
+
+		// 3. 타 기기(공동 보호자) 또는 직전 타임아웃 요청으로 이미 동일 상태(TAKEN / SKIPPED / PENDING)가 서버에 반영된 경우
+		// 오프라인 큐 중복 재전송 시 400 INTAKE_INVALID_STATUS_TRANSITION 반환 및 잔여 수량(8.0) 불변 검증
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", profileId, morningLogId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "status": "TAKEN",
+								  "actualTakenAt": "2026-11-09T09:00:00+09:00",
+								  "note": "타 기기 중복 TAKEN 재전송"
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION.getCode()));
+
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", profileId, lunchLogId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "status": "SKIPPED",
+								  "note": "타 기기 중복 SKIPPED 재전송"
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION.getCode()));
+
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", profileId, dinnerLogId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "status": "PENDING"
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION.getCode()));
+
+		// 4. 저녁 로그(PENDING)에 대해서도 오프라인 탭 시각을 담아 TAKEN 재전송 -> 8.0 -> 6.0 차감(lowStockWarning=true: 6.0 <= 2.0 * 3) 및 과거 타임스탬프 보존
+		String offlineDinnerTakenAt = "2026-11-09T18:35:45+09:00";
+		MvcResult dinnerReplayResult = mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", profileId, dinnerLogId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "status": "TAKEN",
+								  "actualTakenAt": "%s",
+								  "note": "보호자 오프라인 대리 복용 체크"
+								}
+								""".formatted(offlineDinnerTakenAt)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.previousStatus").value("PENDING"))
+				.andExpect(jsonPath("$.data.currentStatus").value("TAKEN"))
+				.andExpect(jsonPath("$.data.checkedByUserName").value("박공동보호자"))
+				.andExpect(jsonPath("$.data.medicationRemainingQuantity").value(6.0))
+				.andExpect(jsonPath("$.data.lowStockWarning").value(true))
+				.andReturn();
+		assertThat(OffsetDateTime.parse(readString(dinnerReplayResult, "$.data.actualTakenAt")).toInstant())
+				.isEqualTo(OffsetDateTime.parse(offlineDinnerTakenAt).toInstant());
+
+		// 5. 일간 체크리스트 재조회 시 최종 상태(TAKEN 2건, SKIPPED 1건, MISSED 0건)와 오프라인 복용 시각 보존 확인
+		MvcResult finalChecklist = mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs", profileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.param("date", today.toString()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.summary.totalCount").value(3))
+				.andExpect(jsonPath("$.data.summary.takenCount").value(2))
+				.andExpect(jsonPath("$.data.summary.skippedCount").value(1))
+				.andExpect(jsonPath("$.data.summary.missedCount").value(0))
+				.andExpect(jsonPath("$.data.logs[0].status").value("TAKEN"))
+				.andExpect(jsonPath("$.data.logs[0].note").value("오프라인 아침 복용 완료"))
+				.andExpect(jsonPath("$.data.logs[1].status").value("SKIPPED"))
+				.andExpect(jsonPath("$.data.logs[1].note").value("오프라인 점심 외출로 건너뜀"))
+				.andExpect(jsonPath("$.data.logs[2].status").value("TAKEN"))
+				.andExpect(jsonPath("$.data.logs[2].checkedByUserName").value("박공동보호자"))
+				.andReturn();
+		assertThat(OffsetDateTime.parse(readString(finalChecklist, "$.data.logs[0].actualTakenAt")).toInstant())
+				.isEqualTo(OffsetDateTime.parse(offlineMorningTakenAt).toInstant());
+		assertThat(OffsetDateTime.parse(readString(finalChecklist, "$.data.logs[2].actualTakenAt")).toInstant())
+				.isEqualTo(OffsetDateTime.parse(offlineDinnerTakenAt).toInstant());
+	}
+
 	private String signupAndGetAccessToken(String email, String name) throws Exception {
 		MvcResult result = mockMvc.perform(post("/api/v1/auth/signup")
 						.contentType(MediaType.APPLICATION_JSON)
