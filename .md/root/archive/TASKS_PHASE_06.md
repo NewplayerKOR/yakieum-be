@@ -114,3 +114,17 @@
       - 기본 로컬 `phillog` DB(`users` 46, `profiles` 63, `medications` 33, `intake_schedules` 34, `intake_logs` 62) 대상 `bootRun --args="--server.port=18080"` 추가 기동(3.589초) 및 `/api/health` `200 OK` 확인 후 임시 18080 프로세스 종료(기존 8080 IDE 서버 무간섭).
   - 미실행/유의 사항:
     - 실제 브라우저/OS 단말 VAPID 푸시 송수신은 `WebPushSender` Mock 격리(`VapidWebPushSender` 직렬화 포맷은 Jackson 3 `JsonMapper` 검증 완료) 범위까지 검증했으며, `FEATURES.md` 기능 카탈로그/`README.md`/`front/.md/docs/*` 최종 릴리스 동기화는 후속 `TASK-P06-PM-02`에서 수행한다.
+
+---
+
+- [x] `TASK-P06-PM-02` Phase 06 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 `BACKEND_RECOMMENDATIONS.md` 최종 동기화
+  - 완료일: 2026-11-14
+  - 담당: PM | 우선순위: P1 | Phase: 06 | 선행 조건: `TASK-P06-QA-01`
+  - 목표: `TASK-P06-DEV-01~03` 및 `TASK-P06-QA-01` 완료 산출물 검수 후 39개 API 명세·실제 구현 일치 점검, `FEATURES.md`·`README.md` 릴리스 반영, `front/.md/docs/*` 최종 구현 완료 상태 갱신 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) `완료(Resolved)` 전환을 완료한다.
+  - 작업 상세 결과:
+    - **명세-구현 일치 검수 (`git diff 7845a47..fbfcf3d`)**: `Medication`, `MedicationRepository`, `MedicationController`, `MedicationService`, `MedicationCreateRequest`, `MedicationUpdateRequest`, `MedicationResponse`, `IntakeScheduleController`, `IntakeScheduleService`, `IntakeScheduleBatchCreateRequest`, `IntakeScheduleBatchCreateResponse`, `IntakeScheduleResponse`, `IntakeLogItemResponse`, `MedicationAdherenceResponse`, `IntakeStatisticsService`, `IntakeNotificationBatchService`의 구현이 Phase 06 `SRS.md`·`API_SPEC.md` v1.2.0 계약과 100% 일치함을 대조 검수함. 특히 `?groupName=` 필터 시에도 `activePeersPool`은 비필터 유지하여 그룹 간 DUR 경고가 누락되지 않음을 확인했고, `IntakeNotificationBatchService`의 `WebPushPayload.data`(`intakeLogIds`, `count`, `groupName` 상시 포함 및 ungrouped 시 `null`, `INTAKE_SNOOZE_REMINDER` 시 `snoozeCount` 포함, 그룹 스누즈 태그 `intake-snooze-group-{repId}-{maxSnoozeCount}`) 실제 구현 동작을 명세에 정밀 반영함.
+    - **백엔드 문서·릴리스 카탈로그 갱신**: `SRS.md` 헤더 `관련 작업 ID`에 `TASK-P06-PM-02`를 반영하고, `API_SPEC.md`(v1.2.0, 39개 엔드포인트)에서 Phase 06 `예정`/`대기` 임시 문구를 전면 제거해 구현·QA 완료(`44개 클래스 / 200개 테스트`) 기준 확정 명세로 전환함. `FEATURES.md`의 `Medication`·`IntakeSchedule`·`IntakeLog`·`Scheduler`·`Statistics` 기능 항목을 `TASKS_PHASE_06.md` 기준 최신화하고 `2026-11-14` Phase 06 변경 로그를 확장함. `README.md` Roadmap에 `Phase 06: 약물 그룹화 · 그룹/묶음 Web Push 알림 · 일괄 스케줄 등록 (완료)`를 반영함.
+    - **프론트엔드 문서 최종 동기화 (`front/.md/docs/*`)**: [API_SPEC.md](file:///C:/dev/work/phil-log/front/.md/docs/API_SPEC.md)를 백엔드 확정본과 동일 버전(`SRS.md` → `FRONTEND_HANDOFF.md` 참조 치환 3줄 외 100% 일치)으로 동기화하고, [FRONTEND_HANDOFF.md](file:///C:/dev/work/phil-log/front/.md/docs/FRONTEND_HANDOFF.md)·[PROJECT_OVERVIEW.md](file:///C:/dev/work/phil-log/front/.md/docs/PROJECT_OVERVIEW.md)를 Phase 06 구현 및 QA 완료 기준(v1.2.0)으로 갱신했으며, [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 상태를 `완료 (Resolved — Phase 06 백엔드 구현 및 E2E QA 검증 완료)`로 최종 전환함.
+    - **WBS 및 보관 마감**: `TASK-P06-PM-02` 원문을 `TASKS_PHASE_06.md`에 보관하고, `TASKS.md` Backlog를 비운 뒤 `Recent Completions`를 최근 5개 완료 항목(`PM-02`, `QA-01`, `DEV-03`, `DEV-02`, `DEV-01`)으로 유지함.
+  - 검증 결과:
+    - Phase 06 관련 백엔드·프론트엔드 문서 10종 UTF-8 인코딩 및 CJK·치환문자(`U+FFFD`) 0건, Markdown 링크 실존 여부, 양방향 `API_SPEC.md` 39개 엔드포인트 및 3줄 참조 치환 외 완전 일치, `FEATURES.md` 내 백엔드 Java 소스 파일 실존 여부, `TASKS_PHASE_06.md` 6건(`PM-01`, `DEV-01~03`, `QA-01`, `PM-02`) 보관 및 `TASKS.md` `Recent Completions` 5건 제한 준수, `git status` 기준 제품 소스 코드 무변경 검증 완료. (Gradle 빌드·통합 테스트 `44개 클래스 / 200개 케이스` 통과 및 실 PostgreSQL `ddl-auto: update`·E2E 검증은 선행 `TASK-P06-QA-01` HEAD `fbfcf3d`에서 수행되어 코드 변경 없이 계승됨.)
