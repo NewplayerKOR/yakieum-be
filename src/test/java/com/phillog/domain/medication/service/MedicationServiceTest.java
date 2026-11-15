@@ -89,7 +89,7 @@ class MedicationServiceTest {
 
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(seniorProfile, ProfileRole.OWNER));
-		when(drugService.getOrSyncDrugCacheByItemSeq("202106092")).thenReturn(drugCache);
+		when(drugService.getOrSyncLightweightDrugByItemSeq("202106092")).thenReturn(drugCache);
 		when(medicationRepository.save(any(Medication.class))).thenAnswer(invocation -> {
 			Medication med = invocation.getArgument(0);
 			ReflectionTestUtils.setField(med, "id", 201L);
@@ -157,7 +157,7 @@ class MedicationServiceTest {
 
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
-		when(drugService.getOrSyncDrugCacheByItemSeq("200001234")).thenReturn(lipitorDrug);
+		when(drugService.getOrSyncLightweightDrugByItemSeq("200001234")).thenReturn(lipitorDrug);
 		when(medicationRepository.save(any(Medication.class))).thenAnswer(invocation -> {
 			Medication med = invocation.getArgument(0);
 			ReflectionTestUtils.setField(med, "id", 206L);
@@ -215,6 +215,7 @@ class MedicationServiceTest {
 		assertThat(response.drugInfo()).isNull();
 		assertThat(response.lowStockWarning()).isTrue(); // 6.00 <= 2.00 * 3
 		assertThat(response.warnings()).isEmpty();
+		verify(drugService, never()).getOrSyncLightweightDrugByItemSeq(any());
 		verify(drugService, never()).getOrSyncDrugCacheByItemSeq(any());
 	}
 
@@ -344,8 +345,11 @@ class MedicationServiceTest {
 
 		when(profileAccessValidator.validateViewerOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(pregnantProfile, ProfileRole.OWNER));
-		when(drugService.getOrSyncDrugCacheByItemSeq("200001234")).thenReturn(candidate1);
-		when(drugService.getOrSyncDrugCacheByItemSeq("202106092")).thenReturn(candidate2);
+		Map<String, DrugCache> syncedCandidates = new java.util.LinkedHashMap<>();
+		syncedCandidates.put("200001234", candidate1);
+		syncedCandidates.put("202106092", candidate2);
+		when(drugService.getOrSyncLightweightDrugsByItemSeqs(List.of("200001234", "202106092")))
+				.thenReturn(syncedCandidates);
 		when(medicationRepository.findAllWithDrugCacheByProfileIdAndActive(12L, true))
 				.thenReturn(List.of(activeMed));
 		when(drugService.findDurCacheMapByItemSeqs(anyCollection()))
@@ -354,6 +358,8 @@ class MedicationServiceTest {
 		MedicationDurCheckResponse result = medicationService.checkDurSafety(
 				1L, 12L, new MedicationDurCheckRequest(List.of("200001234", "202106092"), null)
 		);
+
+		verify(drugService, never()).getOrSyncDrugCacheByItemSeq(any());
 
 		assertThat(result.profileId()).isEqualTo(12L);
 		assertThat(result.checkedCount()).isEqualTo(2);
@@ -382,7 +388,8 @@ class MedicationServiceTest {
 
 		when(profileAccessValidator.validateViewerOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
-		when(drugService.getOrSyncDrugCacheByItemSeq("202106092")).thenReturn(drug1);
+		when(drugService.getOrSyncLightweightDrugsByItemSeqs(List.of("202106092")))
+				.thenReturn(Map.of("202106092", drug1));
 
 		MedicationDurCheckResponse result = medicationService.checkDurSafety(
 				1L, 12L, new MedicationDurCheckRequest(List.of("202106092"), false)
@@ -413,7 +420,8 @@ class MedicationServiceTest {
 				.extracting("errorCode")
 				.isEqualTo(ErrorCode.COMMON_INVALID_INPUT);
 
-		when(drugService.getOrSyncDrugCacheByItemSeq("MISSING")).thenThrow(new BusinessException(ErrorCode.DRUG_NOT_FOUND));
+		when(drugService.getOrSyncLightweightDrugsByItemSeqs(List.of("MISSING")))
+				.thenThrow(new BusinessException(ErrorCode.DRUG_NOT_FOUND));
 		assertThatThrownBy(() -> medicationService.checkDurSafety(
 				1L, 12L, new MedicationDurCheckRequest(List.of("MISSING"), true)
 		))

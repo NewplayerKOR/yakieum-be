@@ -42,3 +42,20 @@
     - **단위 테스트 보강**: `MfdsResponseSupportTest`에 `JdkClientHttpRequestFactory` 생성 및 내장 `HttpServer` 기반 읽기 타임아웃(`150ms`) 강제 검증 케이스를 추가하고, `MfdsDurClientTest`에 `CountDownLatch(8)` 동시 진입 검증·`numOfRows`(`100` vs `10`) 쿼리 검증·부분 폴백(2/8 실패 시 성공 항목 보존)·전원 실패(8/8 실패 시 `DRUG_EXTERNAL_API_ERROR`) 테스트를 추가함.
   - 검증 결과:
     - `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 **44개 테스트 클래스 / 203개 테스트 케이스 100% 통과**(통과 203, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+
+---
+
+- [x] `TASK-P07-DEV-02` 의약품 3단계 선택적 조회(Tier 1 검색 요약 선캐싱 · Tier 2 `dur-check`/등록 경량·다건 병렬화 · Tier 3 상세 지연 로드) 및 만료 캐시 SWR 구현
+  - 완료일: 2026-11-15 | GitHub Issue: #16
+  - 담당: DEV | 우선순위: P1 | Phase: 07 | 선행 조건: `TASK-P07-DEV-01`
+  - 목표: [SRS.md](../../docs/SRS.md) 5.6절 및 [API_SPEC.md](../../docs/API_SPEC.md) 6.1, 6.2, 7.1, 7.3절에 따라 "필요한 시점에 필요한 데이터만 가져오는" 3단계 선택적 조회 아키텍처와 만료 캐시 Stale-While-Revalidate(SWR)를 구현한다.
+  - 완료 기준 (DoD):
+    - **Tier 1 (`searchDrugs`)**: 허가목록 검색 결과(`itemSeq`, `itemName`, `entpName`, `etcOtcName`, `mainIngredient`, `cancelName`, `itemImageUrl`)를 로컬 `DrugCache`에 경량 요약 상태(`permitSyncedAt = null` 및 장문 본문 미채움, 기존 상세/e약은요 필드가 있으면 보존)로 Upsert 선반영하여 후속 이미지 재조회(`resolveMissingImageFromPermitList`) 중복 호출 제거 확인
+    - **Tier 2 (`checkDurSafety` & `createMedication`)**: `dur-check` 및 약물 등록 시 대용량 허가 상세 XML(`getDrugPrdtPrmsnDtlInq08`) 및 `e약은요`를 호출하지 않고 품목 기본정보 + `DrugDurCache`(DUR 8종 병렬)만 선택 동기화하며, `MedicationService.checkDurSafety` 다건 후보(`1`~`20`건)를 배치 캐시 조회(`findByItemSeqIn`) + 미캐시 품목 Virtual Threads 일괄 병렬 동기화로 전환 확인
+    - **Tier 3 (`getDrugDetail`) & SWR**: `DrugCache`가 경량 요약 상태일 때만 허가 상세 XML + `e약은요`를 병렬 호출해 상세 본문을 채우며, 이미 상세 완결된 `DrugCache`/`DrugDurCache`가 TTL 만료된 경우 기존 캐시를 즉시 반환하고 백그라운드 Virtual Thread에서 비동기 갱신(중복 In-Flight 방지 포함)하는 단위·통합 테스트 통과
+  - 작업 상세 결과:
+    - **Tier 1 경량 요약 선캐싱**: `DrugCache`에 `isLightweightSummary()` 및 `updateLightweightSummary(...)`를 추가하고, `DrugService.searchDrugs`에서 허가 목록 검색 결과를 로컬 `drug_caches`에 경량 요약 상태(`permitSyncedAt = null`, 기존 상세/`e약은요` 필드 보존)로 즉시 Upsert 선반영하도록 구현함.
+    - **Tier 2 경량·다건 병렬 동기화**: `DrugService`에 `getOrSyncLightweightDrugByItemSeq` 및 `getOrSyncLightweightDrugsByItemSeqs`를 신설하고 `MedicationService.createMedication`·`checkDurSafety`에 연동함. 로컬 캐시 보유 품목(Tier 1 검색 요약 포함)은 품목 외부 API 호출 `0회`로 생략하고, 미캐시 품목만 Virtual Threads로 일괄 동시 병렬 호출(경량 허가목록 `searchPermitList` + DUR 8종 병렬, 허가목록 미존재 시에만 상세/`e약은요` 폴백)하도록 전환함.
+    - **Tier 3 상세 지연 로드 및 만료 캐시 SWR**: `DrugService.getOrSyncDrugCacheByItemSeq` 및 `getOrSyncDurCacheByItemSeq`에서 `DrugCache`가 경량 요약 상태(`isLightweightSummary() == true`)일 때만 허가 상세 XML + `e약은요`를 병렬 호출해 본문을 지연 로드하며(Tier 1 이미지 보유 시 이미지 재호출 생략), 이미 상세 완결된 캐시가 TTL 만료된 경우에는 기존 캐시를 즉시 반환하고 `inFlightSwrItemSeqs`(`ConcurrentHashMap.newKeySet()`) 중복 방지 기반 백그라운드 Virtual Thread(`Thread.ofVirtual()`)에서 비동기 갱신(`triggerBackgroundSwrRefresh`)하도록 구현함.
+  - 검증 결과:
+    - `DrugServiceTest` 3종 시나리오(Tier 1→Tier 3 지연 로드 및 중복 이미지 호출 생략, Tier 2 다건 Virtual Threads 병렬 경량 동기화, Tier 3 만료 캐시 SWR 즉시 반환 및 In-Flight 중복 방지) 및 `MedicationServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 **44개 테스트 클래스 / 206개 테스트 케이스 100% 통과**(통과 206, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
