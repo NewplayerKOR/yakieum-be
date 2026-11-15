@@ -78,6 +78,10 @@
   - `Profile.pregnantOrNursing` 임부금기 정밀 판정 및 식약처 제품 허가정보(`DrugPrdtPrmsnInfoService08`)·DUR(`DURPrdlstInfoService03`) 하이브리드 연동 (`TASK-P05-PM-01`, `TASK-P05-DEV-01`, `TASK-P05-DEV-02`)
   - 검색 필터(`etcOtc`, `includeCanceled`), `Medication` 교차 경고 연동, 다건 `dur-check` API 및 기존 DB DDL·비표준 게이트웨이 JSON 방어 보완 (`TASK-P05-DEV-03` ~ `TASK-P05-DEV-05`)
   - 실 OpenAPI 스모크·E2E 회귀 검증(`43개 테스트 클래스 / 182개 케이스`), `FEATURES.md`·프론트엔드 문서 최종 릴리스 반영 (`TASK-P05-QA-01`, `TASK-P05-PM-02`)
+- **Phase 06: 약물 그룹화 · 그룹/묶음 Web Push 알림 · 일괄 스케줄 등록 (완료)**
+  - `Medication.groupName` 그룹화·`""` 그룹 해제·`?groupName=` 필터(DUR 교차 경고 전체 활성 풀 유지)·고유 그룹 목록(`GET .../medications/groups`) 및 스케줄/체크리스트/통계 응답 전파 (`TASK-P06-PM-01`, `TASK-P06-DEV-01`)
+  - 정시/Snooze/보호자 미복용 3종 Web Push `"[그룹명 · 약품명]"` 문구 및 동시간대 프로필+그룹 묶음 발송(`sw.js` 호환 페이로드 유지), 복수 시간대 `/schedules/batch` 단일 트랜잭션 일괄 등록 (`TASK-P06-DEV-02`, `TASK-P06-DEV-03`)
+  - 통합 E2E 회귀 검증(`44개 테스트 클래스 / 200개 케이스`)·기존 PostgreSQL `ddl-auto: update` 무손실 기동 검증, `FEATURES.md` 및 프론트엔드 전달 문서(`BACKEND_RECOMMENDATIONS.md` 완료 전환 포함) 최종 동기화 (`TASK-P06-QA-01`, `TASK-P06-PM-02`)
 
 ---
 

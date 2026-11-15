@@ -27,25 +27,25 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P06-QA-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 E2E 회귀 및 DB 호환 검증
-  - 우선순위: P1 | Phase: 06 | 담당: QA_DEVOPS | 선행 조건: `TASK-P06-DEV-01`, `TASK-P06-DEV-02`, `TASK-P06-DEV-03` (완료)
-  - 목표: 약물 `groupName` CRUD·빈 문자열 해제·`?groupName=` 필터·`/medications/groups`·스케줄/체크리스트/통계 응답 전파, 3종 알림 그룹/묶음 Web Push 페이로드 및 로그 플래그 정합성, `/schedules/batch` 1건 오류 시 전체 롤백·RBAC, 기존 데이터 잔존 로컬 PostgreSQL `ddl-auto: update` 무오류 기동을 통합 E2E 검증한다.
-  - 완료 기준 (DoD):
-    - 신규 통합 테스트 포함 `.\gradlew.bat clean test check --no-daemon` 100% 통과(실패·건너뜀 0건)
-    - 기존 데이터 보유 로컬 PostgreSQL `bootRun` 기동 시 `group_name`·`idx_medications_profile_active_group` 무손실 반영 확인 및 결과 기록
+(현재 대기 중인 QA / DevOps 작업 없음)
 
 ### [PM]
 
-- [ ] `TASK-P06-PM-02` Phase 06 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 `BACKEND_RECOMMENDATIONS.md` 최종 동기화
-  - 우선순위: P1 | Phase: 06 | 담당: PM | 선행 조건: `TASK-P06-QA-01`
-  - 목표: `TASK-P06-DEV-01~03` 및 `TASK-P06-QA-01` 완료 산출물 검수 후 39개 API 명세 실제 구현 일치 점검, `FEATURES.md`·`README.md` 릴리스 반영, `front/.md/docs/*` 최종 구현 완료 상태 갱신 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) `완료(Resolved)` 전환을 완료한다.
-  - 완료 기준 (DoD):
-    - `TASKS_PHASE_06.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
-    - `FEATURES.md`·`README.md` 및 `front/.md/docs/*` 4종(실존 파일·링크·UTF-8·CJK) 최종 무결성 검증 완료
+(현재 대기 중인 PM 작업 없음)
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P06-PM-02` Phase 06 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 `BACKEND_RECOMMENDATIONS.md` 최종 동기화 (완료일: 2026-11-14)
+  - 핵심 결과: Phase 06 구현(`DEV-01~03`)·QA(`QA-01`, `44개 클래스 / 200개 케이스` 통과) 산출물과 `SRS.md`·`API_SPEC.md`(v1.2.0, 39개 엔드포인트) 일치 검수(그룹 필터 시 `activePeersPool` 비필터 유지, `WebPushPayload.data`의 `intakeLogIds`·`count`·`groupName` 상시 포함 및 스누즈 태그 `intake-snooze-group-{repId}-{maxSnoozeCount}` 정밀 반영)를 마치고 `예정`/`대기` 임시 문구를 제거함. `FEATURES.md` 기능 카탈로그·`2026-11-14` 로그 및 `README.md` Roadmap을 최신화하고, `front/.md/docs/*` 4종(`API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`, `BACKEND_RECOMMENDATIONS.md` `완료(Resolved)`)을 최종 구현 완료 상태로 동기화함.
+  - 검증 범위: 백엔드·프론트엔드 관련 문서 10종 UTF-8 인코딩·CJK/치환문자 0건·링크 실존 검증, 양방향 `API_SPEC.md` 39개 엔드포인트·참조 치환 3줄 외 완전 일치, `FEATURES.md` Java 소스 파일 실존, `TASKS_PHASE_06.md` 6건 보관 및 `Recent Completions` 5건 유지, 제품 소스 코드 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
+
+- [x] `TASK-P06-QA-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 E2E 회귀 및 DB 호환 검증 (완료일: 2026-11-14)
+  - 핵심 결과: `Phase06GroupBundleBatchIntegrationTest` 3개 통합 시나리오를 신설하여 `.\gradlew.bat clean test check --no-daemon` 전체 **44개 테스트 클래스 / 200개 케이스 100% 통과**(실패·오류·건너뜀 0건)를 확인함.
+  - 검증 범위: Phase 05 복제 PostgreSQL(`phillog_qa_p06`, `medications` 33건) `ddl-auto=update` 무손실 마이그레이션 기동(3.498초)·라이브 HTTP E2E 스모크 및 기본 로컬 `phillog` DB(`medications` 33건 유지) `bootRun` 무오류 기동(3.589초, `/api/health` 200) 검증 완료함.
+  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
 - [x] `TASK-P06-DEV-03` 복수 시간대·다건 스케줄 원자적 일괄 등록 API(`POST /api/v1/profiles/{profileId}/schedules/batch`) 구현 (완료일: 2026-11-14, GitHub Issue #12)
   - 핵심 결과: `IntakeScheduleBatchCreateRequest`(1~30건 검증)·`IntakeScheduleBatchCreateResponse`를 신설하고, `IntakeScheduleService` 공용 헬퍼(`findProfileMedicationOrThrow`, `prepareScheduleEntity`, `buildPendingIntakeLog`) 기반 단일 `@Transactional` `createSchedulesBatch` 및 `IntakeScheduleController` `@PostMapping("/batch")` 엔드포인트를 구현함. 전 항목 선행 검증 후 `saveAll`·당일 `IntakeLog` 일괄 보정을 수행해 1건 실패 시 부분 저장 없이 전체 롤백을 보장함.
@@ -61,16 +61,6 @@
   - 핵심 결과: `Medication.groupName`(`VARCHAR(50)`, `nullable`, 인덱스 `idx_medications_profile_active_group`)·`patchGroupName`·고유 그룹 목록 쿼리를 추가하고, 등록/수정/목록 필터(`?groupName=` 비공백 `.trim()` 및 `""` 미분류 필터; DUR 교차 경고 전체 활성 풀 `activePeersPool` 유지)·`GET .../medications/groups?activeOnly=`·하위 DTO(`IntakeScheduleResponse.medicationGroupName`, `IntakeLogItemResponse.medicationGroupName`, `MedicationAdherenceResponse.groupName`) 전파를 완료함.
   - 검증 범위: 9개 테스트 파일 보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 187개 케이스 100% 통과(실패·오류·건너뜀 0건), 복제 PostgreSQL(`phillog_p06_verify`, `medications` 33건) `ddl-auto=update` 기동(3.955초)·데이터 무손실·인덱스 생성 검증 완료.
   - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
-
-- [x] `TASK-P06-PM-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 기획, `SRS`/`API_SPEC` 개정, WBS 등록 및 프론트 문서 동기화 (완료일: 2026-11-14)
-  - 핵심 결과: 프론트엔드 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md)를 검토·수용하여 `Medication.groupName`(최대 50자, 빈 문자열 해제, `?groupName=` 필터, `GET .../medications/groups`, 스케줄·체크리스트·통계 DTO 전파), 3종 Web Push `"[그룹명 · 약품명]"` 표기 및 동시간대 프로필+그룹 단위 묶음 발송(`sw.js` 대표 `intakeLogId` 호환), `POST .../schedules/batch`(1~30건 단일 트랜잭션, `P2`) 계약을 `SRS.md` v1.2.0 및 `API_SPEC.md` v1.2.0(39개 엔드포인트)에 확정 반영함. 또한 Phase 06 WBS(`DEV-01~03`, `QA-01`, `PM-02`)를 등록하고 `front/.md/docs/*` 4종(`API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`, `BACKEND_RECOMMENDATIONS.md`)을 Phase 01~05 완료/Phase 06 구현 대기 구분과 함께 동기화함.
-  - 검증 범위: 수정·신규 문서 8종 UTF-8 인코딩 및 CJK·치환문자(`U+FFFD`) 0건, 양방향 `API_SPEC.md` 일치·39개 엔드포인트 행·링크 실존 검증, `TASKS.md` `Recent Completions` 5개 제한 준수, `git status` 기준 제품 소스 코드 미수정 확인 완료.
-  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
-
-- [x] `TASK-P05-PM-02` Phase 05 다중 식약처 API · DUR 고도화 완료 검수 및 `FEATURES.md` 릴리스 반영 (완료일: 2026-11-13)
-  - 핵심 결과: `TASK-P05-QA-01` 실응답·E2E 통과 결과 검수 후 37개 API 명세 및 실제 구현 세부 계약(`drugCacheId: null`, `@JsonInclude(NON_NULL)`, `dur-check` `consultationNotice` 2종 분기·`conflicts` 구조 등)을 `back/.md/docs/API_SPEC.md`·`front/.md/docs/*` 3종에 최종 동기화하고, `FEATURES.md` 기능 카탈로그/파일 링크 52종 및 `README.md` Phase 05 `(완료)` 로드맵을 릴리스 반영함.
-  - 검증 범위: 수정 문서 9종 UTF-8·CJK 오염 0건, 양방향 `API_SPEC.md` 본문 일치(`Compare-Object`)·37개 엔드포인트 행·`FEATURES.md` Java 파일 52종 및 `archive/TASKS_PHASE_01~05.md` 실존 검증(`MISSING 0건`), `TASKS.md` `Recent Completions` 5개 제한 준수, `git status` 소스 코드 미수정 확인 완료.
-  - 원문 링크: [TASKS_PHASE_05.md](archive/TASKS_PHASE_05.md)
 
 ---
 
