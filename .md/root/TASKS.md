@@ -23,12 +23,7 @@
 
 ### [DEV]
 
-- [ ] `TASK-P07-DEV-03` 서버 업데이트·일시 멈춤 대비 Graceful Shutdown(`20s`), Redis/외부 API 타임아웃 가드 설정 및 오프라인 복약 체크 재전송 호환 검증 테스트 보강
-  - 우선순위: P1 | Phase: 07 | 담당: DEV | 선행 조건: `TASK-P07-PM-01`
-  - 목표: [SRS.md](../docs/SRS.md) 5.9절 및 [API_SPEC.md](../docs/API_SPEC.md) 9.2절에 따라 백엔드 무중단/우아한 종료 및 외부 의존성 단기 타임아웃 가드를 구성하고, 프론트엔드 오프라인 복약 체크 임시 큐(`Option 2-B`) 재전송 시나리오(`actualTakenAt` 보존, 오프라인 중 `MISSED` 자동 전환된 로그의 `TAKEN`/`SKIPPED` 복구 전이, 동일 상태 중복 재전송 시 `400 INTAKE_INVALID_STATUS_TRANSITION` 및 수량 중복 차감 방지)의 백엔드 계약을 검증·보강한다.
-  - 완료 기준 (DoD):
-    - `application.yaml`에 `server.shutdown: graceful`, `spring.lifecycle.timeout-per-shutdown-phase: 20s`, `spring.data.redis.connect-timeout: 500ms`, `spring.data.redis.timeout: 1000ms`, 식약처 API 기본 타임아웃(`connect 2000ms / read 3500ms`) 반영 확인
-    - 오프라인 큐 재전송 시나리오(과거 `actualTakenAt` 타임스탬프 보존, `MISSED → TAKEN`/`SKIPPED` 전이 및 잔여 수량 1회 차감, 타 기기/직전 요청으로 이미 동일 상태일 때 `400 INTAKE_INVALID_STATUS_TRANSITION` 반환 및 수량 불변) 통합 테스트 통과
+(현재 대기 중인 작업 없음)
 
 ### [QA / DevOps]
 
@@ -52,6 +47,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P07-DEV-03` 서버 업데이트·일시 멈춤 대비 Graceful Shutdown(`20s`), Redis/외부 API 타임아웃 가드 설정 및 오프라인 복약 체크 재전송 호환 검증 테스트 보강 (완료일: 2026-11-15, GitHub Issue #18)
+  - 핵심 결과: `src/main/resources/application.yaml`, `src/test/resources/application.yaml`, `.env.example`에 `server.shutdown: graceful`, `spring.lifecycle.timeout-per-shutdown-phase: 20s`, `spring.data.redis.connect-timeout: 500ms`, `spring.data.redis.timeout: 1000ms` 및 식약처 3종 API 기본 타임아웃(`connect 2000ms / read 3500ms`)을 반영함. 오프라인 복약 체크 큐(`Option 2-B`) 재전송 시 과거 `actualTakenAt` 보존, 오프라인 중 `MISSED` 전환 로그의 `TAKEN`/`SKIPPED` 복구 전이 및 잔여 수량 1회 차감, 타 기기/직전 요청으로 이미 동일 상태일 때 `400 INTAKE_INVALID_STATUS_TRANSITION` 반환 및 수량 불변 계약을 검증하는 단위·통합 테스트를 보강함.
+  - 검증 범위: `PhillLogBackApplicationTests`(Graceful Shutdown·타임아웃 설정 바인딩 검증), `IntakeLogServiceTest` 및 `DrugMedicationScheduleIntakeIntegrationTest`(오프라인 큐 재전송 시나리오) 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 44개 테스트 클래스 209개 케이스 100% 통과(통과 209, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
+
 - [x] `TASK-P07-DEV-02` 의약품 3단계 선택적 조회(Tier 1 검색 요약 선캐싱 · Tier 2 `dur-check`/등록 경량·다건 병렬화 · Tier 3 상세 지연 로드) 및 만료 캐시 SWR 구현 (완료일: 2026-11-15, GitHub Issue #16)
   - 핵심 결과: `DrugCache`에 경량 요약 판별(`isLightweightSummary()`) 및 부분 갱신(`updateLightweightSummary`) 메서드를 추가하고, `DrugService`에 Tier 1 검색 요약·이미지 선캐싱(`upsertLightweightPermitItem`), Tier 2 경량 동기화(`getOrSyncLightweightDrugByItemSeq`·`getOrSyncLightweightDrugsByItemSeqs`: `findByItemSeqIn` 일괄 조회 + 미캐시 다건 Virtual Threads 동시 병렬 I/O, 장문 허가 상세 XML·`e약은요` 생략), Tier 3 상세 조회 시 경량 요약 지연 로드 및 만료 캐시 즉시 반환 + 백그라운드 Virtual Thread 비동기 SWR(`inFlightSwrItemSeqs` 중복 방지)을 구현함. `MedicationService.createMedication`·`checkDurSafety`를 Tier 2 경량·다건 병렬 메서드로 전환함.
   - 검증 범위: `DrugServiceTest` 3건(Tier 1 선캐싱→Tier 3 지연 로드 시 `resolveMissingImageFromPermitList` 중복 이미지 조회 생략, Tier 2 다건 후보 일괄 캐시+미캐시 동시 병렬화 및 상세 XML·`e약은요` 미호출, Tier 3 만료 캐시 즉시 반환+백그라운드 SWR 갱신 및 In-Flight 중복 방지) 및 `MedicationServiceTest` Tier 2 위임 검증 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 44개 테스트 클래스 206개 케이스 100% 통과(통과 206, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
@@ -70,11 +70,6 @@
 - [x] `TASK-P06-PM-02` Phase 06 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 `BACKEND_RECOMMENDATIONS.md` 최종 동기화 (완료일: 2026-11-14)
   - 핵심 결과: Phase 06 구현(`DEV-01~03`)·QA(`QA-01`, `44개 클래스 / 200개 케이스` 통과) 산출물과 `SRS.md`·`API_SPEC.md`(v1.2.0, 39개 엔드포인트) 일치 검수(그룹 필터 시 `activePeersPool` 비필터 유지, `WebPushPayload.data`의 `intakeLogIds`·`count`·`groupName` 상시 포함 및 스누즈 태그 `intake-snooze-group-{repId}-{maxSnoozeCount}` 정밀 반영)를 마치고 `예정`/`대기` 임시 문구를 제거함. `FEATURES.md` 기능 카탈로그·`2026-11-14` 로그 및 `README.md` Roadmap을 최신화하고, `front/.md/docs/*` 4종(`API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`, `BACKEND_RECOMMENDATIONS.md` `완료(Resolved)`)을 최종 구현 완료 상태로 동기화함.
   - 검증 범위: 백엔드·프론트엔드 관련 문서 10종 UTF-8 인코딩·CJK/치환문자 0건·링크 실존 검증, 양방향 `API_SPEC.md` 39개 엔드포인트·참조 치환 3줄 외 완전 일치, `FEATURES.md` Java 소스 파일 실존, `TASKS_PHASE_06.md` 6건 보관 및 `Recent Completions` 5건 유지, 제품 소스 코드 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
-
-- [x] `TASK-P06-QA-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 E2E 회귀 및 DB 호환 검증 (완료일: 2026-11-14)
-  - 핵심 결과: `Phase06GroupBundleBatchIntegrationTest` 3개 통합 시나리오를 신설하여 `.\gradlew.bat clean test check --no-daemon` 전체 **44개 테스트 클래스 / 200개 케이스 100% 통과**(실패·오류·건너뜀 0건)를 확인함.
-  - 검증 범위: Phase 05 복제 PostgreSQL(`phillog_qa_p06`, `medications` 33건) `ddl-auto=update` 무손실 마이그레이션 기동(3.498초)·라이브 HTTP E2E 스모크 및 기본 로컬 `phillog` DB(`medications` 33건 유지) `bootRun` 무오류 기동(3.589초, `/api/health` 200) 검증 완료함.
   - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
 ---

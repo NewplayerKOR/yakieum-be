@@ -6,15 +6,23 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.phillog.domain.drug.client.MfdsDurProperties;
+import com.phillog.domain.drug.client.MfdsEasyDrugProperties;
+import com.phillog.domain.drug.client.MfdsPermitProperties;
 import com.phillog.global.error.ErrorCode;
+import java.nio.file.Path;
 import java.time.temporal.TemporalAccessor;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.data.auditing.DateTimeProvider;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -37,6 +45,15 @@ class PhillLogBackApplicationTests {
 
 	@Autowired
 	private DateTimeProvider offsetDateTimeProvider;
+
+	@Autowired
+	private MfdsEasyDrugProperties mfdsEasyDrugProperties;
+
+	@Autowired
+	private MfdsPermitProperties mfdsPermitProperties;
+
+	@Autowired
+	private MfdsDurProperties mfdsDurProperties;
 
 	private MockMvc mockMvc;
 
@@ -78,6 +95,40 @@ class PhillLogBackApplicationTests {
 				.andExpect(jsonPath("$.code").value(ErrorCode.COMMON_METHOD_NOT_ALLOWED.getCode()))
 				.andExpect(jsonPath("$.message").value(ErrorCode.COMMON_METHOD_NOT_ALLOWED.getMessage()))
 				.andExpect(jsonPath("$.timestamp").isNotEmpty());
+	}
+
+	@Test
+	@DisplayName("TASK-P07-DEV-03: Graceful Shutdown(20s), Redis 타임아웃(500ms/1000ms) 및 식약처 3종 API 타임아웃(2000ms/3500ms) 가드 설정이 반영된다")
+	void gracefulShutdownAndExternalTimeoutGuardsAreConfigured() throws Exception {
+		assertThat(environment.getProperty("server.shutdown")).isEqualTo("graceful");
+		assertThat(environment.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("20s");
+		assertThat(environment.getProperty("spring.data.redis.connect-timeout")).isEqualTo("500ms");
+		assertThat(environment.getProperty("spring.data.redis.timeout")).isEqualTo("1000ms");
+
+		assertThat(mfdsEasyDrugProperties.connectTimeoutMs()).isEqualTo(2000);
+		assertThat(mfdsEasyDrugProperties.readTimeoutMs()).isEqualTo(3500);
+		assertThat(mfdsPermitProperties.connectTimeoutMs()).isEqualTo(2000);
+		assertThat(mfdsPermitProperties.readTimeoutMs()).isEqualTo(3500);
+		assertThat(mfdsDurProperties.connectTimeoutMs()).isEqualTo(2000);
+		assertThat(mfdsDurProperties.readTimeoutMs()).isEqualTo(3500);
+
+		YamlPropertySourceLoader yamlLoader = new YamlPropertySourceLoader();
+		List<PropertySource<?>> mainSources = yamlLoader.load(
+				"mainApplicationYaml",
+				new FileSystemResource(Path.of("src/main/resources/application.yaml"))
+		);
+		PropertySource<?> defaultSource = mainSources.getFirst();
+
+		assertThat(defaultSource.getProperty("server.shutdown")).isEqualTo("graceful");
+		assertThat(defaultSource.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("20s");
+		assertThat(defaultSource.getProperty("spring.data.redis.connect-timeout")).isEqualTo("500ms");
+		assertThat(defaultSource.getProperty("spring.data.redis.timeout")).isEqualTo("1000ms");
+		assertThat(String.valueOf(defaultSource.getProperty("mfds.easy-drug.connect-timeout-ms"))).contains(":2000}");
+		assertThat(String.valueOf(defaultSource.getProperty("mfds.easy-drug.read-timeout-ms"))).contains(":3500}");
+		assertThat(String.valueOf(defaultSource.getProperty("mfds.permit.connect-timeout-ms"))).contains(":2000}");
+		assertThat(String.valueOf(defaultSource.getProperty("mfds.permit.read-timeout-ms"))).contains(":3500}");
+		assertThat(String.valueOf(defaultSource.getProperty("mfds.dur.connect-timeout-ms"))).contains(":2000}");
+		assertThat(String.valueOf(defaultSource.getProperty("mfds.dur.read-timeout-ms"))).contains(":3500}");
 	}
 
 }

@@ -6,6 +6,8 @@ spring:
   threads:
     virtual:
       enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   datasource:
     url: jdbc:h2:mem:phillog_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     driver-class-name: org.h2.Driver
@@ -24,6 +26,11 @@ spring:
     redis:
       host: localhost
       port: 6379
+      connect-timeout: 500ms
+      timeout: 1000ms
+
+server:
+  shutdown: graceful
 
 jwt:
   secret: test_secret_key_with_at_least_32_bytes_for_hmac_sha256_signing
@@ -49,6 +56,18 @@ mfds:
   easy-drug:
     base-url: https://apis.data.go.kr/1471000/DrbEasyDrugInfoService
     service-key: test-mfds-service-key
-    connect-timeout-ms: 3000
-    read-timeout-ms: 5000
+    connect-timeout-ms: 2000
+    read-timeout-ms: 3500
+    cache-ttl-hours: 168
+  permit:
+    base-url: https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08
+    service-key: test-mfds-service-key
+    connect-timeout-ms: 2000
+    read-timeout-ms: 3500
+    cache-ttl-hours: 168
+  dur:
+    base-url: https://apis.data.go.kr/1471000/DURPrdlstInfoService03
+    service-key: test-mfds-service-key
+    connect-timeout-ms: 2000
+    read-timeout-ms: 3500
     cache-ttl-hours: 168

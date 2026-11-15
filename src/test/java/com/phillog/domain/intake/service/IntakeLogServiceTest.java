@@ -298,6 +298,96 @@ class IntakeLogServiceTest {
 				.isEqualTo(ErrorCode.INTAKE_SNOOZE_LIMIT_EXCEEDED);
 	}
 
+	@Test
+	@DisplayName("오프라인 복약 체크 큐 재전송: MISSED 자동 전환된 로그의 TAKEN/SKIPPED 복구 전이, 과거 actualTakenAt 보존 및 중복 재전송 시 수량 불변을 보장한다")
+	void offlineQueueReplayRecoversFromMissedPreservesActualTakenAtAndPreventsDuplicateDeduction() {
+		User owner = createUser(1L, "홍길동");
+		Profile profile = createProfile(12L, owner, "어머니");
+		Medication med = createMedication(201L, profile, "혈압약", new BigDecimal("2.00"), new BigDecimal("10.00"));
+		IntakeSchedule morningSchedule = createSchedule(301L, profile, med, TimeSlot.MORNING, LocalTime.of(8, 0), LocalDate.now());
+		IntakeSchedule eveningSchedule = createSchedule(302L, profile, med, TimeSlot.DINNER, LocalTime.of(18, 30), LocalDate.now());
+
+		IntakeLog missedMorningLog = IntakeLog.builder()
+				.schedule(morningSchedule)
+				.profile(profile)
+				.medication(med)
+				.scheduledDate(LocalDate.now())
+				.scheduledDateTime(OffsetDateTime.parse("2026-11-15T08:00:00+09:00"))
+				.status(IntakeStatus.MISSED)
+				.build();
+		ReflectionTestUtils.setField(missedMorningLog, "id", 1011L);
+
+		IntakeLog missedEveningLog = IntakeLog.builder()
+				.schedule(eveningSchedule)
+				.profile(profile)
+				.medication(med)
+				.scheduledDate(LocalDate.now())
+				.scheduledDateTime(OffsetDateTime.parse("2026-11-15T18:30:00+09:00"))
+				.status(IntakeStatus.MISSED)
+				.build();
+		ReflectionTestUtils.setField(missedEveningLog, "id", 1012L);
+
+		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
+				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
+		when(userRepository.findById(1L)).thenReturn(Optional.of(owner));
+		when(intakeLogRepository.findWithDetailsByIdAndProfileId(1011L, 12L))
+				.thenReturn(Optional.of(missedMorningLog));
+		when(intakeLogRepository.findWithDetailsByIdAndProfileId(1012L, 12L))
+				.thenReturn(Optional.of(missedEveningLog));
+
+		// 1. 오프라인 중 MISSED 전환된 아침 로그에 대해 오프라인 탭 시각(08:05:12)을 담아 TAKEN 재전송 -> MISSED -> TAKEN 복구 및 수량 1회 차감(10.00 -> 8.00)
+		OffsetDateTime offlineTappedAt = OffsetDateTime.parse("2026-11-15T08:05:12+09:00");
+		IntakeStatusUpdateResponse takenReplayResponse = intakeLogService.updateIntakeStatus(
+				1L,
+				12L,
+				1011L,
+				new IntakeStatusUpdateRequest(IntakeStatus.TAKEN, offlineTappedAt, "  오프라인 중 식후 복용  ")
+		);
+
+		assertThat(takenReplayResponse.previousStatus()).isEqualTo(IntakeStatus.MISSED);
+		assertThat(takenReplayResponse.currentStatus()).isEqualTo(IntakeStatus.TAKEN);
+		assertThat(takenReplayResponse.actualTakenAt()).isEqualTo(offlineTappedAt);
+		assertThat(takenReplayResponse.medicationRemainingQuantity()).isEqualByComparingTo("8.00");
+		assertThat(missedMorningLog.getNote()).isEqualTo("오프라인 중 식후 복용");
+
+		// 2. 타 기기/직전 타임아웃 요청으로 이미 TAKEN 반영된 상태에서 중복 TAKEN 재전송 -> 400 INTAKE_INVALID_STATUS_TRANSITION & 수량 불변(8.00)
+		assertThatThrownBy(() -> intakeLogService.updateIntakeStatus(
+				1L,
+				12L,
+				1011L,
+				new IntakeStatusUpdateRequest(IntakeStatus.TAKEN, offlineTappedAt, "중복 재전송")
+		))
+				.isInstanceOf(BusinessException.class)
+				.extracting("errorCode")
+				.isEqualTo(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION);
+		assertThat(med.getRemainingQuantity()).isEqualByComparingTo("8.00");
+		assertThat(missedMorningLog.getActualTakenAt()).isEqualTo(offlineTappedAt);
+
+		// 3. 오프라인 중 MISSED 전환된 저녁 로그에 대해 SKIPPED 재전송 -> MISSED -> SKIPPED 복구 & 수량 불변(8.00), 중복 SKIPPED 재전송 시 400 차단
+		IntakeStatusUpdateResponse skippedReplayResponse = intakeLogService.updateIntakeStatus(
+				1L,
+				12L,
+				1012L,
+				new IntakeStatusUpdateRequest(IntakeStatus.SKIPPED, null, "외출로 건너뜀")
+		);
+
+		assertThat(skippedReplayResponse.previousStatus()).isEqualTo(IntakeStatus.MISSED);
+		assertThat(skippedReplayResponse.currentStatus()).isEqualTo(IntakeStatus.SKIPPED);
+		assertThat(skippedReplayResponse.actualTakenAt()).isNull();
+		assertThat(skippedReplayResponse.medicationRemainingQuantity()).isEqualByComparingTo("8.00");
+
+		assertThatThrownBy(() -> intakeLogService.updateIntakeStatus(
+				1L,
+				12L,
+				1012L,
+				new IntakeStatusUpdateRequest(IntakeStatus.SKIPPED, null, "중복 건너뜀")
+		))
+				.isInstanceOf(BusinessException.class)
+				.extracting("errorCode")
+				.isEqualTo(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION);
+		assertThat(med.getRemainingQuantity()).isEqualByComparingTo("8.00");
+	}
+
 	private User createUser(Long id, String name) {
 		User user = User.builder()
 				.email("user" + id + "@phillog.com")

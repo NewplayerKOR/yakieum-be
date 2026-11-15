@@ -8,6 +8,8 @@ spring:
   threads:
     virtual:
       enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:phillog}
     driver-class-name: org.postgresql.Driver
@@ -28,9 +30,12 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
+      connect-timeout: 500ms
+      timeout: 1000ms
 
 server:
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
 
 jwt:
   secret: ${JWT_SECRET:change_me_to_at_least_32_bytes_secret_key_for_hmac_sha256}
@@ -56,20 +61,20 @@ mfds:
   easy-drug:
     base-url: ${MFDS_API_BASE_URL:https://apis.data.go.kr/1471000/DrbEasyDrugInfoService}
     service-key: ${MFDS_API_SERVICE_KEY:${MFDS_API_ServiceKey:local-mfds-service-key}}
-    connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:3000}
-    read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:5000}
+    connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:3500}
     cache-ttl-hours: ${MFDS_CACHE_TTL_HOURS:168}
   permit:
     base-url: ${MFDS_PERMIT_API_BASE_URL:https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08}
     service-key: ${MFDS_PERMIT_API_SERVICE_KEY:${MFDS_API_SERVICE_KEY:${MFDS_API_ServiceKey:local-mfds-service-key}}}
-    connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:3000}
-    read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:5000}
+    connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:3500}
     cache-ttl-hours: ${MFDS_CACHE_TTL_HOURS:168}
   dur:
     base-url: ${MFDS_DUR_API_BASE_URL:https://apis.data.go.kr/1471000/DURPrdlstInfoService03}
     service-key: ${MFDS_DUR_API_SERVICE_KEY:${MFDS_API_SERVICE_KEY:${MFDS_API_ServiceKey:local-mfds-service-key}}}
-    connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:3000}
-    read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:5000}
+    connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:3500}
     cache-ttl-hours: ${MFDS_DUR_CACHE_TTL_HOURS:168}
 
 web-push:

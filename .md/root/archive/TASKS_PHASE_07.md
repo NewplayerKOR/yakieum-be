@@ -59,3 +59,20 @@
     - **Tier 3 상세 지연 로드 및 만료 캐시 SWR**: `DrugService.getOrSyncDrugCacheByItemSeq` 및 `getOrSyncDurCacheByItemSeq`에서 `DrugCache`가 경량 요약 상태(`isLightweightSummary() == true`)일 때만 허가 상세 XML + `e약은요`를 병렬 호출해 본문을 지연 로드하며(Tier 1 이미지 보유 시 이미지 재호출 생략), 이미 상세 완결된 캐시가 TTL 만료된 경우에는 기존 캐시를 즉시 반환하고 `inFlightSwrItemSeqs`(`ConcurrentHashMap.newKeySet()`) 중복 방지 기반 백그라운드 Virtual Thread(`Thread.ofVirtual()`)에서 비동기 갱신(`triggerBackgroundSwrRefresh`)하도록 구현함.
   - 검증 결과:
     - `DrugServiceTest` 3종 시나리오(Tier 1→Tier 3 지연 로드 및 중복 이미지 호출 생략, Tier 2 다건 Virtual Threads 병렬 경량 동기화, Tier 3 만료 캐시 SWR 즉시 반환 및 In-Flight 중복 방지) 및 `MedicationServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 **44개 테스트 클래스 / 206개 테스트 케이스 100% 통과**(통과 206, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+
+---
+
+- [x] `TASK-P07-DEV-03` 서버 업데이트·일시 멈춤 대비 Graceful Shutdown(`20s`), Redis/외부 API 타임아웃 가드 설정 및 오프라인 복약 체크 재전송 호환 검증 테스트 보강
+  - 완료일: 2026-11-15 | GitHub Issue: #18
+  - 담당: DEV | 우선순위: P1 | Phase: 07 | 선행 조건: `TASK-P07-PM-01`
+  - 목표: [SRS.md](../../docs/SRS.md) 5.9절 및 [API_SPEC.md](../../docs/API_SPEC.md) 9.2절에 따라 백엔드 무중단/우아한 종료 및 외부 의존성 단기 타임아웃 가드를 구성하고, 프론트엔드 오프라인 복약 체크 임시 큐(`Option 2-B`) 재전송 시나리오(`actualTakenAt` 보존, 오프라인 중 `MISSED` 자동 전환된 로그의 `TAKEN`/`SKIPPED` 복구 전이, 동일 상태 중복 재전송 시 `400 INTAKE_INVALID_STATUS_TRANSITION` 및 수량 중복 차감 방지)의 백엔드 계약을 검증·보강한다.
+  - 완료 기준 (DoD):
+    - `application.yaml`에 `server.shutdown: graceful`, `spring.lifecycle.timeout-per-shutdown-phase: 20s`, `spring.data.redis.connect-timeout: 500ms`, `spring.data.redis.timeout: 1000ms`, 식약처 API 기본 타임아웃(`connect 2000ms / read 3500ms`) 반영 확인
+    - 오프라인 큐 재전송 시나리오(과거 `actualTakenAt` 타임스탬프 보존, `MISSED → TAKEN`/`SKIPPED` 전이 및 잔여 수량 1회 차감, 타 기기/직전 요청으로 이미 동일 상태일 때 `400 INTAKE_INVALID_STATUS_TRANSITION` 반환 및 수량 불변) 통합 테스트 통과
+  - 작업 상세 결과:
+    - **Graceful Shutdown 및 단기 타임아웃 가드 설정**: `src/main/resources/application.yaml`, `src/test/resources/application.yaml`, `.env.example`에 `server.shutdown: graceful`, `spring.lifecycle.timeout-per-shutdown-phase: 20s`, `spring.data.redis.connect-timeout: 500ms`, `spring.data.redis.timeout: 1000ms` 및 식약처 3종 OpenAPI(`mfds.easy-drug`, `mfds.permit`, `mfds.dur`) 기본 타임아웃(`connect-timeout-ms: 2000`, `read-timeout-ms: 3500`)을 반영함.
+    - **설정 바인딩 및 오프라인 복약 체크 재전송(`Option 2-B`) 단위·통합 테스트 보강**:
+      - `PhillLogBackApplicationTests`에 Spring 컨텍스트 프로퍼티 바인딩(`MfdsEasyDrugProperties`, `MfdsPermitProperties`, `MfdsDurProperties`) 및 `src/main/resources/application.yaml` 원본 YAML 프로퍼티 검증 테스트를 추가함.
+      - `IntakeLogServiceTest` 및 `DrugMedicationScheduleIntakeIntegrationTest`에 오프라인 중 `MISSED`로 자동 전환된 복약 기록의 `TAKEN`/`SKIPPED` 복구 전이, 오프라인 실제 복용 시각(`actualTakenAt`) 보존, 잔여 수량(`remainingQuantity`) 1회 차감, 공동 보호자/직전 요청으로 이미 동일 상태(`TAKEN`, `SKIPPED`, `PENDING`)일 때 `400 INTAKE_INVALID_STATUS_TRANSITION` 반환 및 수량 중복 차감·복원 방지를 검증하는 단위·통합 테스트를 추가함.
+  - 검증 결과:
+    - `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 **44개 테스트 클래스 / 209개 테스트 케이스 100% 통과**(통과 209, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
