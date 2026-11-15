@@ -7,8 +7,10 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,7 +47,11 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -468,5 +474,220 @@ class DrugServiceTest {
 				.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 
 		verify(drugDurCacheRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("Tier 1 검색 시 경량 요약 DrugCache(permitSyncedAt=null, 이미지 포함)를 선캐싱하고 Tier 3 상세 조회 시 이미지 재호출 없이 본문을 지연 로드한다")
+	void tier1SearchUpsertsLightweightSummaryAndTier3DetailLazyLoadsWithoutDuplicateImageCall() {
+		MfdsPermitListItem searchItem = new MfdsPermitListItem(
+				"200808876",
+				"노바스크정5밀리그람(암로디핀베실산염)",
+				"한국화이자제약(주)",
+				"전문의약품",
+				"https://nedrug.mfds.go.kr/permit/img/200808876",
+				"정상",
+				"암로디핀베실산염",
+				null,
+				null
+		);
+
+		AtomicReference<DrugCache> savedSummaryRef = new AtomicReference<>();
+		when(valueOperations.get(anyString())).thenReturn(null);
+		when(mfdsPermitClient.searchPermitList("노바스크", null, 1, 10))
+				.thenReturn(new MfdsPageResult<>(1, List.of(searchItem)));
+		when(drugCacheRepository.findByItemSeqIn(List.of("200808876"))).thenReturn(List.of());
+		when(drugCacheRepository.save(any(DrugCache.class))).thenAnswer(inv -> {
+			DrugCache saved = inv.getArgument(0);
+			ReflectionTestUtils.setField(saved, "id", 301L);
+			savedSummaryRef.set(saved);
+			return saved;
+		});
+
+		// 1. Tier 1 검색 -> 경량 요약 DrugCache 저장 확인
+		PageResponse<DrugSearchItemResponse> searchResult = drugService.searchDrugs("노바스크", "ALL", false, 0, 10);
+		assertThat(searchResult.content()).hasSize(1);
+		DrugCache summaryCache = savedSummaryRef.get();
+		assertThat(summaryCache).isNotNull();
+		assertThat(summaryCache.isLightweightSummary()).isTrue();
+		assertThat(summaryCache.getPermitSyncedAt()).isNull();
+		assertThat(summaryCache.getItemImageUrl()).isEqualTo("https://nedrug.mfds.go.kr/permit/img/200808876");
+		assertThat(summaryCache.getEtcOtcName()).isEqualTo("전문의약품");
+		assertThat(summaryCache.getMainIngredient()).isEqualTo("암로디핀베실산염");
+
+		// 2. Tier 3 상세 조회 -> 경량 요약 상태를 감지해 허가상세 XML + e약은요를 지연 로드하되, 이미 보유한 이미지로 searchPermitList(null, itemSeq, 1, 1)는 생략
+		MfdsPermitDetailItem permitDetail = new MfdsPermitDetailItem(
+				"200808876",
+				"노바스크정5밀리그람(암로디핀베실산염)",
+				"한국화이자제약(주)",
+				"전문의약품",
+				"흰색의 팔각형 정제",
+				"암로디핀베실산염 6.944mg",
+				"정상",
+				"기밀용기, 실온보관",
+				"<DOC><SECTION><ARTICLE><PARAGRAPH>고혈압, 관상동맥질환</PARAGRAPH></ARTICLE></SECTION></DOC>",
+				"<DOC><SECTION><ARTICLE><PARAGRAPH>성인 1일 1회 5mg</PARAGRAPH></ARTICLE></SECTION></DOC>",
+				"<DOC><SECTION><ARTICLE title=\"1. 경고\"><PARAGRAPH>간기능 손상 주의</PARAGRAPH></ARTICLE></SECTION></DOC>",
+				null,
+				"36개월"
+		);
+
+		when(drugCacheRepository.findByItemSeq("200808876")).thenReturn(Optional.of(summaryCache));
+		when(drugDurCacheRepository.findByItemSeq("200808876")).thenReturn(Optional.empty());
+		when(mfdsPermitClient.findPermitDetailByItemSeq("200808876")).thenReturn(Optional.of(permitDetail));
+		when(mfdsEasyDrugClient.findByItemSeq("200808876")).thenReturn(Optional.empty());
+		when(mfdsDurClient.fetchSafetyBundleByItemSeq("200808876"))
+				.thenReturn(new DurSafetyBundle(
+						List.of(), List.of(), List.of(), List.of(),
+						List.of(), List.of(), List.of(), List.of()
+				));
+		when(drugDurCacheRepository.save(any(DrugDurCache.class))).thenAnswer(inv -> inv.getArgument(0));
+
+		DrugCache fullSynced = drugService.getOrSyncDrugCacheByItemSeq("200808876");
+
+		assertThat(fullSynced.isLightweightSummary()).isFalse();
+		assertThat(fullSynced.getPermitSyncedAt()).isNotNull();
+		assertThat(fullSynced.getEfcyQesitm()).isEqualTo("고혈압, 관상동맥질환");
+		assertThat(fullSynced.getUseMethodQesitm()).isEqualTo("성인 1일 1회 5mg");
+		assertThat(fullSynced.getAtpnWarnQesitm()).contains("간기능 손상 주의");
+		assertThat(fullSynced.getItemImageUrl()).isEqualTo("https://nedrug.mfds.go.kr/permit/img/200808876");
+
+		verify(mfdsPermitClient, never()).searchPermitList(isNull(), eq("200808876"), anyInt(), anyInt());
+	}
+
+	@Test
+	@DisplayName("Tier 2 다건 경량 동기화 시 캐시 보유 품목은 품목 API를 생략하고 미캐시 품목은 허가상세 XML·e약은요 없이 Virtual Threads로 동시 병렬 동기화한다")
+	void tier2LightweightMultiSyncUsesCachedItemsAndParallelizesUncachedWithoutHeavyDetailCalls() {
+		DrugCache cachedSummary = DrugCache.builder()
+				.itemSeq("CACHED_SEQ")
+				.itemName("기검색약물")
+				.etcOtcName("일반의약품")
+				.mainIngredient("아세트아미노펜")
+				.dataSource(DrugDataSource.PERMIT_INFO)
+				.lastSyncedAt(OffsetDateTime.now())
+				.permitSyncedAt(null)
+				.build();
+
+		CountDownLatch parallelLatch = new CountDownLatch(2);
+		MfdsPermitListItem uncachedItem1 = new MfdsPermitListItem(
+				"UNCACHED_1", "신규처방약1", "제약사1", "전문의약품", "https://img/1", "정상", "성분1", null, null
+		);
+		MfdsPermitListItem uncachedItem2 = new MfdsPermitListItem(
+				"UNCACHED_2", "신규처방약2", "제약사2", "전문의약품", "https://img/2", "정상", "성분2", null, null
+		);
+		DurSafetyBundle emptyBundle = new DurSafetyBundle(
+				List.of(), List.of(), List.of(), List.of(),
+				List.of(), List.of(), List.of(), List.of()
+		);
+
+		when(drugCacheRepository.findByItemSeqIn(List.of("CACHED_SEQ", "UNCACHED_1", "UNCACHED_2")))
+				.thenReturn(List.of(cachedSummary));
+		when(drugDurCacheRepository.findByItemSeqIn(List.of("CACHED_SEQ", "UNCACHED_1", "UNCACHED_2")))
+				.thenReturn(List.of());
+
+		when(mfdsPermitClient.searchPermitList(null, "UNCACHED_1", 1, 1)).thenAnswer(inv -> {
+			parallelLatch.countDown();
+			assertThat(parallelLatch.await(1500, TimeUnit.MILLISECONDS)).isTrue();
+			return new MfdsPageResult<>(1, List.of(uncachedItem1));
+		});
+		when(mfdsPermitClient.searchPermitList(null, "UNCACHED_2", 1, 1)).thenAnswer(inv -> {
+			parallelLatch.countDown();
+			assertThat(parallelLatch.await(1500, TimeUnit.MILLISECONDS)).isTrue();
+			return new MfdsPageResult<>(1, List.of(uncachedItem2));
+		});
+		when(mfdsDurClient.fetchSafetyBundleByItemSeq(anyString())).thenReturn(emptyBundle);
+		when(drugCacheRepository.save(any(DrugCache.class))).thenAnswer(inv -> inv.getArgument(0));
+		when(drugDurCacheRepository.save(any(DrugDurCache.class))).thenAnswer(inv -> inv.getArgument(0));
+
+		Map<String, DrugCache> syncedMap = drugService.getOrSyncLightweightDrugsByItemSeqs(
+				List.of("CACHED_SEQ", "UNCACHED_1", "UNCACHED_2")
+		);
+
+		assertThat(syncedMap).containsOnlyKeys("CACHED_SEQ", "UNCACHED_1", "UNCACHED_2");
+		assertThat(syncedMap.get("UNCACHED_1").getItemName()).isEqualTo("신규처방약1");
+		assertThat(syncedMap.get("UNCACHED_1").isLightweightSummary()).isTrue();
+		assertThat(syncedMap.get("UNCACHED_2").getItemName()).isEqualTo("신규처방약2");
+
+		// CACHED_SEQ는 품목 API 호출 0회, 전체 Tier 2 과정에서 무거운 허가상세 XML 및 e약은요 호출 0회 검증
+		verify(mfdsPermitClient, never()).searchPermitList(isNull(), eq("CACHED_SEQ"), anyInt(), anyInt());
+		verify(mfdsPermitClient, never()).findPermitDetailByItemSeq(anyString());
+		verify(mfdsEasyDrugClient, never()).findByItemSeq(anyString());
+		verify(mfdsDurClient, times(3)).fetchSafetyBundleByItemSeq(anyString());
+	}
+
+	@Test
+	@DisplayName("상세 완결된 DrugCache/DrugDurCache가 TTL 만료된 경우 SWR로 기존 캐시를 즉시 반환하고 백그라운드 Virtual Thread에서 중복 없이 비동기 갱신한다")
+	void tier3ExpiredCacheReturnsImmediatelyViaSwrAndDeduplicatesInFlightRefresh() throws Exception {
+		DrugCache expiredCompleteCache = DrugCache.builder()
+				.itemSeq("202106092")
+				.itemName("타이레놀정500밀리그람(기존캐시)")
+				.entpName("(주)한국얀센")
+				.etcOtcName("일반의약품")
+				.dataSource(DrugDataSource.HYBRID)
+				.efcyQesitm("기존 효능 텍스트")
+				.itemImageUrl("https://nedrug.mfds.go.kr/img/202106092")
+				.lastSyncedAt(OffsetDateTime.now().minusHours(200))
+				.permitSyncedAt(OffsetDateTime.now().minusHours(200))
+				.build();
+		ReflectionTestUtils.setField(expiredCompleteCache, "id", 101L);
+
+		DrugDurCache expiredDurCache = DrugDurCache.builder()
+				.itemSeq("202106092")
+				.elderlyCautionContent("기존 노인주의")
+				.lastSyncedAt(OffsetDateTime.now().minusHours(200))
+				.build();
+
+		CountDownLatch swrStartedLatch = new CountDownLatch(1);
+		CountDownLatch allowSwrProceedLatch = new CountDownLatch(1);
+		CountDownLatch swrSavedLatch = new CountDownLatch(1);
+
+		MfdsDrugItem refreshedEasyItem = new MfdsDrugItem(
+				"(주)한국얀센",
+				"타이레놀정500밀리그람(최신갱신)",
+				"202106092",
+				"<p>갱신된 효능 텍스트</p>",
+				"<p>1회 1~2정</p>",
+				null, null, null, null, null, null, null,
+				"https://nedrug.mfds.go.kr/img/202106092"
+		);
+
+		when(mfdsPermitProperties.cacheTtlHours()).thenReturn(168L);
+		when(mfdsDurProperties.cacheTtlHours()).thenReturn(168L);
+		when(drugCacheRepository.findByItemSeq("202106092")).thenReturn(Optional.of(expiredCompleteCache));
+		when(drugDurCacheRepository.findByItemSeq("202106092")).thenReturn(Optional.of(expiredDurCache));
+
+		when(mfdsPermitClient.findPermitDetailByItemSeq("202106092")).thenAnswer(inv -> {
+			swrStartedLatch.countDown();
+			allowSwrProceedLatch.await(2, TimeUnit.SECONDS);
+			return Optional.empty();
+		});
+		when(mfdsEasyDrugClient.findByItemSeq("202106092")).thenReturn(Optional.of(refreshedEasyItem));
+		when(mfdsDurClient.fetchSafetyBundleByItemSeq("202106092"))
+				.thenReturn(new DurSafetyBundle(
+						List.of(), List.of(), List.of(), List.of(),
+						List.of(), List.of(), List.of(), List.of()
+				));
+		when(drugDurCacheRepository.save(any(DrugDurCache.class))).thenAnswer(inv -> inv.getArgument(0));
+		when(drugCacheRepository.save(any(DrugCache.class))).thenAnswer(inv -> {
+			DrugCache saved = inv.getArgument(0);
+			swrSavedLatch.countDown();
+			return saved;
+		});
+
+		// 1. 첫 번째 호출 -> 백그라운드 SWR이 블로킹되어 있는 동안에도 사용자 요청은 기존 만료 캐시를 즉시 반환
+		DrugCache immediateResult1 = drugService.getOrSyncDrugCacheByItemSeq("202106092");
+		assertThat(immediateResult1.getItemName()).isEqualTo("타이레놀정500밀리그람(기존캐시)");
+		assertThat(swrStartedLatch.await(1, TimeUnit.SECONDS)).isTrue();
+		assertThat(drugService.isSwrInFlight("202106092")).isTrue();
+
+		// 2. SWR 진행 중 동일 품목 중복 호출 -> In-Flight 중복 방지로 추가 백그라운드 갱신 미실행
+		DrugCache immediateResult2 = drugService.getOrSyncDrugCacheByItemSeq("202106092");
+		assertThat(immediateResult2).isSameAs(expiredCompleteCache);
+
+		// 3. 백그라운드 SWR 해제 후 비동기 저장 완료 및 In-Flight 해제 검증
+		allowSwrProceedLatch.countDown();
+		assertThat(swrSavedLatch.await(2, TimeUnit.SECONDS)).isTrue();
+		assertThat(expiredCompleteCache.getItemName()).isEqualTo("타이레놀정500밀리그람(최신갱신)");
+		assertThat(expiredCompleteCache.getEfcyQesitm()).isEqualTo("갱신된 효능 텍스트");
+		verify(mfdsPermitClient, times(1)).findPermitDetailByItemSeq("202106092");
 	}
 }

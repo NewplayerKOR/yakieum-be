@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
@@ -93,6 +94,7 @@ public class DrugService {
 	private final DrugSafetyWarningEvaluator drugSafetyWarningEvaluator;
 	private final ProfileAccessValidator profileAccessValidator;
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
+	private final Set<String> inFlightSwrItemSeqs = ConcurrentHashMap.newKeySet();
 
 	/**
 	 * 기본 검색 필터(ALL, 허가취소 제외)로 의약품을 통합 검색한다.
@@ -165,19 +167,22 @@ public class DrugService {
 					.toList();
 
 			Map<String, DrugCache> localCacheByItemSeq = itemSeqs.isEmpty()
-					? Map.of()
+					? new LinkedHashMap<>()
 					: drugCacheRepository.findByItemSeqIn(itemSeqs).stream()
 							.collect(Collectors.toMap(
 									DrugCache::getItemSeq,
 									Function.identity(),
-									(first, ignored) -> first
+									(first, ignored) -> first,
+									LinkedHashMap::new
 							));
 
 			List<DrugSearchItemResponse> content = new ArrayList<>(filteredItems.size());
 			for (MfdsPermitListItem item : filteredItems) {
 				String itemSeq = item.itemSeq().trim();
 				DrugCache local = localCacheByItemSeq.get(itemSeq);
-				content.add(toSearchItemResponse(item, local));
+				DrugCache upserted = upsertLightweightPermitItem(itemSeq, item, local);
+				localCacheByItemSeq.put(itemSeq, upserted);
+				content.add(toSearchItemResponse(item, upserted));
 			}
 
 			int droppedCount = permitResult.items().size() - content.size();
@@ -257,8 +262,10 @@ public class DrugService {
 	}
 
 	/**
-	 * 품목기준코드로 로컬 캐시를 우선 조회하고, 미존재 또는 만료 시 Virtual Threads로
-	 * 허가상세(DtlInq08) + 이미지(Inq08) + e약은요 + DUR 8종을 병렬 동기화하며 부분 폴백을 보장한다.
+	 * Tier 3 의약품 상세 동기화 (GET /api/v1/drugs/{itemSeq}):
+	 * 로컬 DrugCache가 미존재하거나 Tier 1/2 경량 요약 상태(isLightweightSummary == true)일 때만
+	 * 허가상세(DtlInq08) + e약은요 + (DUR 미캐시 시 DUR 8종)를 Virtual Threads로 병렬 동기화해 상세 본문을 채우며,
+	 * 이미 상세 완결된 캐시가 TTL 만료된 경우에는 기존 캐시를 즉시 반환하고 백그라운드 Virtual Thread에서 비동기 갱신(SWR)한다.
 	 */
 	@Transactional
 	public DrugCache getOrSyncDrugCacheByItemSeq(String itemSeq) {
@@ -266,16 +273,32 @@ public class DrugService {
 		Optional<DrugCache> cachedDrugOpt = drugCacheRepository.findByItemSeq(normalizedItemSeq);
 		Optional<DrugDurCache> cachedDurOpt = drugDurCacheRepository.findByItemSeq(normalizedItemSeq);
 
+		boolean detailComplete = cachedDrugOpt.isPresent() && !cachedDrugOpt.get().isLightweightSummary();
 		boolean drugFresh = cachedDrugOpt.isPresent() && isDrugFresh(cachedDrugOpt.get());
-		boolean durFresh = cachedDurOpt.isPresent() && isDurFresh(cachedDurOpt.get());
-		if (drugFresh && durFresh) {
+		boolean durPresent = cachedDurOpt.isPresent();
+		boolean durFresh = durPresent && isDurFresh(cachedDurOpt.get());
+
+		if (detailComplete) {
+			if (drugFresh && durFresh) {
+				return cachedDrugOpt.get();
+			}
+			// 기존 테스트/시드처럼 상세 완결 약품 캐시가 Fresh이고 DUR 동기화만 누락된 경우, 약품 API 재호출 없이 DUR만 best-effort 보강
+			if (drugFresh && !durPresent) {
+				syncDurBestEffort(normalizedItemSeq, null);
+				return cachedDrugOpt.get();
+			}
+			// SWR (Stale-While-Revalidate): 상세 완결 캐시가 이미 존재하나 TTL이 만료된 경우 기존 캐시 즉시 반환 + 백그라운드 비동기 갱신
+			if (!durPresent) {
+				syncDurBestEffort(normalizedItemSeq, null);
+				triggerBackgroundSwrRefresh(normalizedItemSeq, !drugFresh, false);
+			} else {
+				triggerBackgroundSwrRefresh(normalizedItemSeq, !drugFresh, !durFresh);
+			}
 			return cachedDrugOpt.get();
 		}
 
-		// 기존 테스트/시드처럼 약품 캐시가 Fresh이고 DUR 동기화만 누락된 경우, 약품 API 재호출 없이 DUR만 best-effort 보강
-		if (drugFresh) {
-			syncDurBestEffort(normalizedItemSeq, cachedDurOpt.orElse(null));
-			return cachedDrugOpt.get();
+		if (durPresent && !durFresh) {
+			triggerBackgroundSwrRefresh(normalizedItemSeq, false, true);
 		}
 
 		FetchOutcome<MfdsPermitDetailItem> permitOutcome;
@@ -293,7 +316,7 @@ public class DrugService {
 							() -> fetch(() -> mfdsEasyDrugClient.findByItemSeq(normalizedItemSeq)),
 							executor
 					);
-			CompletableFuture<FetchOutcome<DurSafetyBundle>> durFuture = durFresh
+			CompletableFuture<FetchOutcome<DurSafetyBundle>> durFuture = durPresent
 					? CompletableFuture.completedFuture(FetchOutcome.empty())
 					: CompletableFuture.supplyAsync(
 							() -> fetch(() -> Optional.ofNullable(
@@ -343,7 +366,162 @@ public class DrugService {
 	}
 
 	/**
-	 * 품목기준코드 단건 DUR 캐시를 조회하거나 만료 시 동기화한다 (best-effort 폴백 포함).
+	 * Tier 2 경량 단건 동기화 (복용 약물 등록 및 단건 DUR 점검용):
+	 * 대용량 허가 상세 XML(getDrugPrdtPrmsnDtlInq08) 및 e약은요를 호출하지 않고,
+	 * 품목 기본정보(로컬 캐시 또는 경량 허가목록)와 DrugDurCache(DUR 8종 병렬)만 선택 동기화한다.
+	 */
+	@Transactional
+	public DrugCache getOrSyncLightweightDrugByItemSeq(String itemSeq) {
+		if (!hasText(itemSeq)) {
+			throw new BusinessException(ErrorCode.COMMON_INVALID_INPUT);
+		}
+		String normalized = itemSeq.trim();
+		Map<String, DrugCache> synced = getOrSyncLightweightDrugsByItemSeqs(List.of(normalized));
+		DrugCache drugCache = synced.get(normalized);
+		if (drugCache == null) {
+			throw new BusinessException(ErrorCode.DRUG_NOT_FOUND);
+		}
+		return drugCache;
+	}
+
+	/**
+	 * Tier 2 다건 후보 일괄 경량·병렬 동기화 (POST .../medications/dur-check):
+	 * 후보 itemSeqs를 로컬 캐시에서 배치 조회(findByItemSeqIn)한 뒤,
+	 * 미캐시 품목들만 Virtual Threads로 일괄 병렬 동기화(경량 허가목록 + DUR 8종)하여 요청 순서대로 반환한다.
+	 */
+	@Transactional
+	public Map<String, DrugCache> getOrSyncLightweightDrugsByItemSeqs(Collection<String> itemSeqs) {
+		if (itemSeqs == null || itemSeqs.isEmpty()) {
+			return Map.of();
+		}
+		List<String> normalizedSeqs = itemSeqs.stream()
+				.filter(DrugService::hasText)
+				.map(String::trim)
+				.distinct()
+				.toList();
+		if (normalizedSeqs.isEmpty()) {
+			return Map.of();
+		}
+
+		List<DrugCache> cachedDrugs = drugCacheRepository.findByItemSeqIn(normalizedSeqs);
+		Map<String, DrugCache> existingDrugMap = new LinkedHashMap<>();
+		if (cachedDrugs != null) {
+			for (DrugCache drug : cachedDrugs) {
+				if (drug != null && hasText(drug.getItemSeq())) {
+					existingDrugMap.putIfAbsent(drug.getItemSeq().trim(), drug);
+				}
+			}
+		}
+
+		List<DrugDurCache> cachedDurs = drugDurCacheRepository.findByItemSeqIn(normalizedSeqs);
+		Map<String, DrugDurCache> existingDurMap = new LinkedHashMap<>();
+		if (cachedDurs != null) {
+			for (DrugDurCache dur : cachedDurs) {
+				if (dur != null && hasText(dur.getItemSeq())) {
+					existingDurMap.putIfAbsent(dur.getItemSeq().trim(), dur);
+				}
+			}
+		}
+
+		List<String> seqsNeedingSync = new ArrayList<>();
+		for (String seq : normalizedSeqs) {
+			DrugCache existingDrug = existingDrugMap.get(seq);
+			DrugDurCache existingDur = existingDurMap.get(seq);
+
+			boolean drugExpiredDetail = existingDrug != null
+					&& !existingDrug.isLightweightSummary()
+					&& !isDrugFresh(existingDrug);
+			boolean durExpired = existingDur != null && !isDurFresh(existingDur);
+			if (drugExpiredDetail || durExpired) {
+				triggerBackgroundSwrRefresh(seq, drugExpiredDetail, durExpired);
+			}
+
+			if (existingDrug == null || existingDur == null) {
+				seqsNeedingSync.add(seq);
+			}
+		}
+
+		Map<String, Tier2FetchResult> fetchedBySeq = new LinkedHashMap<>();
+		if (!seqsNeedingSync.isEmpty()) {
+			try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+				Map<String, CompletableFuture<Tier2FetchResult>> futures = new LinkedHashMap<>(seqsNeedingSync.size());
+				for (String seq : seqsNeedingSync) {
+					boolean needDrugSync = !existingDrugMap.containsKey(seq);
+					boolean needDurSync = !existingDurMap.containsKey(seq);
+					futures.put(
+							seq,
+							CompletableFuture.supplyAsync(
+									() -> fetchTier2ExternalData(seq, needDrugSync, needDurSync),
+									executor
+							)
+					);
+				}
+				CompletableFuture.allOf(futures.values().toArray(CompletableFuture[]::new)).join();
+				for (Map.Entry<String, CompletableFuture<Tier2FetchResult>> entry : futures.entrySet()) {
+					fetchedBySeq.put(entry.getKey(), entry.getValue().join());
+				}
+			}
+		}
+
+		Map<String, DrugCache> resultMap = new LinkedHashMap<>(normalizedSeqs.size());
+		for (String seq : normalizedSeqs) {
+			DrugCache existingDrug = existingDrugMap.get(seq);
+			DrugDurCache existingDur = existingDurMap.get(seq);
+			Tier2FetchResult fetched = fetchedBySeq.get(seq);
+
+			if (existingDrug != null) {
+				if (existingDur == null && fetched != null && fetched.durOutcome().isPresent()) {
+					upsertDurCache(seq, fetched.durOutcome().value(), null);
+				}
+				resultMap.put(seq, existingDrug);
+				continue;
+			}
+
+			if (fetched == null) {
+				throw new BusinessException(ErrorCode.DRUG_NOT_FOUND);
+			}
+
+			if (fetched.permitListOutcome().isPresent()) {
+				if (fetched.durOutcome().isPresent()) {
+					upsertDurCache(seq, fetched.durOutcome().value(), existingDur);
+				}
+				DrugCache savedSummary = upsertLightweightPermitItem(
+						seq,
+						fetched.permitListOutcome().value(),
+						null
+				);
+				resultMap.put(seq, savedSummary);
+				continue;
+			}
+
+			Optional<MfdsPermitDetailItem> fallbackPermitOpt = fetched.fallbackPermitDetailOutcome().optionalValue();
+			Optional<MfdsDrugItem> fallbackEasyOpt = fetched.fallbackEasyOutcome().optionalValue();
+			if (fallbackPermitOpt.isEmpty() && fallbackEasyOpt.isEmpty()) {
+				if (fetched.permitListOutcome().isError()
+						|| fetched.fallbackPermitDetailOutcome().isError()
+						|| fetched.fallbackEasyOutcome().isError()) {
+					throw new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR);
+				}
+				throw new BusinessException(ErrorCode.DRUG_NOT_FOUND);
+			}
+
+			if (fetched.durOutcome().isPresent()) {
+				upsertDurCache(seq, fetched.durOutcome().value(), existingDur);
+			}
+			DrugCache savedFallback = upsertHybridDrugCache(
+					seq,
+					null,
+					fallbackPermitOpt.orElse(null),
+					fallbackEasyOpt.orElse(null),
+					null
+			);
+			resultMap.put(seq, savedFallback);
+		}
+		return resultMap;
+	}
+
+	/**
+	 * 품목기준코드 단건 DUR 캐시를 조회하거나 만료 시 SWR 비동기 갱신(또는 미캐시 시 동기화)한다 (best-effort 폴백 포함).
 	 */
 	@Transactional
 	public Optional<DrugDurCache> getOrSyncDurCacheByItemSeq(String itemSeq) {
@@ -352,10 +530,14 @@ public class DrugService {
 		}
 		String normalized = itemSeq.trim();
 		Optional<DrugDurCache> cachedOpt = drugDurCacheRepository.findByItemSeq(normalized);
-		if (cachedOpt.isPresent() && isDurFresh(cachedOpt.get())) {
+		if (cachedOpt.isPresent()) {
+			if (isDurFresh(cachedOpt.get())) {
+				return cachedOpt;
+			}
+			triggerBackgroundSwrRefresh(normalized, false, true);
 			return cachedOpt;
 		}
-		return syncDurBestEffort(normalized, cachedOpt.orElse(null));
+		return syncDurBestEffort(normalized, null);
 	}
 
 	private Optional<DrugDurCache> syncDurBestEffort(String itemSeq, DrugDurCache existing) {
@@ -366,6 +548,196 @@ public class DrugService {
 			return Optional.of(upsertDurCache(itemSeq, durOutcome.value(), existing));
 		}
 		return Optional.ofNullable(existing);
+	}
+
+	private Tier2FetchResult fetchTier2ExternalData(String itemSeq, boolean needDrugSync, boolean needDurSync) {
+		try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+			CompletableFuture<FetchOutcome<MfdsPermitListItem>> permitListFuture = needDrugSync
+					? CompletableFuture.supplyAsync(
+							() -> fetch(() -> findPermitListItemByItemSeq(itemSeq)),
+							executor
+					)
+					: CompletableFuture.completedFuture(FetchOutcome.empty());
+
+			CompletableFuture<FetchOutcome<DurSafetyBundle>> durFuture = needDurSync
+					? CompletableFuture.supplyAsync(
+							() -> fetch(() -> Optional.ofNullable(
+									mfdsDurClient.fetchSafetyBundleByItemSeq(itemSeq)
+							)),
+							executor
+					)
+					: CompletableFuture.completedFuture(FetchOutcome.empty());
+
+			CompletableFuture.allOf(permitListFuture, durFuture).join();
+			FetchOutcome<MfdsPermitListItem> permitListOutcome = permitListFuture.join();
+			FetchOutcome<DurSafetyBundle> durOutcome = durFuture.join();
+
+			if (!needDrugSync || permitListOutcome.isPresent()) {
+				return new Tier2FetchResult(
+						permitListOutcome,
+						FetchOutcome.empty(),
+						FetchOutcome.empty(),
+						durOutcome
+				);
+			}
+
+			// 허가 목록에서 미발견된 경우에만 허가 상세 / e약은요 폴백 조회
+			CompletableFuture<FetchOutcome<MfdsPermitDetailItem>> fallbackPermitFuture =
+					CompletableFuture.supplyAsync(
+							() -> fetch(() -> mfdsPermitClient.findPermitDetailByItemSeq(itemSeq)),
+							executor
+					);
+			CompletableFuture<FetchOutcome<MfdsDrugItem>> fallbackEasyFuture =
+					CompletableFuture.supplyAsync(
+							() -> fetch(() -> mfdsEasyDrugClient.findByItemSeq(itemSeq)),
+							executor
+					);
+			CompletableFuture.allOf(fallbackPermitFuture, fallbackEasyFuture).join();
+			return new Tier2FetchResult(
+					permitListOutcome,
+					fallbackPermitFuture.join(),
+					fallbackEasyFuture.join(),
+					durOutcome
+			);
+		}
+	}
+
+	private Optional<MfdsPermitListItem> findPermitListItemByItemSeq(String itemSeq) {
+		MfdsPageResult<MfdsPermitListItem> pageResult = mfdsPermitClient.searchPermitList(null, itemSeq, 1, 1);
+		if (pageResult == null || pageResult.items() == null || pageResult.items().isEmpty()) {
+			return Optional.empty();
+		}
+		for (MfdsPermitListItem item : pageResult.items()) {
+			if (item != null && hasText(item.itemSeq()) && itemSeq.equals(item.itemSeq().trim())) {
+				return Optional.of(item);
+			}
+		}
+		return Optional.ofNullable(pageResult.items().getFirst());
+	}
+
+	private DrugCache upsertLightweightPermitItem(
+			String itemSeq,
+			MfdsPermitListItem permitItem,
+			DrugCache existing
+	) {
+		String itemName = firstNonBlank(
+				cleanNullable(permitItem.itemName()),
+				existing != null ? existing.getItemName() : null,
+				itemSeq
+		);
+		String entpName = cleanNullable(permitItem.entpName());
+		String etcOtcName = cleanNullable(permitItem.spcltyPblc());
+		String mainIngredient = cleanNullable(permitItem.itemIngrName());
+		String cancelName = cleanNullable(permitItem.cancelName());
+		String itemImageUrl = cleanNullable(permitItem.bigPrdtImgUrl());
+
+		if (existing != null) {
+			existing.updateLightweightSummary(
+					itemName,
+					entpName,
+					etcOtcName,
+					mainIngredient,
+					cancelName,
+					itemImageUrl
+			);
+			DrugCache saved = drugCacheRepository.save(existing);
+			return saved != null ? saved : existing;
+		}
+
+		DrugCache created = DrugCache.builder()
+				.itemSeq(itemSeq)
+				.itemName(itemName)
+				.entpName(entpName)
+				.etcOtcName(etcOtcName)
+				.mainIngredient(mainIngredient)
+				.cancelName(cancelName)
+				.dataSource(DrugDataSource.PERMIT_INFO)
+				.itemImageUrl(itemImageUrl)
+				.lastSyncedAt(OffsetDateTime.now())
+				.permitSyncedAt(null)
+				.build();
+		DrugCache saved = drugCacheRepository.save(created);
+		return saved != null ? saved : created;
+	}
+
+	boolean isSwrInFlight(String itemSeq) {
+		return itemSeq != null && inFlightSwrItemSeqs.contains(itemSeq.trim());
+	}
+
+	private void triggerBackgroundSwrRefresh(String itemSeq, boolean refreshDrugDetail, boolean refreshDur) {
+		if (!refreshDrugDetail && !refreshDur) {
+			return;
+		}
+		if (!inFlightSwrItemSeqs.add(itemSeq)) {
+			return;
+		}
+		Thread.ofVirtual()
+				.name("drug-swr-" + itemSeq)
+				.start(() -> {
+					try {
+						runSwrRefreshInBackground(itemSeq, refreshDrugDetail, refreshDur);
+					} catch (Exception ex) {
+						log.debug("만료 캐시 백그라운드 SWR 갱신 실패(무시): itemSeq={}", itemSeq, ex);
+					} finally {
+						inFlightSwrItemSeqs.remove(itemSeq);
+					}
+				});
+	}
+
+	private void runSwrRefreshInBackground(String itemSeq, boolean refreshDrugDetail, boolean refreshDur) {
+		FetchOutcome<MfdsPermitDetailItem> permitOutcome;
+		FetchOutcome<MfdsDrugItem> easyOutcome;
+		FetchOutcome<DurSafetyBundle> durOutcome;
+
+		try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+			CompletableFuture<FetchOutcome<MfdsPermitDetailItem>> permitFuture = refreshDrugDetail
+					? CompletableFuture.supplyAsync(
+							() -> fetch(() -> mfdsPermitClient.findPermitDetailByItemSeq(itemSeq)),
+							executor
+					)
+					: CompletableFuture.completedFuture(FetchOutcome.empty());
+			CompletableFuture<FetchOutcome<MfdsDrugItem>> easyFuture = refreshDrugDetail
+					? CompletableFuture.supplyAsync(
+							() -> fetch(() -> mfdsEasyDrugClient.findByItemSeq(itemSeq)),
+							executor
+					)
+					: CompletableFuture.completedFuture(FetchOutcome.empty());
+			CompletableFuture<FetchOutcome<DurSafetyBundle>> durFuture = refreshDur
+					? CompletableFuture.supplyAsync(
+							() -> fetch(() -> Optional.ofNullable(
+									mfdsDurClient.fetchSafetyBundleByItemSeq(itemSeq)
+							)),
+							executor
+					)
+					: CompletableFuture.completedFuture(FetchOutcome.empty());
+
+			CompletableFuture.allOf(permitFuture, easyFuture, durFuture).join();
+			permitOutcome = permitFuture.join();
+			easyOutcome = easyFuture.join();
+			durOutcome = durFuture.join();
+		}
+
+		if (refreshDur && durOutcome.isPresent()) {
+			DrugDurCache existingDur = drugDurCacheRepository.findByItemSeq(itemSeq).orElse(null);
+			upsertDurCache(itemSeq, durOutcome.value(), existingDur);
+		}
+
+		if (refreshDrugDetail && (permitOutcome.isPresent() || easyOutcome.isPresent())) {
+			DrugCache existingDrug = drugCacheRepository.findByItemSeq(itemSeq).orElse(null);
+			String fallbackPermitImage = resolveMissingImageFromPermitList(
+					itemSeq,
+					permitOutcome.optionalValue().orElse(null),
+					easyOutcome.optionalValue().orElse(null),
+					existingDrug
+			);
+			upsertHybridDrugCache(
+					itemSeq,
+					existingDrug,
+					permitOutcome.optionalValue().orElse(null),
+					easyOutcome.optionalValue().orElse(null),
+					fallbackPermitImage
+			);
+		}
 	}
 
 	private String resolveMissingImageFromPermitList(
@@ -528,7 +900,8 @@ public class DrugService {
 					permitRaw,
 					permitSyncedAt
 			);
-			return existing;
+			DrugCache saved = drugCacheRepository.save(existing);
+			return saved != null ? saved : existing;
 		}
 
 		DrugCache created = DrugCache.builder()
@@ -554,7 +927,8 @@ public class DrugService {
 				.lastSyncedAt(OffsetDateTime.now())
 				.permitSyncedAt(permitSyncedAt)
 				.build();
-		return drugCacheRepository.save(created);
+		DrugCache saved = drugCacheRepository.save(created);
+		return saved != null ? saved : created;
 	}
 
 	private DrugDurCache upsertDurCache(
@@ -593,7 +967,8 @@ public class DrugService {
 					contraindicatedItems,
 					rawPayload
 			);
-			return existing;
+			DrugDurCache saved = drugDurCacheRepository.save(existing);
+			return saved != null ? saved : existing;
 		}
 
 		DrugDurCache created = DrugDurCache.builder()
@@ -610,7 +985,8 @@ public class DrugService {
 				.rawPayload(rawPayload)
 				.lastSyncedAt(OffsetDateTime.now())
 				.build();
-		return drugDurCacheRepository.save(created);
+		DrugDurCache saved = drugDurCacheRepository.save(created);
+		return saved != null ? saved : created;
 	}
 
 	private List<DrugWarningResponse> evaluateWarnings(
@@ -1009,5 +1385,13 @@ public class DrugService {
 		Optional<T> optionalValue() {
 			return Optional.ofNullable(value);
 		}
+	}
+
+	private record Tier2FetchResult(
+			FetchOutcome<MfdsPermitListItem> permitListOutcome,
+			FetchOutcome<MfdsPermitDetailItem> fallbackPermitDetailOutcome,
+			FetchOutcome<MfdsDrugItem> fallbackEasyOutcome,
+			FetchOutcome<DurSafetyBundle> durOutcome
+	) {
 	}
 }

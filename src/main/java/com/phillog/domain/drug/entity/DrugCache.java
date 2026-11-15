@@ -238,4 +238,57 @@ public class DrugCache extends BaseTimeEntity {
 			this.permitSyncedAt = permitSyncedAt;
 		}
 	}
+
+	/**
+	 * Tier 1(검색) 또는 Tier 2(dur-check/약물 등록)에서 적재된 경량 요약 상태(상세 본문 미동기화)인지 판별한다.
+	 */
+	public boolean isLightweightSummary() {
+		return permitSyncedAt == null
+				&& rawPayload == null
+				&& permitRawPayload == null
+				&& !hasText(efcyQesitm)
+				&& !hasText(useMethodQesitm)
+				&& !hasText(atpnWarnQesitm)
+				&& !hasText(atpnQesitm)
+				&& !hasText(intrcQesitm)
+				&& !hasText(seQesitm)
+				&& !hasText(depositMethodQesitm)
+				&& !hasText(pnDocText);
+	}
+
+	/**
+	 * 허가 목록(Tier 1/2)에서 수신한 경량 식별 메타데이터를 기존 상세/e약은요 필드를 훼손하지 않고 보강한다.
+	 */
+	public void updateLightweightSummary(
+			String itemName,
+			String entpName,
+			String etcOtcName,
+			String mainIngredient,
+			String cancelName,
+			String itemImageUrl
+	) {
+		if (hasText(itemName)) {
+			this.itemName = itemName.trim();
+		}
+		if (!hasText(this.entpName) && hasText(entpName)) {
+			this.entpName = entpName.trim();
+		}
+		if (!hasText(this.etcOtcName) && hasText(etcOtcName)) {
+			this.etcOtcName = etcOtcName.trim();
+		}
+		if (!hasText(this.mainIngredient) && hasText(mainIngredient)) {
+			this.mainIngredient = mainIngredient.trim();
+		}
+		if (!hasText(this.cancelName) && hasText(cancelName)) {
+			this.cancelName = cancelName.trim();
+		}
+		if (!hasText(this.itemImageUrl) && hasText(itemImageUrl)) {
+			this.itemImageUrl = itemImageUrl.trim();
+		}
+		this.lastSyncedAt = OffsetDateTime.now();
+	}
+
+	private static boolean hasText(String value) {
+		return value != null && !value.isBlank();
+	}
 }

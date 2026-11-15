@@ -63,7 +63,7 @@ public class MedicationService {
 
 		DrugCache drugCache = null;
 		if (request.itemSeq() != null && !request.itemSeq().isBlank()) {
-			drugCache = drugService.getOrSyncDrugCacheByItemSeq(request.itemSeq().trim());
+			drugCache = drugService.getOrSyncLightweightDrugByItemSeq(request.itemSeq().trim());
 		}
 
 		Medication medication = Medication.builder()
@@ -222,11 +222,9 @@ public class MedicationService {
 		Profile profile = profileAccessValidator.validateViewerOrAbove(profileId, userId).profile();
 		List<String> normalizedItemSeqs = validateAndNormalizeItemSeqs(request);
 
-		Map<String, DrugCache> candidateDrugs = new LinkedHashMap<>(normalizedItemSeqs.size());
-		for (String itemSeq : normalizedItemSeqs) {
-			DrugCache drugCache = drugService.getOrSyncDrugCacheByItemSeq(itemSeq);
-			candidateDrugs.put(drugCache.getItemSeq(), drugCache);
-		}
+		Map<String, DrugCache> candidateDrugs = safeMap(
+				drugService.getOrSyncLightweightDrugsByItemSeqs(normalizedItemSeqs)
+		);
 
 		boolean includeActive = request.resolveIncludeActiveMedications();
 		List<Medication> activeMedications = includeActive

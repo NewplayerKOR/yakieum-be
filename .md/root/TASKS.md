@@ -23,14 +23,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P07-DEV-02` 의약품 3단계 선택적 조회(Tier 1 검색 요약 선캐싱 · Tier 2 `dur-check`/등록 경량·다건 병렬화 · Tier 3 상세 지연 로드) 및 만료 캐시 SWR 구현
-  - 우선순위: P1 | Phase: 07 | 담당: DEV | 선행 조건: `TASK-P07-DEV-01`
-  - 목표: [SRS.md](../docs/SRS.md) 5.6절 및 [API_SPEC.md](../docs/API_SPEC.md) 6.1, 6.2, 7.1, 7.3절에 따라 "필요한 시점에 필요한 데이터만 가져오는" 3단계 선택적 조회 아키텍처와 만료 캐시 Stale-While-Revalidate(SWR)를 구현한다.
-  - 완료 기준 (DoD):
-    - **Tier 1 (`searchDrugs`)**: 허가목록 검색 결과(`itemSeq`, `itemName`, `entpName`, `etcOtcName`, `mainIngredient`, `cancelName`, `itemImageUrl`)를 로컬 `DrugCache`에 경량 요약 상태(`permitSyncedAt = null` 및 장문 본문 미채움, 기존 상세/e약은요 필드가 있으면 보존)로 Upsert 선반영하여 후속 이미지 재조회(`resolveMissingImageFromPermitList`) 중복 호출 제거 확인
-    - **Tier 2 (`checkDurSafety` & `createMedication`)**: `dur-check` 및 약물 등록 시 대용량 허가 상세 XML(`getDrugPrdtPrmsnDtlInq08`) 및 `e약은요`를 호출하지 않고 품목 기본정보 + `DrugDurCache`(DUR 8종 병렬)만 선택 동기화하며, `MedicationService.checkDurSafety` 다건 후보(`1`~`20`건)를 배치 캐시 조회(`findByItemSeqIn`) + 미캐시 품목 Virtual Threads 일괄 병렬 동기화로 전환 확인
-    - **Tier 3 (`getDrugDetail`) & SWR**: `DrugCache`가 경량 요약 상태일 때만 허가 상세 XML + `e약은요`를 병렬 호출해 상세 본문을 채우며, 이미 상세 완결된 `DrugCache`/`DrugDurCache`가 TTL 만료된 경우 기존 캐시를 즉시 반환하고 백그라운드 Virtual Thread에서 비동기 갱신(중복 In-Flight 방지 포함)하는 단위·통합 테스트 통과
-
 - [ ] `TASK-P07-DEV-03` 서버 업데이트·일시 멈춤 대비 Graceful Shutdown(`20s`), Redis/외부 API 타임아웃 가드 설정 및 오프라인 복약 체크 재전송 호환 검증 테스트 보강
   - 우선순위: P1 | Phase: 07 | 담당: DEV | 선행 조건: `TASK-P07-PM-01`
   - 목표: [SRS.md](../docs/SRS.md) 5.9절 및 [API_SPEC.md](../docs/API_SPEC.md) 9.2절에 따라 백엔드 무중단/우아한 종료 및 외부 의존성 단기 타임아웃 가드를 구성하고, 프론트엔드 오프라인 복약 체크 임시 큐(`Option 2-B`) 재전송 시나리오(`actualTakenAt` 보존, 오프라인 중 `MISSED` 자동 전환된 로그의 `TAKEN`/`SKIPPED` 복구 전이, 동일 상태 중복 재전송 시 `400 INTAKE_INVALID_STATUS_TRANSITION` 및 수량 중복 차감 방지)의 백엔드 계약을 검증·보강한다.
@@ -60,6 +52,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P07-DEV-02` 의약품 3단계 선택적 조회(Tier 1 검색 요약 선캐싱 · Tier 2 `dur-check`/등록 경량·다건 병렬화 · Tier 3 상세 지연 로드) 및 만료 캐시 SWR 구현 (완료일: 2026-11-15, GitHub Issue #16)
+  - 핵심 결과: `DrugCache`에 경량 요약 판별(`isLightweightSummary()`) 및 부분 갱신(`updateLightweightSummary`) 메서드를 추가하고, `DrugService`에 Tier 1 검색 요약·이미지 선캐싱(`upsertLightweightPermitItem`), Tier 2 경량 동기화(`getOrSyncLightweightDrugByItemSeq`·`getOrSyncLightweightDrugsByItemSeqs`: `findByItemSeqIn` 일괄 조회 + 미캐시 다건 Virtual Threads 동시 병렬 I/O, 장문 허가 상세 XML·`e약은요` 생략), Tier 3 상세 조회 시 경량 요약 지연 로드 및 만료 캐시 즉시 반환 + 백그라운드 Virtual Thread 비동기 SWR(`inFlightSwrItemSeqs` 중복 방지)을 구현함. `MedicationService.createMedication`·`checkDurSafety`를 Tier 2 경량·다건 병렬 메서드로 전환함.
+  - 검증 범위: `DrugServiceTest` 3건(Tier 1 선캐싱→Tier 3 지연 로드 시 `resolveMissingImageFromPermitList` 중복 이미지 조회 생략, Tier 2 다건 후보 일괄 캐시+미캐시 동시 병렬화 및 상세 XML·`e약은요` 미호출, Tier 3 만료 캐시 즉시 반환+백그라운드 SWR 갱신 및 In-Flight 중복 방지) 및 `MedicationServiceTest` Tier 2 위임 검증 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 44개 테스트 클래스 206개 케이스 100% 통과(통과 206, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
+
 - [x] `TASK-P07-DEV-01` 식약처 OpenAPI `JdkClientHttpRequestFactory` 커넥션 풀 전환, `MfdsDurClient` 8종 완전 병렬화·부분 폴백 및 `numOfRows` 차등 경량화 구현 (완료일: 2026-11-15, GitHub Issue #14)
   - 핵심 결과: `MfdsResponseSupport.createRestClientBuilder`를 `java.net.http.HttpClient`(`HTTP_2` + Keep-Alive 커넥션 풀) 기반 `JdkClientHttpRequestFactory`(`connect 2000ms / read 3500ms`)로 전환하고, `MfdsDurClient.fetchSafetyBundleByItemSeq`의 8종 DUR 오퍼레이션 직렬 호출을 Virtual Threads(`Executors.newVirtualThreadPerTaskExecutor()`) 동시 병렬 호출로 전환함. 병용금기(`numOfRows=100`)와 단일 품목 규칙 7종(`numOfRows=10`) 차등 요청 및 1~7종 실패 시 성공 항목만 보존하는 부분 폴백(8종 전원 실패 시에만 `DRUG_EXTERNAL_API_ERROR` 예외)을 구현함.
   - 검증 범위: `MfdsResponseSupportTest` 타임아웃·팩토리 검증 1건 및 `MfdsDurClientTest` `CountDownLatch(8)` 동시 병렬·차등 `numOfRows`·부분 폴백·전원 실패 검증 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 44개 테스트 클래스 203개 케이스 100% 통과(통과 203, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
@@ -78,11 +75,6 @@
 - [x] `TASK-P06-QA-01` Phase 06 약물 그룹화·묶음 Web Push·일괄 스케줄 등록 E2E 회귀 및 DB 호환 검증 (완료일: 2026-11-14)
   - 핵심 결과: `Phase06GroupBundleBatchIntegrationTest` 3개 통합 시나리오를 신설하여 `.\gradlew.bat clean test check --no-daemon` 전체 **44개 테스트 클래스 / 200개 케이스 100% 통과**(실패·오류·건너뜀 0건)를 확인함.
   - 검증 범위: Phase 05 복제 PostgreSQL(`phillog_qa_p06`, `medications` 33건) `ddl-auto=update` 무손실 마이그레이션 기동(3.498초)·라이브 HTTP E2E 스모크 및 기본 로컬 `phillog` DB(`medications` 33건 유지) `bootRun` 무오류 기동(3.589초, `/api/health` 200) 검증 완료함.
-  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
-
-- [x] `TASK-P06-DEV-03` 복수 시간대·다건 스케줄 원자적 일괄 등록 API(`POST /api/v1/profiles/{profileId}/schedules/batch`) 구현 (완료일: 2026-11-14, GitHub Issue #12)
-  - 핵심 결과: `IntakeScheduleBatchCreateRequest`(1~30건 검증)·`IntakeScheduleBatchCreateResponse`를 신설하고, `IntakeScheduleService` 공용 헬퍼(`findProfileMedicationOrThrow`, `prepareScheduleEntity`, `buildPendingIntakeLog`) 기반 단일 `@Transactional` `createSchedulesBatch` 및 `IntakeScheduleController` `@PostMapping("/batch")` 엔드포인트를 구현함. 전 항목 선행 검증 후 `saveAll`·당일 `IntakeLog` 일괄 보정을 수행해 1건 실패 시 부분 저장 없이 전체 롤백을 보장함.
-  - 검증 범위: `IntakeScheduleServiceTest` 3건·`IntakeScheduleControllerTest` 3건·`DrugMedicationScheduleIntakeIntegrationTest` 1건(`VIEWER` 403·원자적 롤백·2건 일괄 생성) 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 197개 케이스 100% 통과(통과 197, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
 ---
