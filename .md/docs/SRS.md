@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.2.0
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-14)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`
+- **문서 버전**: v1.3.0
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-15)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -525,16 +525,23 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
 
 ### 5.6 다중 공공데이터 연동 및 프로필 맞춤형 DUR 안전성 경고 규칙
 
-#### 1) 3-API 하이브리드 검색 및 온디맨드 동기화 규칙
-1. **검색 소스 전략 (`GET /api/v1/drugs/search`)**:
+#### 1) 3-API 하이브리드 검색 및 3단계 선택적(Tiered) 온디맨드 동기화 규칙 (Phase 07 고도화)
+1. **Tier 1 — 검색 및 경량 요약 선캐싱 (`GET /api/v1/drugs/search`)**:
    - 전문의약품(Rx)과 일반의약품(OTC)을 모두 포괄하는 **의약품 제품 허가 목록(`DrugPrdtPrmsnInfoService08/getDrugPrdtPrmsnInq08`)**을 기본 검색 소스로 사용한다.
    - 기본 설정(`includeCanceled = false`) 시 `CANCEL_NAME`이 비어 있지 않고 정상 취급이 아닌 허가취소/취하 품목은 결과에서 제외한다.
-   - 검색 결과 각 `itemSeq`에 대해 로컬 `drug_caches`에 `e약은요` 요약(`efcyQesitm`, `itemImageUrl`)이 이미 존재하면 소비자 친화 요약과 이미지를 우선 결합해 반환하고, 없는 경우 허가 목록의 `BIG_PRDT_IMG_URL`, `SPCLTY_PBLC`(전문/일반 구분), `ITEM_INGR_NAME`(주성분)으로 즉시 응답한다.
-   - DB 부분 일치로 인해 외부 API 검색이 누락되는 문제를 막기 위해 검색 결과 페이지는 Redis(`drug:search:{keyword}:{etcOtc}:{includeCanceled}:{page}:{size}`, 단기 TTL 6시간)로 캐싱한다.
-2. **상세·등록 동기화 전략 (`GET /api/v1/drugs/{itemSeq}`, `Medication` 등록)**:
-   - 품목기준코드(`itemSeq`) 기준으로 **허가 상세(`getDrugPrdtPrmsnDtlInq08`)**, **e약은요(`getDrbEasyDrugList`)**, **DUR 8종 오퍼레이션**을 Java 25 Virtual Threads로 병렬 호출하고 로컬 `drug_caches` + `drug_dur_caches`에 TTL(기본 168시간) 기준으로 Upsert 캐싱한다.
-   - 허가 상세 XML 문서(`EE_DOC_DATA`, `UD_DOC_DATA`, `NB_DOC_DATA`, `PN_DOC_DATA`)는 DOM 파서로 정제하며, `e약은요`가 존재하는 일반약은 쉬운 문항 텍스트를 유지한 채 허가 메타(`etcOtcName`, `chart`, `mainIngredient`, `cancelName`)를 병합한다.
-   - 한쪽 API 미존재·일시 장애 시에도 핵심 허가정보만으로 정상 응답 및 부분 폴백 처리하며, `e약은요`·`허가상세` 양쪽 모두 미존재할 때만 `DRUG_NOT_FOUND(404)`를 반환한다.
+   - 허가 목록에서 수신한 경량 식별 메타데이터(`itemSeq`, `itemName`, `entpName`, `spcltyPblc`→`etcOtcName`, `itemIngrName`→`mainIngredient`, `cancelName`, `bigPrdtImgUrl`→`itemImageUrl`)를 버리지 않고 로컬 `drug_caches`에 **경량 요약 상태(`permitSyncedAt == null` 및 상세 문항 미채움)**로 즉시 Upsert하여, 후속 `dur-check`·약물 등록 시 품목 기본정보 재조회를 생략하고 상세 조회 시 중복 이미지 API(`resolveMissingImageFromPermitList`) 재호출을 제거한다.
+   - 로컬 `drug_caches`에 기존 `e약은요`/상세 요약(`efcyQesitm`, `chart`, `itemImageUrl`)이 이미 존재하면 해당 필드를 보존·결합해 반환하며, 검색 결과 페이지는 Redis(`drug:search:{keyword}:{etcOtc}:{includeCanceled}:{page}:{size}`, 단기 TTL 6시간)로 캐싱한다.
+2. **Tier 2 — 처방전 다건 DUR 사전 점검(`POST .../medications/dur-check`) 및 복용 약물 등록(`POST .../medications`) 경량·병렬 동기화**:
+   - **필요한 데이터만 선택 조회**: DUR 안전성 평가(`DrugSafetyWarningEvaluator`)와 약물 등록 응답에는 품목 기본정보(`itemSeq`, `itemName`, `entpName`, `etcOtcName`, `mainIngredient`, `itemImageUrl`)와 `DrugDurCache`(DUR 8종)만 필요하므로, **대용량 허가 상세 XML 4종(`EE_DOC_DATA`, `UD_DOC_DATA`, `NB_DOC_DATA`, `PN_DOC_DATA`) 및 `e약은요` 상세 API는 호출하지 않는다.**
+   - 로컬 `drug_caches`에 Tier 1 검색 요약 또는 기존 캐시가 있으면 품목 기본정보 외부 API 호출은 `0회`로 생략하며, 검색을 거치지 않은 미캐시 `itemSeq`에 한해서만 경량 허가 목록 단건 조회(`searchPermitList(null, itemSeq, 1, 1)`)와 DUR 8종을 병렬 호출한다(허가 목록 미존재 시 `e약은요`/허가상세 폴백 후 양쪽 모두 미존재할 때만 `404 DRUG_NOT_FOUND` 반환).
+   - **다건 후보 일괄 병렬화**: `dur-check` 요청(`1`~`20`건) 시 `drugCacheRepository.findByItemSeqIn` 및 `drugDurCacheRepository.findByItemSeqIn`으로 배치 조회한 뒤, 미캐시(또는 만료) 품목들을 순차 루프가 아닌 **Java 25 Virtual Threads로 일괄 병렬 동기화**한다.
+3. **Tier 3 — 의약품 상세 조회 시 본문 지연 로드 (`GET /api/v1/drugs/{itemSeq}`)**:
+   - 사용자가 실제로 의약품 상세 정보(효능·용법·주의사항·부작용·보관법·복약지도문 전문)를 조회할 때 로컬 `DrugCache`가 경량 요약 상태(`permitSyncedAt == null && rawPayload == null && efcyQesitm == null && useMethodQesitm == null && atpnQesitm == null`)이거나 만료된 경우에만 **허가 상세(`getDrugPrdtPrmsnDtlInq08`)**와 **`e약은요`(`getDrbEasyDrugList`)**를 Virtual Threads로 병렬 호출해 전체 상세 필드를 채운다(`DrugDurCache`가 이미 신선하면 DUR 재호출은 생략).
+   - 허가 상세 XML 문서(`EE_DOC_DATA`, `UD_DOC_DATA`, `NB_DOC_DATA`, `PN_DOC_DATA`)는 DOM 파서로 정제하며, 한쪽 API 미존재·일시 장애 시에도 부분 폴백으로 `200 OK`를 보장한다.
+4. **DUR 8종 완전 병렬화·`numOfRows` 경량화·커넥션 풀 및 Stale-While-Revalidate (SWR)**:
+   - `MfdsDurClient.fetchSafetyBundleByItemSeq(itemSeq)`는 DUR 8개 오퍼레이션을 직렬이 아닌 **Virtual Threads 8종 동시 병렬 호출**로 수행한다. 이때 다건 상대 품목이 존재하는 **병용금기(`getUsjntTabooInfoList03`)만 `numOfRows = 100`**을 요청하고, 단일 품목 규칙인 나머지 **7종(특정연령대금기·임부금기·용량주의·투여기간주의·노인주의·효능군중복·서방정분할주의)은 `numOfRows = 10`**으로 요청해 페이로드 크기와 파싱 비용을 최소화한다. 8종 중 일부 오퍼레이션만 일시 실패한 경우 성공한 항목은 보존(Partial Fallback)하며, 8종 전부가 오류로 실패한 경우에만 외부 API 오류로 처리해 빈 캐시 오저장을 방지한다.
+   - 식약처 OpenAPI `RestClient`는 `java.net.http.HttpClient` 기반 `JdkClientHttpRequestFactory`(HTTP/2 다중화 및 Keep-Alive 커넥션 풀)를 사용하여 병렬 호출 시 반복적인 TCP/TLS 핸드셰이크를 제거한다.
+   - **만료 캐시 SWR (Stale-While-Revalidate)**: 로컬 DB에 상세 완결 `DrugCache` 또는 `DrugDurCache`가 이미 존재하나 TTL(기본 168시간)이 경과한 경우, 사용자 요청 스레드는 **기존 캐시 데이터를 즉시 반환**하고 백그라운드 Virtual Thread에서 비동기 재동기화를 수행한다(단일 품목에 대한 중복 백그라운드 갱신은 In-Flight 중복 방지 세트로 제어).
 
 #### 2) 프로필 맞춤형 안전 경고(`warnings`) 및 교차 DUR 검증 규칙
 - `Drug` 상세, `Medication` 등록/조회, 다건 사전 체크(`POST /api/v1/profiles/{profileId}/medications/dur-check`) 시 로컬 `DrugCache` 및 `DrugDurCache`를 기반으로 추가 외부 API 호출 없이 아래 7대 규칙을 평가한다:
@@ -583,6 +590,20 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
      - 그룹 지정 묶음(`count >= 2`): `"[<groupName> · <대표 displayName> 외 <count-1>건]"` (예: `"어머니님의 [비염약 · 코싹정 외 2건] 복용 시간입니다."`; 대표 항목은 `logId` 오름차순 첫 번째 항목)
      - 미분류 단건(`groupName == null`): 기존 `"[<displayName>]"` 유지
    - **상태 일괄 갱신 및 `sw.js` 하위 호환성**: 묶음 발송 시에도 묶음에 속한 모든 `IntakeLog`의 상태(`reminderSent`, `snoozeReminderSent`, `MISSED`)를 일괄 갱신하며, `WebPushPayload.data`는 기존 `sw.js`가 사용하는 `type`, `profileId`, `intakeLogId`(대표 로그 ID), `snoozeCount`를 그대로 유지하면서 `intakeLogIds`, `count`, `groupName` 확장 메타데이터를 함께 전달한다.
+
+### 5.9 오프라인·네트워크 단절 및 서버 업데이트/일시 멈춤 가용성 규칙 (Phase 07 확정)
+1. **백엔드 무중단/우아한 종료(Graceful Shutdown) 및 외부 의존성 타임아웃 격리**:
+   - 서버 재배포·업데이트 시 진행 중인 HTTP 요청과 스케줄러 배치가 중도 절단되지 않도록 `server.shutdown: graceful` 및 `spring.lifecycle.timeout-per-shutdown-phase: 20s`를 적용한다.
+   - Redis 일시 지연 시 요청 스레드가 장시간 블로킹되지 않도록 `spring.data.redis.connect-timeout: 500ms`, `spring.data.redis.timeout: 1000ms`를 적용하고, 의약품 검색 캐시·스케줄러 락 경로의 Fail-Open 동작을 보장한다.
+   - 식약처 OpenAPI 기본 타임아웃을 `connect-timeout-ms: 2000`, `read-timeout-ms: 3500`으로 설정하여 외부 지연 시 로컬 캐시(SWR/폴백)로 빠르게 전환한다.
+2. **프론트엔드 오프라인·5xx 장애 시 세션 보존 및 로컬 열람 (`Option 2-A`)**:
+   - 클라이언트는 초기 세션 부트스트랩(`/api/v1/auth/refresh`, `/api/v1/users/me`) 및 토큰 갱신 인터셉터에서 **명시적 `401`/`403` 응답일 때만 세션을 초기화(`clearSession`)**하며, 네트워크 단절(`status === 0`) 또는 서버 업데이트·일시 멈춤(`502`, `503`, `504`, 타임아웃) 발생 시에는 마지막 인증 사용자 스냅샷과 `activeProfileId`를 유지해 강제 로그아웃을 방지한다.
+   - `public/sw.js` App Shell 정적 자산 캐싱과 핵심 조회 데이터(`profiles`, `intake-logs`, `medications`, `schedules`, `calendar`) 로컬 스냅샷 영속화를 통해 오프라인 및 서버 재시작 중에도 당일 복약 체크리스트와 약물·스케줄 정보를 즉시 열람할 수 있게 한다.
+3. **오프라인 복약 체크 임시 큐잉 및 온라인 복구 시 자동 동기화 (`Option 2-B`)**:
+   - 오프라인 또는 서버 일시 불능 상태에서 사용자가 변경한 복약 상태(`TAKEN` | `SKIPPED` | `PENDING`)는 클라이언트 로컬 큐에 `{ profileId, logId, status, actualTakenAt, note, queuedAt }` 형태로 `logId`별 최종 상태로 병합(Coalescing) 저장되고 UI에 낙관적(Optimistic)으로 즉시 반영된다.
+   - 온라인 복구 시 큐에 저장된 항목을 `PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status`로 순차 재전송한다:
+     - 백엔드는 오프라인 상태에서 실제로 복용한 시각(`actualTakenAt`)을 그대로 보존하여 기록하며, 오프라인 도중 스케줄러가 `MISSED`로 자동 전환한 로그에 대해서도 `MISSED → TAKEN` / `SKIPPED` 전이를 정상 처리하고 약물 잔여 수량(`remainingQuantity`)을 차감한다.
+     - 만약 다른 공동 보호자 기기나 직전 타임아웃 요청에 의해 이미 동일한 상태(`previousStatus == targetStatus`)로 서버에 반영되어 있는 경우, 백엔드는 `400 INTAKE_INVALID_STATUS_TRANSITION`을 반환하여 잔여 수량 중복 차감/복원을 방지하며, 클라이언트는 해당 응답을 **"이미 동일 상태로 반영 완료됨"**으로 처리해 큐에서 안전하게 제거한 뒤 최신 체크리스트를 재조회한다.
 
 ---
 

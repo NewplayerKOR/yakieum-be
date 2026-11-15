@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v1.2.0 (Phase 06 약물 그룹화 · 그룹/묶음 Web Push · 일괄 스케줄 등록 포함)
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-14)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`
+- **문서 버전**: v1.3.0 (Phase 07 오프라인 가용성 · 외부 API 3단계 선택적 조회·병렬화 포함)
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-15)
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서 v1.2.0에 정의된 전체 **39개 엔드포인트**(Phase 05 다중 식약처 API · DUR 통합 검색/상세 · `dur-check`, Phase 06 확장 항목인 `Medication.groupName` 등록/수정/필터/전파 · `GET .../medications/groups` · `POST .../schedules/batch` · 그룹/묶음 Web Push 포함)는 백엔드 구현(`TASK-P06-DEV-01`~`DEV-03`) 및 E2E QA 회귀 검증(`TASK-P06-QA-01`, 전체 44개 클래스 / 200개 테스트 통과 및 PostgreSQL 무손실 마이그레이션 확인)이 완료되어 서버에 반영된 상태다. 기존 Phase 01~05 호환 필드도 모두 유지된다.
+> **[구현 상태 안내]**: 본 문서에 정의된 전체 **39개 엔드포인트**(Phase 01~06 전체 기능 포함)는 백엔드 구현 및 E2E QA 회귀 검증(`TASK-P06-QA-01`, 44개 클래스 / 200개 테스트 통과)이 완료되어 서버에 반영된 상태다. v1.3.0에서 추가된 **Phase 07 성능·가용성 고도화 사양**(식약처 OpenAPI 3단계 선택적 조회 Tier 1~3, DUR 8종 완전 병렬화·`numOfRows` 경량화, 만료 캐시 SWR 즉시 반환, Graceful Shutdown 및 오프라인 복약 체크 큐 재전송 연동 규격)은 기존 39개 API의 URI·요청/응답 JSON 스키마 하위 호환성을 100% 유지하며 `TASK-P07-DEV-01`~`DEV-03`에서 반영된다.
 
 ---
 
@@ -472,7 +472,8 @@
   - `page` (선택, 기본 `0`, 음수 입력 시 `0` 보정), `size` (선택, 기본 `10`, 허용 범위 `1`~`50` — 범위 외 입력 시 기본 `10` 적용)
 - **동작**:
   - 전문의약품(Rx)과 일반의약품(OTC)을 모두 포함하는 식약처 **의약품 제품 허가 목록(`getDrugPrdtPrmsnInq08`)**을 기본 소스로 조회하고, Redis 검색 결과 캐시(TTL 6시간, fail-open)를 통해 동일 쿼리 중복 호출을 절감한다.
-  - 조회된 `itemSeq`에 대해 로컬 `drug_caches`에 `e약은요` 요약이 있는 경우 소비자 친화 요약(`efcyQesitm`)과 낱알 이미지를 결합해 반환하며, 로컬 `EASY_DRUG` 캐시와 매칭되면 검색 응답 `dataSource`를 `HYBRID`로 반환한다.
+  - **(Phase 07 Tier 1 경량 요약 선캐싱)**: 허가 목록 API에서 수신한 품목 기본 식별 메타데이터(`itemSeq`, `itemName`, `entpName`, `spcltyPblc`→`etcOtcName`, `itemIngrName`→`mainIngredient`, `cancelName`, `bigPrdtImgUrl`→`itemImageUrl`)를 로컬 `drug_caches`에 경량 요약 상태(`permitSyncedAt = null` 및 장문 상세 미채움)로 즉시 Upsert 선반영한다. 이를 통해 후속 `dur-check`·약물 등록 시 품목 기본정보 재조회를 생략하고, 상세 조회 시 추가 이미지 목록 API 재호출을 제거한다.
+  - 조회된 `itemSeq`에 대해 로컬 `drug_caches`에 기존 `e약은요` 요약이 있는 경우 소비자 친화 요약(`efcyQesitm`)과 낱알 이미지를 결합해 반환하며, 로컬 `EASY_DRUG` 캐시와 매칭되면 검색 응답 `dataSource`를 `HYBRID`로 반환한다.
   - 외부 허가정보 API 장애(`DRUG_EXTERNAL_API_ERROR`) 시 로컬 `drug_caches`에서 동일 키워드·필터 조건과 일치하는 캐시가 존재하면 `200 OK` 부분 폴백을 반환하고, 매칭 캐시가 없을 때만 `502 DRUG_EXTERNAL_API_ERROR`를 반환한다.
   - `etcOtc != ALL` 또는 `includeCanceled = false` 후처리 필터링 시 제외된 건수만큼 해당 페이지의 `totalElements`를 보정(`externalTotalCount - droppedCount`, 또는 `page=0`이고 외부 조회 건수 `< size`인 경우 `filteredCount`)하므로 페이지 이동 시 총건수 표시가 미세 조정될 수 있다.
 - **Response (`200 OK`)**:
@@ -523,8 +524,9 @@
 - **Path Variable**: `itemSeq` (식약처 품목기준코드)
 - **Query Parameter**: `profileId` (선택 - 전달 시 해당 프로필의 연령대, `pregnantOrNursing`, `allergyMemo` 및 **현재 복용 중인 활성 약물 목록**과 대조하여 `warnings` 배열 생성)
 - **동작**:
-  - 로컬 캐시(`drug_caches`, `drug_dur_caches`)가 없거나 만료(기본 TTL 168시간)된 경우 `허가 상세(getDrugPrdtPrmsnDtlInq08)`, `e약은요(getDrbEasyDrugList)`, `DUR 8종 오퍼레이션`을 Virtual Threads로 병렬 동기화해 결합한다.
-  - DUR 동기화는 best-effort로 동작해 일시 장애·미등록 시에도 의약품 상세 응답은 정상 반환(`durSummary: null`)되며, `허가 상세`와 `e약은요` 중 한쪽만 성공하거나 기존 로컬 캐시가 존재하면 부분 폴백으로 `200 OK`를 반환한다. 양쪽 모두 미존재 시 `404 DRUG_NOT_FOUND`, 비표준 게이트웨이 JSON 응답을 포함한 외부 API 장애 + 로컬 캐시 부재 시 `502 DRUG_EXTERNAL_API_ERROR`를 반환한다.
+  - **(Phase 07 Tier 3 상세 본문 지연 로드 & DUR 8종 완전 병렬화)**: 로컬 `drug_caches`가 미존재하거나 Tier 1/2 경량 요약 상태(`permitSyncedAt == null && rawPayload == null && efcyQesitm == null` 등 상세 본문 미채움)인 경우에만 `허가 상세(getDrugPrdtPrmsnDtlInq08)`와 `e약은요(getDrbEasyDrugList)`를 Virtual Threads로 병렬 호출해 장문 효능·용법·주의사항·부작용·복약지도문을 채운다(`DrugDurCache`도 미존재 시 DUR 8종을 8개 Virtual Threads로 동시 병렬 호출하며, 병용금기는 `numOfRows=100`, 나머지 단일 품목 규칙 7종은 `numOfRows=10`으로 경량 조회한다).
+  - **(Phase 07 만료 캐시 Stale-While-Revalidate)**: 로컬 `drug_caches`(상세 완결 상태) 및 `drug_dur_caches`가 이미 존재하나 TTL(기본 168시간)이 만료된 경우, 사용자 요청을 블로킹하지 않고 **기존 로컬 캐시를 즉시 반환**한 뒤 백그라운드 Virtual Thread에서 비동기 재동기화를 수행한다.
+  - DUR 동기화는 best-effort(8종 부분 폴백 포함)로 동작해 일시 장애·미등록 시에도 의약품 상세 응답은 정상 반환(`durSummary: null`)되며, `허가 상세`와 `e약은요` 중 한쪽만 성공하거나 기존 로컬 캐시가 존재하면 부분 폴백으로 `200 OK`를 반환한다. 양쪽 모두 미존재 시 `404 DRUG_NOT_FOUND`, 비표준 게이트웨이 JSON 응답을 포함한 외부 API 장애 + 로컬 캐시 부재 시 `502 DRUG_EXTERNAL_API_ERROR`를 반환한다.
 - **Response (`200 OK`)**:
 ```json
 {
@@ -616,7 +618,7 @@
   "instructionsMemo": "열이 38도 이상일 때 식후 복용"
 }
 ```
-  - `itemSeq`: 선택 (식약처 검색 연동 약물일 때 전달하며, 수기 입력 약물/영양제는 `null` 허용)
+  - `itemSeq`: 선택 (식약처 검색 연동 약물일 때 전달하며, 수기 입력 약물/영양제는 `null` 허용. **Phase 07 Tier 2 경량 동기화**: `itemSeq` 전달 시 등록 응답 및 DUR 평가에 필요한 품목 기본정보(`DrugCache`)와 `DrugDurCache`(DUR 8종 병렬)만 선택 조회하며, 장문 허가 상세 XML 4종 및 `e약은요` 상세 API 호출은 생략한다.)
   - `displayName`, `dosageAmount`(> 0), `dosageUnit`: 필수
   - `groupName`: 선택 (최대 50자; 복용 목적/처방 묶음명 예: `"비염약"`, `"고혈압약"`; 앞뒤 공백은 제거하며 `null` 또는 공백 문자열 입력 시 `null` 저장)
 - **Response (`201 Created`)**:
@@ -674,9 +676,10 @@
   - `groupName`을 요청 본문에서 생략하거나 `null`로 전달하면 기존 그룹명을 유지하며, 빈 문자열(`""` 또는 공백 문자열)을 전달하면 `null`로 초기화해 그룹 지정을 해제한다(`@Size(max = 50)`).
 - **`DELETE`**: 복용 기록(`IntakeLog`) 이력 보존을 위해 Soft Delete(`active = false` 및 연결된 활성 스케줄 `active = false` 전환)를 기본으로 수행한다.
 
-### 7.3 (Phase 05 신규) 다건 약물 등록 전 DUR·병용금기·효능군중복 일괄 사전 체크 (`POST /api/v1/profiles/{profileId}/medications/dur-check`)
+### 7.3 (Phase 05 신규 · Phase 07 고도화) 다건 약물 등록 전 DUR·병용금기·효능군중복 일괄 사전 체크 (`POST /api/v1/profiles/{profileId}/medications/dur-check`)
 - **권한**: `VIEWER` 이상 (조회성 안전 점검 API)
 - **설명**: 처방전으로 여러 약을 한꺼번에 등록하기 직전, 대상 `itemSeqs` 목록 각각에 대한 프로필 맞춤 주의(연령·`pregnantOrNursing` 임부금기·서방정분할·용량/기간·알레르기), **요청 목록 내 신규 약물 상호 간 충돌**, 그리고 **프로필 내 기존 활성 약물과의 병용금기·효능군중복**을 일괄 검사한다.
+  - **(Phase 07 Tier 2 선택적 조회 & 다건 병렬 동기화)**: `dur-check`는 점검에 실제로 필요한 **품목 기본정보(`itemSeq`, `itemName`, `etcOtcName`, `mainIngredient`) + `DrugDurCache`(DUR 8종 병렬)**만 선택 조회하며, 불필요한 장문 허가 상세 XML(`EE/UD/NB/PN_DOC_DATA`) 및 `e약은요` 상세 API는 호출하지 않는다. 또한 후보 `itemSeqs`(`1`~`20`건)에 대해 로컬 캐시(`findByItemSeqIn`)를 먼저 배치 조회한 뒤, 미캐시 품목들만 **Virtual Threads로 동시 병렬 동기화**하여 다건 점검 응답 속도를 단축한다.
 - **Request Body**:
 ```json
 {
@@ -982,7 +985,10 @@
 }
 ```
   - `status`: 필수 (`TAKEN` | `SKIPPED` | `PENDING`)
-  - `actualTakenAt`: 선택 (`TAKEN`일 때 미입력 시 서버 현재 시각 자동 적용)
+  - `actualTakenAt`: 선택 (`TAKEN`일 때 미입력 시 서버 현재 시각 자동 적용; **오프라인 복약 체크 큐 재전송 시 사용자가 오프라인에서 실제 탭한 시각 ISO-8601 `OffsetDateTime`을 전달하면 해당 시각이 그대로 보존됨**)
+- **오프라인 복약 체크 임시 큐잉(`Option 2-B`) 및 재전송 호환 규칙 (Phase 07)**:
+  - 오프라인 중 백엔드 스케줄러가 유예 시간 경과로 `status = MISSED`로 자동 전환한 기록이더라도, 온라인 복구 후 `TAKEN` 또는 `SKIPPED` 재전송 요청 시 정상 전이(`MISSED → TAKEN` / `SKIPPED`) 및 `remainingQuantity` 차감이 수행된다.
+  - 다른 공동 보호자 기기 또는 직전 타임아웃 요청에 의해 서버 상태가 이미 요청한 `status`와 동일한 경우(`previousStatus == targetStatus`), 백엔드는 `400 INTAKE_INVALID_STATUS_TRANSITION`을 반환하여 약물 잔여 수량 중복 차감/복원을 방지한다. 클라이언트 오프라인 큐는 재전송 시 `200 OK`뿐 아니라 `400 INTAKE_INVALID_STATUS_TRANSITION` 수신 시에도 **"이미 동일 상태로 서버에 반영됨"**으로 간주해 큐에서 제거(Dequeue)하고 최신 체크리스트를 재조회한다.
 - **Response (`200 OK`)**:
 ```json
 {

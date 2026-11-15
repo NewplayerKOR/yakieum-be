@@ -1,0 +1,28 @@
+# TASKS_PHASE_07.md - Phase 07 Completed Tasks Archive
+
+- **Phase**: 07 (오프라인·서버 장애 가용성 및 식약처 외부 OpenAPI 3단계 선택적 조회·병렬화)
+- **관련 문서**: [TASKS.md](../TASKS.md) | [FEATURES.md](../FEATURES.md) | [SRS.md](../../docs/SRS.md) | [API_SPEC.md](../../docs/API_SPEC.md)
+
+---
+
+- [x] `TASK-P07-PM-01` Phase 07 오프라인·서버 장애 가용성(`Option 2-A + 2-B`) 및 식약처 외부 OpenAPI 3단계 선택적 조회·병렬화(`Option 3-A`) 기획, `SRS`/`API_SPEC` v1.3.0 개정, WBS 할당 및 프론트 문서 동기화
+  - 완료일: 2026-11-15
+  - 담당: PM | 우선순위: P1 | Phase: 07 | 선행 조건: `TASK-P06-PM-02`
+  - 목표: 네트워크 단절(오프라인)·서버 업데이트/일시 멈춤 시 앱 가용성 확보 및 오프라인 복약 체크 임시 큐잉(`Option 2-A + 2-B`), 식약처 외부 OpenAPI 로딩 속도 개선 및 필요한 데이터만 선택적으로 조회하는 3단계 조회 아키텍처(`Option 3-A`)를 설계하고, `SRS.md`·`API_SPEC.md` v1.3.0 개정, `front/.md/docs/*` 4종 동기화 및 Phase 07 WBS(`DEV-01~03`, `QA-01`, `PM-02`) 할당을 완료한다.
+  - 완료 기준 (DoD):
+    - `SRS.md` v1.3.0(5.6절 3단계 선택적 조회·DUR 8종 완전 병렬화·`numOfRows` 차등 경량화·`JdkClientHttpRequestFactory`·만료 캐시 SWR, 5.9절 백엔드 Graceful Shutdown·타임아웃 격리·오프라인 세션 보존 및 복약 체크 임시 큐 재전송 규칙) 및 `API_SPEC.md` v1.3.0(6.1, 6.2, 7.1, 7.3, 9.2절) 개정 완료
+    - `front/.md/docs/*` 4종(`API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`, `BACKEND_RECOMMENDATIONS.md`) 동기화 완료
+    - `TASKS.md` Phase 07 백로그(`DEV-01~03`, `QA-01`, `PM-02`) 등록, `TASKS_PHASE_07.md` 원문 보관 및 `Recent Completions` 5개 제한 준수
+    - 수정·신규 문서 전체 UTF-8 인코딩, CJK/치환문자(`U+FFFD`) 0건, Markdown 링크 실존 및 제품 소스 코드 무변경 확인 완료
+  - 작업 상세 결과:
+    - **현황 진단 및 아키텍처 확정**:
+      - **오프라인·서버 장애 가용성 (`Option 2-A + 2-B`)**: 백엔드에 `server.shutdown: graceful`(`20s`), Redis 단기 타임아웃(`connect 500ms / read 1000ms`), 식약처 API 타임아웃(`connect 2000ms / read 3500ms`) 및 만료 캐시 Stale-While-Revalidate(SWR)를 도입하고, 프론트엔드에는 `status === 0`·`502~504`/타임아웃 시 세션 보존, `sw.js` App Shell 캐싱·조회 스냅샷 폴백, 오프라인 복약 체크 임시 큐(`phill-log-offline-intake-queue`, `logId`별 최종 상태 병합 + `actualTakenAt` 보존 + `MISSED → TAKEN`/`SKIPPED` 허용 + `400 INTAKE_INVALID_STATUS_TRANSITION` 중복 차감 방지 및 정상 디큐) 연동 규격을 확정함.
+      - **외부 API 속도 개선 및 "필요한 것만 가져오기" (`Option 3-A`)**:
+        1. `MfdsDurClient.fetchSafetyBundleByItemSeq` 내 8종 직렬 호출(`~2.4~4.0초`)을 Virtual Threads 8종 동시 병렬 호출(`~0.4초`)로 전환하고, 병용금기만 `numOfRows=100` 유지·나머지 단일 품목 규칙 7종은 `numOfRows=10`으로 축소하며 8종 부분 폴백(Partial Fallback) 및 `JdkClientHttpRequestFactory`(HTTP/2 + Keep-Alive 커넥션 풀)를 적용함.
+        2. **Tier 1 (`GET /api/v1/drugs/search`)**: 허가목록 검색 시 수신한 기본 식별정보·주성분·낱알 이미지(`bigPrdtImgUrl`)를 로컬 `drug_caches`에 경량 요약 상태(`permitSyncedAt = null` 및 상세 본문 미채움)로 선반영하여 후속 이미지 재조회 API 호출을 제거함.
+        3. **Tier 2 (`POST .../medications/dur-check`, `POST .../medications`)**: DUR 평가와 약물 등록에 불필요한 대용량 허가 상세 XML 4종(`EE/UD/NB/PN_DOC_DATA`) 및 `e약은요` 호출을 생략하고 **품목 기본정보 + DUR 8종**만 선택 조회하며, `dur-check` 후보 약물(`1`~`20`건)을 배치 캐시 조회 후 미캐시 품목만 Virtual Threads로 일괄 병렬 동기화함.
+        4. **Tier 3 (`GET /api/v1/drugs/{itemSeq}`)**: 상세 본문 미동기화 상태일 때만 허가 상세 XML + `e약은요`를 병렬 호출해 전체 상세 필드를 채우며, 이미 상세 완결된 캐시가 TTL 만료된 경우 기존 캐시를 즉시 반환하고 백그라운드 Virtual Thread에서 비동기 갱신(SWR)함.
+    - **명세 개정 및 프론트엔드 문서 동기화**: [SRS.md](../../docs/SRS.md) v1.3.0, [API_SPEC.md](../../docs/API_SPEC.md) v1.3.0 개정 및 프론트엔드 [API_SPEC.md](file:///C:/dev/work/phil-log/front/.md/docs/API_SPEC.md), [FRONTEND_HANDOFF.md](file:///C:/dev/work/phil-log/front/.md/docs/FRONTEND_HANDOFF.md), [PROJECT_OVERVIEW.md](file:///C:/dev/work/phil-log/front/.md/docs/PROJECT_OVERVIEW.md), [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 동기화를 완료함.
+    - **Phase 07 WBS 할당**: [TASKS.md](../TASKS.md)에 `TASK-P07-DEV-01`~`DEV-03`, `TASK-P07-QA-01`, `TASK-P07-PM-02`를 등록하고 `Recent Completions`를 최근 5건(`TASK-P07-PM-01`, `TASK-P06-PM-02`, `TASK-P06-QA-01`, `TASK-P06-DEV-03`, `TASK-P06-DEV-02`)으로 유지함.
+  - 검증 결과:
+    - 백엔드·프론트엔드 관련 문서 UTF-8 인코딩 및 CJK·치환문자(`U+FFFD`) 0건, Markdown 링크 실존 여부, 양방향 `API_SPEC.md` 39개 엔드포인트 및 참조 치환 3줄 외 100% 일치, `TASKS.md` `Recent Completions` 5건 제한 준수, `git status` 기준 제품 소스 코드 무변경 확인 완료.
