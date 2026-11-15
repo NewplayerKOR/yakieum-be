@@ -27,12 +27,7 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P07-QA-01` Phase 07 외부 API 3단계 선택적 조회·DUR 8종 병렬 속도·SWR 폴백·Graceful Shutdown 및 오프라인 큐 재전송 통합 QA 검증
-  - 우선순위: P1 | Phase: 07 | 담당: QA / DevOps | 선행 조건: `TASK-P07-DEV-01`, `TASK-P07-DEV-02`, `TASK-P07-DEV-03`
-  - 목표: Phase 07 전체 구현 산출물에 대해 3단계 선택적 조회(Tier 1~3 호출 횟수 및 응답 시간), DUR 8종 및 다건 `dur-check` 병렬화, 만료 캐시 SWR 및 외부 장애 폴백, Graceful Shutdown·타임아웃 설정, 오프라인 복약 체크 재전송 호환성 및 전체 회귀 테스트를 종합 검증한다.
-  - 완료 기준 (DoD):
-    - `./gradlew clean test check --no-daemon` 전체 테스트 클래스·케이스 100% 통과 (실패·오류·건너뜀 0건)
-    - 로컬 PostgreSQL·Redis 연동 실서버 기동 상태에서 Tier 1 검색 요약 선캐싱 → Tier 2 다건 `dur-check` 경량 병렬 점검 → Tier 3 상세 지연 로드 및 오프라인 복약 체크 재전송 E2E 스모크 검증 완료
+(현재 대기 중인 작업 없음)
 
 ### [PM]
 
@@ -46,6 +41,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P07-QA-01` Phase 07 외부 API 3단계 선택적 조회·DUR 8종 병렬 속도·SWR 폴백·Graceful Shutdown 및 오프라인 큐 재전송 통합 QA 검증 (완료일: 2026-11-15)
+  - 핵심 결과: `Phase07TieredDrugSwrResilienceIntegrationTest`를 신설하여 Tier 1 검색 요약 선캐싱(`isLightweightSummary=true`) → Tier 2 다건 `dur-check`·약물 등록 Virtual Threads 경량 병렬 동기화(허가상세 XML·`e약은요` 생략) → Tier 3 상세 지연 로드(중복 이미지·DUR 호출 생략), 만료 캐시 SWR 즉시 반환·백그라운드 비동기 갱신·In-Flight 중복 방지·외부 장애 폴백, 배치 `MISSED` 전환 연동 오프라인 복약 체크 큐(`Option 2-B`) 재전송·과거 `actualTakenAt` 보존·다중 기기 중복 `400` 방어를 E2E로 검증함. 로컬 PostgreSQL·Redis·식약처 OpenAPI 연동 실서버 스모크 검증을 통해 Tier 1~3 DB 상태 전이, SWR 즉시 응답(`23ms`) 후 백그라운드 갱신(`800ms`), 오프라인 큐 재전송을 실증함.
+  - 검증 범위: `.\gradlew.bat clean test check --no-daemon` 전체 45개 테스트 클래스 / 212개 테스트 케이스 100% 통과(실패·오류·건너뜀 0건) 및 로컬 PostgreSQL·Redis 연동 실서버 E2E 스모크 검증 완료.
+  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
 
 - [x] `TASK-P07-DEV-03` 서버 업데이트·일시 멈춤 대비 Graceful Shutdown(`20s`), Redis/외부 API 타임아웃 가드 설정 및 오프라인 복약 체크 재전송 호환 검증 테스트 보강 (완료일: 2026-11-15, GitHub Issue #18)
   - 핵심 결과: `src/main/resources/application.yaml`, `src/test/resources/application.yaml`, `.env.example`에 `server.shutdown: graceful`, `spring.lifecycle.timeout-per-shutdown-phase: 20s`, `spring.data.redis.connect-timeout: 500ms`, `spring.data.redis.timeout: 1000ms` 및 식약처 3종 API 기본 타임아웃(`connect 2000ms / read 3500ms`)을 반영함. 오프라인 복약 체크 큐(`Option 2-B`) 재전송 시 과거 `actualTakenAt` 보존, 오프라인 중 `MISSED` 전환 로그의 `TAKEN`/`SKIPPED` 복구 전이 및 잔여 수량 1회 차감, 타 기기/직전 요청으로 이미 동일 상태일 때 `400 INTAKE_INVALID_STATUS_TRANSITION` 반환 및 수량 불변 계약을 검증하는 단위·통합 테스트를 보강함.
@@ -66,11 +66,6 @@
   - 핵심 결과: 네트워크 단절·서버 업데이트/일시 멈춤 대비 가용성 아키텍처(백엔드 Graceful Shutdown `20s`·Redis/외부 API 단기 타임아웃·만료 캐시 SWR, 프론트엔드 `status=0`/`502~504` 세션 보존·`sw.js` App Shell·조회 스냅샷 및 오프라인 복약 체크 임시 큐잉 `Option 2-B`)와 식약처 OpenAPI 속도·경량화 아키텍처(`Option 3-A`: `JdkClientHttpRequestFactory` 커넥션 풀, DUR 8종 Virtual Threads 동시 병렬화 및 `numOfRows` `100` vs `10` 경량화, Tier 1 검색 요약·이미지 선캐싱 → Tier 2 `dur-check`/약물 등록 시 장문 XML·`e약은요` 생략 및 다건 후보 일괄 병렬화 → Tier 3 상세 본문 지연 로드)를 `SRS.md` v1.3.0 및 `API_SPEC.md` v1.3.0에 확정 반영하고, Phase 07 WBS(`DEV-01~03`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 4종 동기화를 완료함.
   - 검증 범위: 백엔드·프론트엔드 관련 문서 UTF-8 인코딩·CJK/치환문자 0건·링크 실존 검증, 양방향 `API_SPEC.md` 39개 엔드포인트·참조 치환 3줄 외 100% 일치, `TASKS_PHASE_07.md` 보관 및 `Recent Completions` 5건 유지, 제품 소스 코드 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
-
-- [x] `TASK-P06-PM-02` Phase 06 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 `BACKEND_RECOMMENDATIONS.md` 최종 동기화 (완료일: 2026-11-14)
-  - 핵심 결과: Phase 06 구현(`DEV-01~03`)·QA(`QA-01`, `44개 클래스 / 200개 케이스` 통과) 산출물과 `SRS.md`·`API_SPEC.md`(v1.2.0, 39개 엔드포인트) 일치 검수(그룹 필터 시 `activePeersPool` 비필터 유지, `WebPushPayload.data`의 `intakeLogIds`·`count`·`groupName` 상시 포함 및 스누즈 태그 `intake-snooze-group-{repId}-{maxSnoozeCount}` 정밀 반영)를 마치고 `예정`/`대기` 임시 문구를 제거함. `FEATURES.md` 기능 카탈로그·`2026-11-14` 로그 및 `README.md` Roadmap을 최신화하고, `front/.md/docs/*` 4종(`API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`, `BACKEND_RECOMMENDATIONS.md` `완료(Resolved)`)을 최종 구현 완료 상태로 동기화함.
-  - 검증 범위: 백엔드·프론트엔드 관련 문서 10종 UTF-8 인코딩·CJK/치환문자 0건·링크 실존 검증, 양방향 `API_SPEC.md` 39개 엔드포인트·참조 치환 3줄 외 완전 일치, `FEATURES.md` Java 소스 파일 실존, `TASKS_PHASE_06.md` 6건 보관 및 `Recent Completions` 5건 유지, 제품 소스 코드 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
 ---
 
