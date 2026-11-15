@@ -31,16 +31,16 @@
 
 ### [PM]
 
-- [ ] `TASK-P07-PM-02` Phase 07 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
-  - 우선순위: P1 | Phase: 07 | 담당: PM | 선행 조건: `TASK-P07-QA-01`
-  - 목표: `TASK-P07-DEV-01~03` 및 `TASK-P07-QA-01` 완료 산출물 검수 후 명세-구현 일치 점검, `FEATURES.md`·`README.md` 릴리스 반영, `front/.md/docs/*` 최종 구현 완료 상태 갱신 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료한다.
-  - 완료 기준 (DoD):
-    - `TASKS_PHASE_07.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
-    - `FEATURES.md`·`README.md` 및 `front/.md/docs/*` 4종(실존 파일·링크·UTF-8·CJK) 최종 무결성 검증 완료
+(현재 대기 중인 작업 없음)
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P07-PM-02` Phase 07 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-15)
+  - 핵심 결과: `TASK-P07-DEV-01~03` 및 `TASK-P07-QA-01` 완료 산출물과 명세-구현 정합성을 검수하고, `README.md` Phase 07 로드맵·`FEATURES.md` 변경 이력 반영, 양방향 `API_SPEC.md`·`FRONTEND_HANDOFF.md`·`PROJECT_OVERVIEW.md` 구현 완료 상태 현행화 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료함.
+  - 검증 범위: `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 클래스 / 212개 테스트 통과 재확인 및 관련 문서 10종 UTF-8·CJK 0건·링크·`API_SPEC.md` 정합성·`TASKS_PHASE_07.md` 원문 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 검증 완료.
+  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
 
 - [x] `TASK-P07-QA-01` Phase 07 외부 API 3단계 선택적 조회·DUR 8종 병렬 속도·SWR 폴백·Graceful Shutdown 및 오프라인 큐 재전송 통합 QA 검증 (완료일: 2026-11-15)
   - 핵심 결과: `Phase07TieredDrugSwrResilienceIntegrationTest`를 신설하여 Tier 1 검색 요약 선캐싱(`isLightweightSummary=true`) → Tier 2 다건 `dur-check`·약물 등록 Virtual Threads 경량 병렬 동기화(허가상세 XML·`e약은요` 생략) → Tier 3 상세 지연 로드(중복 이미지·DUR 호출 생략), 만료 캐시 SWR 즉시 반환·백그라운드 비동기 갱신·In-Flight 중복 방지·외부 장애 폴백, 배치 `MISSED` 전환 연동 오프라인 복약 체크 큐(`Option 2-B`) 재전송·과거 `actualTakenAt` 보존·다중 기기 중복 `400` 방어를 E2E로 검증함. 로컬 PostgreSQL·Redis·식약처 OpenAPI 연동 실서버 스모크 검증을 통해 Tier 1~3 DB 상태 전이, SWR 즉시 응답(`23ms`) 후 백그라운드 갱신(`800ms`), 오프라인 큐 재전송을 실증함.
@@ -60,11 +60,6 @@
 - [x] `TASK-P07-DEV-01` 식약처 OpenAPI `JdkClientHttpRequestFactory` 커넥션 풀 전환, `MfdsDurClient` 8종 완전 병렬화·부분 폴백 및 `numOfRows` 차등 경량화 구현 (완료일: 2026-11-15, GitHub Issue #14)
   - 핵심 결과: `MfdsResponseSupport.createRestClientBuilder`를 `java.net.http.HttpClient`(`HTTP_2` + Keep-Alive 커넥션 풀) 기반 `JdkClientHttpRequestFactory`(`connect 2000ms / read 3500ms`)로 전환하고, `MfdsDurClient.fetchSafetyBundleByItemSeq`의 8종 DUR 오퍼레이션 직렬 호출을 Virtual Threads(`Executors.newVirtualThreadPerTaskExecutor()`) 동시 병렬 호출로 전환함. 병용금기(`numOfRows=100`)와 단일 품목 규칙 7종(`numOfRows=10`) 차등 요청 및 1~7종 실패 시 성공 항목만 보존하는 부분 폴백(8종 전원 실패 시에만 `DRUG_EXTERNAL_API_ERROR` 예외)을 구현함.
   - 검증 범위: `MfdsResponseSupportTest` 타임아웃·팩토리 검증 1건 및 `MfdsDurClientTest` `CountDownLatch(8)` 동시 병렬·차등 `numOfRows`·부분 폴백·전원 실패 검증 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 44개 테스트 클래스 203개 케이스 100% 통과(통과 203, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
-
-- [x] `TASK-P07-PM-01` Phase 07 오프라인·서버 장애 가용성(`Option 2-A + 2-B`) 및 식약처 외부 OpenAPI 3단계 선택적 조회·병렬화(`Option 3-A`) 기획, `SRS`/`API_SPEC` v1.3.0 개정, WBS 할당 및 프론트 문서 동기화 (완료일: 2026-11-15)
-  - 핵심 결과: 네트워크 단절·서버 업데이트/일시 멈춤 대비 가용성 아키텍처(백엔드 Graceful Shutdown `20s`·Redis/외부 API 단기 타임아웃·만료 캐시 SWR, 프론트엔드 `status=0`/`502~504` 세션 보존·`sw.js` App Shell·조회 스냅샷 및 오프라인 복약 체크 임시 큐잉 `Option 2-B`)와 식약처 OpenAPI 속도·경량화 아키텍처(`Option 3-A`: `JdkClientHttpRequestFactory` 커넥션 풀, DUR 8종 Virtual Threads 동시 병렬화 및 `numOfRows` `100` vs `10` 경량화, Tier 1 검색 요약·이미지 선캐싱 → Tier 2 `dur-check`/약물 등록 시 장문 XML·`e약은요` 생략 및 다건 후보 일괄 병렬화 → Tier 3 상세 본문 지연 로드)를 `SRS.md` v1.3.0 및 `API_SPEC.md` v1.3.0에 확정 반영하고, Phase 07 WBS(`DEV-01~03`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 4종 동기화를 완료함.
-  - 검증 범위: 백엔드·프론트엔드 관련 문서 UTF-8 인코딩·CJK/치환문자 0건·링크 실존 검증, 양방향 `API_SPEC.md` 39개 엔드포인트·참조 치환 3줄 외 100% 일치, `TASKS_PHASE_07.md` 보관 및 `Recent Completions` 5건 유지, 제품 소스 코드 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
 
 ---

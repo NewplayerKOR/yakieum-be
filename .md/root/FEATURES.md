@@ -37,6 +37,7 @@
 
 ### 2026-11-15
 
+- `TASK-P07-PM-02`: Phase 07 오프라인·서버 장애 가용성 및 식약처 외부 OpenAPI 3단계 선택적 조회·병렬화 완료 산출물 검수, `API_SPEC.md`·`README.md` 릴리스 반영 및 프론트엔드 전달 문서(`front/.md/docs/*`, `BACKEND_RECOMMENDATIONS.md` 4절 `완료(Resolved)` 전환 포함) 최종 동기화 완료.
 - `TASK-P07-QA-01`: Phase 07 의약품 3단계 선택적 조회(Tier 1 검색 요약 선캐싱 → Tier 2 다건 `dur-check`·약물 등록 경량 병렬화 → Tier 3 상세 지연 로드), DUR 8종 Virtual Threads 동시 병렬화, 만료 캐시 SWR 즉시 반환·백그라운드 비동기 갱신·In-Flight 중복 방지·장애 폴백, Graceful Shutdown(`20s`)·타임아웃 설정 및 오프라인 복약 체크 큐(`Option 2-B`) 재전송 E2E 회귀 검증(`45개 클래스 / 212개 테스트`) 및 로컬 PostgreSQL·Redis 연동 실서버 스모크 검증 완료.
 - `TASK-P07-DEV-03`: Graceful Shutdown(`20s`), Redis(`500ms/1000ms`)·식약처 3종 API(`2000ms/3500ms`) 타임아웃 가드 설정 및 오프라인 복약 체크 큐(`Option 2-B`) 재전송 호환 검증 테스트 보강 완료.
 - `TASK-P07-DEV-02`: 의약품 3단계 선택적 조회(Tier 1 검색 요약 선캐싱 · Tier 2 `dur-check`/등록 경량·다건 병렬화 · Tier 3 상세 지연 로드) 및 만료 캐시 Stale-While-Revalidate(SWR) 구현 완료.

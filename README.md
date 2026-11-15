@@ -82,6 +82,10 @@
   - `Medication.groupName` 그룹화·`""` 그룹 해제·`?groupName=` 필터(DUR 교차 경고 전체 활성 풀 유지)·고유 그룹 목록(`GET .../medications/groups`) 및 스케줄/체크리스트/통계 응답 전파 (`TASK-P06-PM-01`, `TASK-P06-DEV-01`)
   - 정시/Snooze/보호자 미복용 3종 Web Push `"[그룹명 · 약품명]"` 문구 및 동시간대 프로필+그룹 묶음 발송(`sw.js` 호환 페이로드 유지), 복수 시간대 `/schedules/batch` 단일 트랜잭션 일괄 등록 (`TASK-P06-DEV-02`, `TASK-P06-DEV-03`)
   - 통합 E2E 회귀 검증(`44개 테스트 클래스 / 200개 케이스`)·기존 PostgreSQL `ddl-auto: update` 무손실 기동 검증, `FEATURES.md` 및 프론트엔드 전달 문서(`BACKEND_RECOMMENDATIONS.md` 완료 전환 포함) 최종 동기화 (`TASK-P06-QA-01`, `TASK-P06-PM-02`)
+- **Phase 07: 오프라인·서버 장애 가용성 및 식약처 외부 OpenAPI 3단계 선택적 조회·병렬화 (완료)**
+  - `JdkClientHttpRequestFactory`(HTTP/2 Keep-Alive 커넥션 풀, `connect 2000ms / read 3500ms`) 전환, `MfdsDurClient` 8종 Virtual Threads 완전 병렬화·`numOfRows` 차등 경량화(`100` vs `10`) 및 부분 폴백 구현 (`TASK-P07-PM-01`, `TASK-P07-DEV-01`)
+  - 의약품 3단계 선택적 조회(Tier 1 검색 요약·이미지 선캐싱 → Tier 2 `dur-check`/등록 경량·다건 병렬화 → Tier 3 상세 본문 지연 로드) 및 만료 캐시 Stale-While-Revalidate(SWR) 구현 (`TASK-P07-DEV-02`)
+  - Graceful Shutdown(`20s`), Redis 단기 타임아웃(`500ms/1000ms`) 가드, 오프라인 복약 체크 큐(`Option 2-B`) 재전송 호환 검증, 통합 E2E(`45개 테스트 클래스 / 212개 케이스`)·실서버 스모크 검증 및 문서 최종 동기화 (`TASK-P07-DEV-03`, `TASK-P07-QA-01`, `TASK-P07-PM-02`)
 
 ---
 
