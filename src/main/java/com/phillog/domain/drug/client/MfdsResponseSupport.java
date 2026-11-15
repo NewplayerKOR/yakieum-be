@@ -3,11 +3,12 @@ package com.phillog.domain.drug.client;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
 import java.net.URLDecoder;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -20,8 +21,8 @@ public final class MfdsResponseSupport {
 
 	private static final String RESULT_CODE_OK = "00";
 	private static final String RESULT_CODE_NO_DATA = "03";
-	private static final int DEFAULT_CONNECT_TIMEOUT_MS = 3000;
-	private static final int DEFAULT_READ_TIMEOUT_MS = 5000;
+	private static final int DEFAULT_CONNECT_TIMEOUT_MS = 2000;
+	private static final int DEFAULT_READ_TIMEOUT_MS = 3500;
 
 	private MfdsResponseSupport() {
 	}
@@ -45,15 +46,23 @@ public final class MfdsResponseSupport {
 	}
 
 	/**
-	 * 연결/읽기 타임아웃이 적용된 RestClient.Builder를 생성한다.
+	 * HTTP/2 및 Keep-Alive 커넥션 풀이 활성화된 JdkClientHttpRequestFactory 기반 RestClient.Builder를 생성한다.
 	 */
 	public static RestClient.Builder createRestClientBuilder(int connectTimeoutMs, int readTimeoutMs) {
-		SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+		return RestClient.builder().requestFactory(createRequestFactory(connectTimeoutMs, readTimeoutMs));
+	}
+
+	static JdkClientHttpRequestFactory createRequestFactory(int connectTimeoutMs, int readTimeoutMs) {
 		int effectiveConnectTimeout = connectTimeoutMs > 0 ? connectTimeoutMs : DEFAULT_CONNECT_TIMEOUT_MS;
 		int effectiveReadTimeout = readTimeoutMs > 0 ? readTimeoutMs : DEFAULT_READ_TIMEOUT_MS;
-		requestFactory.setConnectTimeout(Duration.ofMillis(effectiveConnectTimeout));
+		HttpClient httpClient = HttpClient.newBuilder()
+				.version(HttpClient.Version.HTTP_2)
+				.connectTimeout(Duration.ofMillis(effectiveConnectTimeout))
+				.followRedirects(HttpClient.Redirect.NORMAL)
+				.build();
+		JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
 		requestFactory.setReadTimeout(Duration.ofMillis(effectiveReadTimeout));
-		return RestClient.builder().requestFactory(requestFactory);
+		return requestFactory;
 	}
 
 	/**

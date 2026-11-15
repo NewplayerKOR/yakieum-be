@@ -23,13 +23,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P07-DEV-01` 식약처 OpenAPI `JdkClientHttpRequestFactory` 커넥션 풀 전환, `MfdsDurClient` 8종 완전 병렬화·부분 폴백 및 `numOfRows` 차등 경량화 구현
-  - 우선순위: P1 | Phase: 07 | 담당: DEV | 선행 조건: `TASK-P07-PM-01`
-  - 목표: [SRS.md](../docs/SRS.md) 5.6절 및 [API_SPEC.md](../docs/API_SPEC.md) 6.2절에 따라 식약처 OpenAPI `RestClient`를 `java.net.http.HttpClient` 기반 `JdkClientHttpRequestFactory`(HTTP/2 + Keep-Alive 커넥션 풀)로 전환하고, `MfdsDurClient.fetchSafetyBundleByItemSeq` 내부의 8개 DUR 엔드포인트 직렬 호출을 Java 25 Virtual Threads 동시 병렬 호출로 전환하며, 병용금기(`numOfRows=100`) 외 단일 품목 규칙 7종의 요청 행 수를 `numOfRows=10`으로 축소하고 8종 부분 폴백(일부 실패 시 성공 항목 보존, 8종 전체 실패 시에만 예외)을 구현한다.
-  - 완료 기준 (DoD):
-    - `MfdsResponseSupport.createRestClientBuilder`의 `JdkClientHttpRequestFactory` 적용 및 연결/읽기 타임아웃 정상 동작 확인
-    - `MfdsDurClient.fetchSafetyBundleByItemSeq` 8종 동시 병렬 실행(인위적 지연 부여 시 합산 시간이 아닌 단일 최대 시간 내 완료), `numOfRows`(`100` vs `10`) 파라미터 구분, 일부 오퍼레이션 오류 시 부분 폴백 및 8종 전체 오류 시 예외 전파 단위 테스트 통과
-
 - [ ] `TASK-P07-DEV-02` 의약품 3단계 선택적 조회(Tier 1 검색 요약 선캐싱 · Tier 2 `dur-check`/등록 경량·다건 병렬화 · Tier 3 상세 지연 로드) 및 만료 캐시 SWR 구현
   - 우선순위: P1 | Phase: 07 | 담당: DEV | 선행 조건: `TASK-P07-DEV-01`
   - 목표: [SRS.md](../docs/SRS.md) 5.6절 및 [API_SPEC.md](../docs/API_SPEC.md) 6.1, 6.2, 7.1, 7.3절에 따라 "필요한 시점에 필요한 데이터만 가져오는" 3단계 선택적 조회 아키텍처와 만료 캐시 Stale-While-Revalidate(SWR)를 구현한다.
@@ -67,6 +60,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P07-DEV-01` 식약처 OpenAPI `JdkClientHttpRequestFactory` 커넥션 풀 전환, `MfdsDurClient` 8종 완전 병렬화·부분 폴백 및 `numOfRows` 차등 경량화 구현 (완료일: 2026-11-15, GitHub Issue #14)
+  - 핵심 결과: `MfdsResponseSupport.createRestClientBuilder`를 `java.net.http.HttpClient`(`HTTP_2` + Keep-Alive 커넥션 풀) 기반 `JdkClientHttpRequestFactory`(`connect 2000ms / read 3500ms`)로 전환하고, `MfdsDurClient.fetchSafetyBundleByItemSeq`의 8종 DUR 오퍼레이션 직렬 호출을 Virtual Threads(`Executors.newVirtualThreadPerTaskExecutor()`) 동시 병렬 호출로 전환함. 병용금기(`numOfRows=100`)와 단일 품목 규칙 7종(`numOfRows=10`) 차등 요청 및 1~7종 실패 시 성공 항목만 보존하는 부분 폴백(8종 전원 실패 시에만 `DRUG_EXTERNAL_API_ERROR` 예외)을 구현함.
+  - 검증 범위: `MfdsResponseSupportTest` 타임아웃·팩토리 검증 1건 및 `MfdsDurClientTest` `CountDownLatch(8)` 동시 병렬·차등 `numOfRows`·부분 폴백·전원 실패 검증 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 44개 테스트 클래스 203개 케이스 100% 통과(통과 203, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
+
 - [x] `TASK-P07-PM-01` Phase 07 오프라인·서버 장애 가용성(`Option 2-A + 2-B`) 및 식약처 외부 OpenAPI 3단계 선택적 조회·병렬화(`Option 3-A`) 기획, `SRS`/`API_SPEC` v1.3.0 개정, WBS 할당 및 프론트 문서 동기화 (완료일: 2026-11-15)
   - 핵심 결과: 네트워크 단절·서버 업데이트/일시 멈춤 대비 가용성 아키텍처(백엔드 Graceful Shutdown `20s`·Redis/외부 API 단기 타임아웃·만료 캐시 SWR, 프론트엔드 `status=0`/`502~504` 세션 보존·`sw.js` App Shell·조회 스냅샷 및 오프라인 복약 체크 임시 큐잉 `Option 2-B`)와 식약처 OpenAPI 속도·경량화 아키텍처(`Option 3-A`: `JdkClientHttpRequestFactory` 커넥션 풀, DUR 8종 Virtual Threads 동시 병렬화 및 `numOfRows` `100` vs `10` 경량화, Tier 1 검색 요약·이미지 선캐싱 → Tier 2 `dur-check`/약물 등록 시 장문 XML·`e약은요` 생략 및 다건 후보 일괄 병렬화 → Tier 3 상세 본문 지연 로드)를 `SRS.md` v1.3.0 및 `API_SPEC.md` v1.3.0에 확정 반영하고, Phase 07 WBS(`DEV-01~03`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 4종 동기화를 완료함.
   - 검증 범위: 백엔드·프론트엔드 관련 문서 UTF-8 인코딩·CJK/치환문자 0건·링크 실존 검증, 양방향 `API_SPEC.md` 39개 엔드포인트·참조 치환 3줄 외 100% 일치, `TASKS_PHASE_07.md` 보관 및 `Recent Completions` 5건 유지, 제품 소스 코드 무변경 확인 완료.
@@ -85,11 +83,6 @@
 - [x] `TASK-P06-DEV-03` 복수 시간대·다건 스케줄 원자적 일괄 등록 API(`POST /api/v1/profiles/{profileId}/schedules/batch`) 구현 (완료일: 2026-11-14, GitHub Issue #12)
   - 핵심 결과: `IntakeScheduleBatchCreateRequest`(1~30건 검증)·`IntakeScheduleBatchCreateResponse`를 신설하고, `IntakeScheduleService` 공용 헬퍼(`findProfileMedicationOrThrow`, `prepareScheduleEntity`, `buildPendingIntakeLog`) 기반 단일 `@Transactional` `createSchedulesBatch` 및 `IntakeScheduleController` `@PostMapping("/batch")` 엔드포인트를 구현함. 전 항목 선행 검증 후 `saveAll`·당일 `IntakeLog` 일괄 보정을 수행해 1건 실패 시 부분 저장 없이 전체 롤백을 보장함.
   - 검증 범위: `IntakeScheduleServiceTest` 3건·`IntakeScheduleControllerTest` 3건·`DrugMedicationScheduleIntakeIntegrationTest` 1건(`VIEWER` 403·원자적 롤백·2건 일괄 생성) 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 197개 케이스 100% 통과(통과 197, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
-
-- [x] `TASK-P06-DEV-02` 약물 그룹명 반영 Web Push 문구 개선 및 동시간대 그룹 단위 묶음(Bundled) 알림 발송 구현 (완료일: 2026-11-14, GitHub Issue #11)
-  - 핵심 결과: `IntakeNotificationBatchService`에 `partitionLogsByGroup`·`buildNotificationPayload`·`buildMedicationLabel` 공용 헬퍼를 도입하여 정시(`INTAKE_REMINDER`)·보호자 미복용(`CAREGIVER_MISSED_ALERT`)은 `(profileId, scheduledDateTime.toInstant(), groupName)`, 다시 알림(`INTAKE_SNOOZE_REMINDER`)은 `(profileId, groupName)` 기준으로 동시간대·그룹 단위 묶음 발송(`"[그룹명 · 대표약품명 외 N-1건]"`, 단건 `"[그룹명 · 약품명]"`, 미분류 개별 `"[약품명]"`, `instructionsMemo` 제외)을 구현하고 묶음 내 전체 `IntakeLog` 상태 플래그 일괄 갱신 및 `sw.js` 호환 `WebPushPayload.data`(`intakeLogId`, `intakeLogIds`, `count`, `groupName`, 최대 `snoozeCount`)를 적용함.
-  - 검증 범위: `IntakeNotificationBatchServiceTest` 3종 시나리오 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 43개 테스트 클래스 190개 케이스 100% 통과(통과 190, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_06.md](archive/TASKS_PHASE_06.md)
 
 ---
