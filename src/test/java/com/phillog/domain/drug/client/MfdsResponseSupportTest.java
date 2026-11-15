@@ -7,8 +7,17 @@ import com.phillog.domain.drug.client.MfdsPermitModels.MfdsPermitListItem;
 import com.phillog.domain.drug.client.MfdsResponseSupport.MfdsPageResult;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -149,6 +158,51 @@ class MfdsResponseSupportTest {
 					.isInstanceOf(BusinessException.class)
 					.extracting("errorCode")
 					.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
+		}
+	}
+
+	@Test
+	@DisplayName("createRestClientBuilder는 JdkClientHttpRequestFactory를 사용하며 읽기 타임아웃을 정상 적용한다")
+	void createRestClientBuilderUsesJdkClientHttpRequestFactoryAndEnforcesReadTimeout() throws IOException {
+		JdkClientHttpRequestFactory requestFactory = MfdsResponseSupport.createRequestFactory(1500, 150);
+		assertThat(requestFactory).isInstanceOf(JdkClientHttpRequestFactory.class);
+
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+		server.createContext("/fast", exchange -> {
+			byte[] body = "OK".getBytes(StandardCharsets.UTF_8);
+			exchange.sendResponseHeaders(200, body.length);
+			try (OutputStream os = exchange.getResponseBody()) {
+				os.write(body);
+			}
+		});
+		server.createContext("/slow", exchange -> {
+			try {
+				Thread.sleep(500);
+			} catch (InterruptedException ignored) {
+				Thread.currentThread().interrupt();
+			}
+			byte[] body = "SLOW".getBytes(StandardCharsets.UTF_8);
+			exchange.sendResponseHeaders(200, body.length);
+			try (OutputStream os = exchange.getResponseBody()) {
+				os.write(body);
+			}
+		});
+		server.start();
+
+		try {
+			String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+			RestClient restClient = MfdsResponseSupport.createRestClientBuilder(1500, 150)
+					.baseUrl(baseUrl)
+					.build();
+
+			String fastBody = restClient.get().uri("/fast").retrieve().body(String.class);
+			assertThat(fastBody).isEqualTo("OK");
+
+			assertThatThrownBy(() -> restClient.get().uri("/slow").retrieve().body(String.class))
+					.isInstanceOf(ResourceAccessException.class);
+		} finally {
+			server.stop(0);
 		}
 	}
 }

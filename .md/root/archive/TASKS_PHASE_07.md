@@ -26,3 +26,19 @@
     - **Phase 07 WBS 할당**: [TASKS.md](../TASKS.md)에 `TASK-P07-DEV-01`~`DEV-03`, `TASK-P07-QA-01`, `TASK-P07-PM-02`를 등록하고 `Recent Completions`를 최근 5건(`TASK-P07-PM-01`, `TASK-P06-PM-02`, `TASK-P06-QA-01`, `TASK-P06-DEV-03`, `TASK-P06-DEV-02`)으로 유지함.
   - 검증 결과:
     - 백엔드·프론트엔드 관련 문서 UTF-8 인코딩 및 CJK·치환문자(`U+FFFD`) 0건, Markdown 링크 실존 여부, 양방향 `API_SPEC.md` 39개 엔드포인트 및 참조 치환 3줄 외 100% 일치, `TASKS.md` `Recent Completions` 5건 제한 준수, `git status` 기준 제품 소스 코드 무변경 확인 완료.
+
+---
+
+- [x] `TASK-P07-DEV-01` 식약처 OpenAPI `JdkClientHttpRequestFactory` 커넥션 풀 전환, `MfdsDurClient` 8종 완전 병렬화·부분 폴백 및 `numOfRows` 차등 경량화 구현
+  - 완료일: 2026-11-15 | GitHub Issue: #14
+  - 담당: DEV | 우선순위: P1 | Phase: 07 | 선행 조건: `TASK-P07-PM-01`
+  - 목표: [SRS.md](../../docs/SRS.md) 5.6절 및 [API_SPEC.md](../../docs/API_SPEC.md) 6.2절에 따라 식약처 OpenAPI `RestClient`를 `java.net.http.HttpClient` 기반 `JdkClientHttpRequestFactory`(HTTP/2 + Keep-Alive 커넥션 풀)로 전환하고, `MfdsDurClient.fetchSafetyBundleByItemSeq` 내부의 8개 DUR 엔드포인트 직렬 호출을 Java 25 Virtual Threads 동시 병렬 호출로 전환하며, 병용금기(`numOfRows=100`) 외 단일 품목 규칙 7종의 요청 행 수를 `numOfRows=10`으로 축소하고 8종 부분 폴백(일부 실패 시 성공 항목 보존, 8종 전체 실패 시에만 예외)을 구현한다.
+  - 완료 기준 (DoD):
+    - `MfdsResponseSupport.createRestClientBuilder`의 `JdkClientHttpRequestFactory` 적용 및 연결/읽기 타임아웃 정상 동작 확인
+    - `MfdsDurClient.fetchSafetyBundleByItemSeq` 8종 동시 병렬 실행(인위적 지연 부여 시 합산 시간이 아닌 단일 최대 시간 내 완료), `numOfRows`(`100` vs `10`) 파라미터 구분, 일부 오퍼레이션 오류 시 부분 폴백 및 8종 전체 오류 시 예외 전파 단위 테스트 통과
+  - 작업 상세 결과:
+    - **`JdkClientHttpRequestFactory` 커넥션 풀 전환**: `MfdsResponseSupport.createRestClientBuilder` 및 `createRequestFactory`에서 매 요청마다 신규 소켓을 맺던 `SimpleClientHttpRequestFactory`를 `java.net.http.HttpClient`(`HTTP_2`, `connectTimeout`, `Redirect.NORMAL`, Keep-Alive 커넥션 풀) 기반 `JdkClientHttpRequestFactory`(`setReadTimeout`)로 전환하고 기본 타임아웃(`DEFAULT_CONNECT_TIMEOUT_MS = 2000`, `DEFAULT_READ_TIMEOUT_MS = 3500`)을 동기화함.
+    - **DUR 8종 Virtual Threads 완전 병렬화·차등 `numOfRows`·부분 폴백**: `MfdsDurClient.fetchSafetyBundleByItemSeq(String itemSeq)` 내부 8종 오퍼레이션 호출을 `Executors.newVirtualThreadPerTaskExecutor()` 기반 8개 동시 병렬 호출로 전환함. 병용금기(`getUsjntTabooInfoList03`)는 `CONCOMITANT_BUNDLE_PAGE_SIZE = 100`, 나머지 단일 품목 규칙 7종(`getSpcifyAgrdeTabooInfoList03`, `getPwnmTabooInfoList03`, `getCpctyAtentInfoList03`, `getMdctnPdAtentInfoList03`, `getOdsnAtentInfoList03`, `getEfcyDplctInfoList03`, `getSeobangjeongPartitnAtentInfoList03`)은 `SINGLE_RULE_BUNDLE_PAGE_SIZE = 10`으로 차등 요청하며, `executeBundleCall`/`BundleCallOutcome`을 통해 1~7종 실패 시 경고 로그 후 빈 리스트(`List.of()`)로 부분 폴백하고 8종 전원 실패(`failureCount == 8`) 시에만 `BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR)`를 던지도록 구현함.
+    - **단위 테스트 보강**: `MfdsResponseSupportTest`에 `JdkClientHttpRequestFactory` 생성 및 내장 `HttpServer` 기반 읽기 타임아웃(`150ms`) 강제 검증 케이스를 추가하고, `MfdsDurClientTest`에 `CountDownLatch(8)` 동시 진입 검증·`numOfRows`(`100` vs `10`) 쿼리 검증·부분 폴백(2/8 실패 시 성공 항목 보존)·전원 실패(8/8 실패 시 `DRUG_EXTERNAL_API_ERROR`) 테스트를 추가함.
+  - 검증 결과:
+    - `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 **44개 테스트 클래스 / 203개 테스트 케이스 100% 통과**(통과 203, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
