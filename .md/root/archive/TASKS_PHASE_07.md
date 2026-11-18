@@ -76,3 +76,48 @@
       - `IntakeLogServiceTest` 및 `DrugMedicationScheduleIntakeIntegrationTest`에 오프라인 중 `MISSED`로 자동 전환된 복약 기록의 `TAKEN`/`SKIPPED` 복구 전이, 오프라인 실제 복용 시각(`actualTakenAt`) 보존, 잔여 수량(`remainingQuantity`) 1회 차감, 공동 보호자/직전 요청으로 이미 동일 상태(`TAKEN`, `SKIPPED`, `PENDING`)일 때 `400 INTAKE_INVALID_STATUS_TRANSITION` 반환 및 수량 중복 차감·복원 방지를 검증하는 단위·통합 테스트를 추가함.
   - 검증 결과:
     - `.\gradlew.bat test check --rerun-tasks --no-daemon` 실행 결과 전체 **44개 테스트 클래스 / 209개 테스트 케이스 100% 통과**(통과 209, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+
+---
+
+- [x] `TASK-P07-QA-01` Phase 07 외부 API 3단계 선택적 조회·DUR 8종 병렬 속도·SWR 폴백·Graceful Shutdown 및 오프라인 큐 재전송 통합 QA 검증
+  - 완료일: 2026-11-15
+  - 담당: QA / DevOps | 우선순위: P1 | Phase: 07 | 선행 조건: `TASK-P07-DEV-01`, `TASK-P07-DEV-02`, `TASK-P07-DEV-03`
+  - 목표: Phase 07 전체 구현 산출물에 대해 3단계 선택적 조회(Tier 1~3 호출 횟수 및 응답 시간), DUR 8종 및 다건 `dur-check` 병렬화, 만료 캐시 SWR 및 외부 장애 폴백, Graceful Shutdown·타임아웃 설정, 오프라인 복약 체크 재전송 호환성 및 전체 회귀 테스트를 종합 검증한다.
+  - 완료 기준 (DoD):
+    - `./gradlew clean test check --no-daemon` 전체 테스트 클래스·케이스 100% 통과 (실패·오류·건너뜀 0건)
+    - 로컬 PostgreSQL·Redis 연동 실서버 기동 상태에서 Tier 1 검색 요약 선캐싱 → Tier 2 다건 `dur-check` 경량 병렬 점검 → Tier 3 상세 지연 로드 및 오프라인 복약 체크 재전송 E2E 스모크 검증 완료
+  - 작업 상세 결과:
+    - **Phase 07 전담 E2E 통합 테스트(`Phase07TieredDrugSwrResilienceIntegrationTest`) 신설 및 검증**:
+      - `src/test/java/com/phillog/domain/drug/Phase07TieredDrugSwrResilienceIntegrationTest.java`에 3대 엔드투엔드 통합 시나리오를 구현함.
+      - **시나리오 1 (Tier 1 → Tier 2 → Tier 3 선택적 조회 파이프라인)**: Tier 1 검색(`GET /api/v1/drugs/search`) 시 허가상세 XML·`e약은요`·DUR 호출 없이 `drug_caches`에 경량 요약(`isLightweightSummary() == true`, `permitSyncedAt = null`, 이미지·주성분·구분 포함) 선캐싱 → Tier 2 다건 사전 점검(`POST .../medications/dur-check`) 및 약물 등록(`POST .../medications`) 시 선캐시 품목은 품목 API 재호출을 생략하고 미캐시 품목만 Virtual Threads(`CountDownLatch(2)`)로 동시 병렬 경량 동기화(허가상세 XML·`e약은요` 호출 `0회`) → Tier 3 상세 조회(`GET /api/v1/drugs/{itemSeq}`) 진입 시에만 허가상세 XML + `e약은요`를 지연 로드하여 `isLightweightSummary() == false`로 전환하되 Tier 1에서 확보한 이미지 URL과 Tier 2에서 동기화한 `DrugDurCache` 재호출을 생략함을 검증함.
+      - **시나리오 2 (만료 캐시 SWR 비동기 갱신·중복 방지 및 외부 API 장애 폴백)**: TTL(`168h`)이 만료된(`200h` 경과) 상세 완결 `DrugCache`/`DrugDurCache` 조회 시 백그라운드 Virtual Thread SWR이 블로킹된 상태에서도 사용자 HTTP 응답은 즉시 기존 캐시(`200 OK`)를 반환하고, In-Flight 중 동시 요청의 중복 외부 호출을 차단하며, 백그라운드 갱신 완료 후 차기 요청에서 최신 본문·DUR 요약이 반환됨과 외부 API 전면 장애 시 기존 캐시/로컬 DB 폴백(`200 OK`)을 검증함.
+      - **시나리오 3 (백엔드 배치 `MISSED` 전환 연동 오프라인 복약 체크 큐 `Option 2-B` 재전송)**: `IntakeNotificationBatchService.processMissedIntakeLogs`로 유예 시간 경과 로그 2건을 실제 `MISSED`로 전환한 뒤, 오프라인 큐 재전송(`PATCH .../intake-logs/{logId}/status`) 시 `MISSED -> TAKEN` 복구 전이·클라이언트 과거 `actualTakenAt` 타임스탬프 보존·잔여 수량(`6.0 -> 4.5`) 1회 차감 및 `lowStockWarning = true` 전환, 다중 기기/타임아웃 재시도에 의한 동일 `TAKEN` 중복 재전송 시 `400 INTAKE_INVALID_STATUS_TRANSITION` 차단 및 수량 불변(`4.50`), `MISSED -> SKIPPED` 복구 전이 시 수량 불변을 검증함.
+    - **로컬 PostgreSQL + Redis + 식약처 OpenAPI 실서버(`--server.port=18080`) E2E 스모크 검증**:
+      - **Tier 1 검색 선캐싱**: `GET /api/v1/drugs/search?keyword=타이레놀정500밀리그람` 호출 시 Cold MISS `678ms`, Redis HIT `17ms` 응답을 확인하고, PostgreSQL `drug_caches`(`202106092`)에 `permit_synced_at IS NULL = true`, `efcy_qesitm IS NULL = true`, `item_image_url IS NOT NULL = true`, `drug_dur_caches = 0건`으로 경량 요약만 선저장됨을 확인함.
+      - **Tier 2 다건 `dur-check` 병렬 경량 점검 및 약물 등록**: `POST /api/v1/profiles/{profileId}/medications/dur-check`(`["202106092", "199001012"]`) 호출 시 Cold 병렬 동기화 `2,792ms`, Warm 캐시 `21ms`로 응답하며, PostgreSQL `drug_dur_caches` 2건이 생성되는 동안 `drug_caches` 2건 모두 `permit_synced_at IS NULL = true`, `efcy_qesitm IS NULL = true` 경량 상태로 유지됨(약물 등록 직후에도 동일)을 확인함.
+      - **Tier 3 상세 지연 로드 및 실서버 SWR 비동기 갱신**: `GET /api/v1/drugs/202106092` 호출(`945ms`) 직후 PostgreSQL `drug_caches`가 `permit_synced_at IS NOT NULL = true`, `efcy_qesitm IS NOT NULL = true`, `data_source = HYBRID`로 완결 전환됨을 확인함. 이어서 `last_synced_at`을 과거(`NOW() - 200h`, `efcy_qesitm = 'SWR_STALE_MARKER'`)로 만료시킨 뒤 재조회 시 **`23ms`** 만에 `SWR_STALE_MARKER`를 즉시 반환하고, 백그라운드 Virtual Thread가 약 `800ms` 내에 식약처 OpenAPI로부터 실제 효능 텍스트(`82자`)를 비동기 재동기화함을 실증함.
+      - **오프라인 복약 체크 큐(`Option 2-B`) 재전송**: PostgreSQL `intake_logs`에서 `MISSED` 상태인 로그에 과거 `actualTakenAt`을 담아 `TAKEN` 재전송 시 `200 OK`(`MISSED -> TAKEN`, 과거 시각 보존, 잔여 수량 `6.0 -> 4.50`), 중복 `TAKEN` 재전송 시 `400 INTAKE_INVALID_STATUS_TRANSITION`(DB 수량 `4.50` 불변), `SKIPPED` 재전송 시 `200 OK`(`MISSED -> SKIPPED`, 수량 `4.50` 유지) 동작을 확인 후 임시 QA 데이터를 전량 정리함.
+  - 검증 결과:
+    - `.\gradlew.bat clean test check --no-daemon` 실행 결과 전체 **45개 테스트 클래스 / 212개 테스트 케이스 100% 통과**(통과 212, 실패 0, 오류 0, 건너뜀 0).
+    - `src/main/java` 프로덕션 코드 변경 0건 및 로컬 PostgreSQL·Redis·식약처 OpenAPI 연동 실서버 스모크 검증 통과 확인 완료.
+
+---
+
+- [x] `TASK-P07-PM-02` Phase 07 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
+  - 완료일: 2026-11-15
+  - 담당: PM | 우선순위: P1 | Phase: 07 | 선행 조건: `TASK-P07-QA-01`
+  - 목표: `TASK-P07-DEV-01~03` 및 `TASK-P07-QA-01` 완료 산출물 검수 후 명세-구현 일치 점검, `FEATURES.md`·`README.md` 릴리스 반영, `front/.md/docs/*` 최종 구현 완료 상태 갱신 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료한다.
+  - 완료 기준 (DoD):
+    - `TASKS_PHASE_07.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
+    - `FEATURES.md`·`README.md` 및 `front/.md/docs/*` 4종(실존 파일·링크·UTF-8·CJK) 최종 무결성 검증 완료
+  - 작업 상세 결과:
+    - **산출물 및 명세-구현 정합성 검수**: `qa/task-p07-qa-01` 리비전(`65615ac`) 기준 `application.yaml`(Graceful Shutdown `20s`, Redis `500ms/1000ms`, 식약처 3종 API `2000ms/3500ms`), `MfdsResponseSupport`(`JdkClientHttpRequestFactory` HTTP/2 Keep-Alive), `MfdsDurClient`(8종 Virtual Threads 병렬·`numOfRows` `100` vs `10`·부분 폴백) 및 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 클래스 / 212개 테스트 100% 통과를 직접 재확인함.
+    - **릴리스·명세·프론트엔드 문서 최종 동기화**:
+      - `back/README.md` 5절 로드맵에 Phase 07 완료 항목 추가 및 `back/.md/root/FEATURES.md` 2026-11-15 변경 이력에 `TASK-P07-PM-02` 반영.
+      - `back/.md/docs/API_SPEC.md` 및 `front/.md/docs/API_SPEC.md`의 구현 상태 안내를 Phase 07 구현·QA 검증 완료 상태로 현행화(양방향 참조 치환 3줄 외 100% 일치).
+      - `front/.md/docs/FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md` 구현 상태를 Phase 01~07 완료(`45개 클래스 / 212개 테스트`)로 갱신하고, `BACKEND_RECOMMENDATIONS.md` 4절을 `완료 (Resolved — Phase 07 백엔드 구현 및 E2E QA 검증 완료)`로 전환함.
+      - `TASKS_PHASE_07.md` 원문 보관 및 `TASKS.md` `Recent Completions` 5건 제한 준수(`TASK-P07-PM-01` 회전 아웃).
+  - 검증 결과:
+    - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 테스트 클래스 / 212개 테스트 케이스 통과(통과 212, 실패 0, 오류 0, 건너뜀 0) 재확인.
+    - `verify_p07_pm02.ps1` 실행 결과 관련 문서 10종 UTF-8(No BOM)·CJK/치환문자 0건·깨진 링크 0건, 양방향 `API_SPEC.md` 참조 3줄 외 100% 일치, `Recent Completions` 5건·`TASKS_PHASE_07.md` 6건 보관 및 제품 소스 코드 무변경 확인 완료.
+
