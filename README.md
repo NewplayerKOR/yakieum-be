@@ -122,6 +122,15 @@ docker compose --env-file .env.example up -d
 ./gradlew bootRun
 ```
 
+### 운영 DB 마이그레이션(Flyway) 및 관측성(Actuator · Micrometer)
+- **Flyway 마이그레이션 (`src/main/resources/db/migration/`)**:
+  - `V1__init.sql` (기준 10개 테이블 스키마) 및 `V2__add_drug_caches_pg_trgm_index.sql` (`pg_trgm` 확장·GIN 인덱스 2종)을 `prod` 프로파일(`ddl-auto: validate`) 기동 전 자동 적용합니다.
+  - 기존 스키마가 이미 존재하는 DB 호환을 위해 `spring.flyway.baseline-on-migrate=true`(`baseline-version=1`)가 기본 활성화되어 있습니다. (`test` 프로파일 H2에서는 비활성화)
+- **Spring Boot Actuator & Prometheus 메트릭**:
+  - `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`: 컨테이너 헬스 프로브 허용(DB/Redis 상태 점검; `prod` 기본 상세 숨김 `ACTUATOR_HEALTH_SHOW_DETAILS=never`).
+  - `/actuator/metrics`, `/actuator/prometheus`: `ACTUATOR_ALLOWED_CIDRS`(기본 루프백 및 RFC 1918 사설망 대역) 내부망 IP에서만 접근 허용, 외부 공인 IP 차단.
+  - 핵심 관측 메트릭: `hikaricp.connections.*`, `phillog.mfds.api.duration`(식약처 OpenAPI 응답 지연), `phillog.drug.swr.requests` / `phillog.drug.swr.inflight` / `phillog.drug.swr.permits.available`(SWR 히트·중복제거·동시성 제어).
+
 ### 거버넌스 및 규칙
 - 모든 작업 규칙과 라이프사이클은 [.md/root/AGENTS.md](.md/root/AGENTS.md)를 따릅니다.
 - 활성 작업 및 진행 상황은 [.md/root/TASKS.md](.md/root/TASKS.md)에서 단일 소스로 관리됩니다.

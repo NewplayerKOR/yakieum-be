@@ -27,16 +27,6 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P09-QA-02` 운영 DB 마이그레이션(Flyway) 도입 및 Spring Boot Actuator · Micrometer 관측성 구축
-  - **Phase**: Phase 09 | **담당**: QA / DevOps | **우선순위**: P2
-  - **목표**: `prod` 프로파일의 `ddl-auto: validate` 운영 배포를 안전하게 자동화하고, DB/Redis 헬스체크 및 핵심 성능 메트릭 관측 체계를 구축한다.
-  - **주요 구현 항목**:
-    1. `flyway-core` + `flyway-database-postgresql` 도입 및 기준 스키마 마이그레이션 스크립트(`src/main/resources/db/migration/V1__init.sql` 등, 기존 DB 호환용 `baseline-on-migrate` 설정 포함) 작성.
-    2. `spring-boot-starter-actuator` + Micrometer(Prometheus) 추가 및 내부망 전용 `/actuator/health`(PostgreSQL·Redis 상태 점검), `/actuator/metrics`, `/actuator/prometheus` 보안 경계 설정.
-    3. `HikariCP` 커넥션 풀·식약처 OpenAPI 응답 지연·SWR 히트율 메트릭 노출 확인 및 `.env.example`·운영 가이드 반영.
-  - **완료 기준 (DoD)**:
-    - 로컬 PostgreSQL 18 + Redis 환경에서 Flyway 마이그레이션 적용 및 `ddl-auto: validate` 정상 기동, `/actuator/health` DB/Redis 상태 확인 및 `./gradlew clean test check` 100% 통과.
-
 - [ ] `TASK-P09-QA-03` 프로덕션 멀티스테이지 `Dockerfile` 구축 및 GitHub Actions CI 커버리지(JaCoCo)·정적 분석 고도화
   - **Phase**: Phase 09 | **담당**: QA / DevOps | **우선순위**: P2
   - **목표**: 백엔드 애플리케이션의 경량·보안 컨테이너 배포 기반을 마련하고, CI 파이프라인에 테스트 커버리지 및 정적 분석 품질 게이트를 추가한다.
@@ -56,6 +46,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P09-QA-02` 운영 DB 마이그레이션(Flyway) 도입 및 Spring Boot Actuator · Micrometer 관측성 구축 (완료일: 2026-11-19)
+  - 핵심 결과: `spring-boot-starter-flyway` + `flyway-database-postgresql` 도입 및 기준 스키마 `V1__init.sql`·`V2__add_drug_caches_pg_trgm_index.sql` 작성(`baseline-on-migrate: true`, `test` H2 비활성화). `spring-boot-starter-actuator` + `micrometer-registry-prometheus` 추가, `ActuatorSecurityProperties`·`SecurityConfig` 기반 `/actuator/health` 프로브 허용 및 `/actuator/metrics`·`/actuator/prometheus` 내부망 CIDR 전용 보안 경계 적용, `DrugSyncOrchestrator`에 식약처 OpenAPI 응답 지연(`phillog.mfds.api.duration`) 및 SWR 메트릭(`phillog.drug.swr.*`) 계측 및 `.env.example`·`README.md` 운영 가이드 반영 완료.
+  - 검증 범위: `Phase09FlywayAndActuatorIntegrationTest` 신설 후 `.\gradlew.bat clean test check bootJar --no-daemon` 전체 60개 테스트 클래스 / 279개 테스트 케이스 100% 통과(통과 279, 실패 0, 오류 0, 건너뜀 0), 로컬 PostgreSQL 18 신규 빈 DB(`V1`+`V2`) 및 기존 `phillog` DB(`baseline-on-migrate`+`V2`) 양쪽 모두 `prod` `ddl-auto: validate` 기동 및 `/actuator/health`(DB/Redis `UP`)·`/actuator/metrics`(HikariCP·SWR)·`/actuator/prometheus` 라이브 검증 통과.
+  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
+
 - [x] `TASK-P09-QA-01` Phase 09 방해 금지 시간·인앱 알림 이력함·가족 전체 오늘 대시보드 통합 E2E QA 검증 (완료일: 2026-11-19)
   - 핵심 결과: `SRS.md`/`API_SPEC.md` v1.5.0 계약 대조 및 독립 QA E2E 통합 테스트 `Phase09QaEndToEndVerificationTest`(주간 방해 금지 경계·비-KST 타임존·`pushEnabled=false`·미복용 AND 조건, `CAREGIVER_TAKEN_ALERT`×인앱 이력함 `size=50` 상한×대시보드 `unreadNotificationCount` 연동, 대시보드 과거/당일 경계·`nextPendingTime`·회원탈퇴 타인 알림 격리) 신설 완료. 로컬 PostgreSQL 18(`ddl-auto: update`) + Redis 라이브 스모크에서 `users` 신규 7개 컬럼·`notification_logs` 인덱스·`drug_caches_pg_trgm_index.sql` GIN 인덱스 2종·CORS·회원탈퇴 FK 삭제 및 구 Access Token `401` 차단을 검증하고 `FEATURES.md`를 갱신함.
   - 검증 범위: 제품 코드(`src/main/java`) 무변경 상태에서 `.\gradlew.bat clean test check --no-daemon` 전체 59개 테스트 클래스 / 275개 테스트 케이스 100% 통과(통과 275, 실패 0, 오류 0, 건너뜀 0) 및 실 PostgreSQL 18 + Redis 라이브 스모크 통과 확인.
@@ -74,11 +69,6 @@
 - [x] `TASK-P09-DEV-03` 의약품 동기화(`DrugService`) 트랜잭션 분리·책임 분해, SWR 동시성 제어 및 공용 `JsonMapper` 빈 통일 (완료일: 2026-11-19, GitHub Issue #27)
   - 핵심 결과: `DrugService`(1,397줄)를 `DrugSearchCacheService`(Redis 검색 캐시 + Spring 공용 `JsonMapper` 빈 주입), `DrugSyncOrchestrator`(Tier 1~3 외부 병렬 HTTP I/O·SWR 전담, 트랜잭션 없음), `DrugCachePersistenceService`(짧은 `@Transactional` 조회·Upsert 전담), 경량 파사드 `DrugService`(트랜잭션 없음)로 분해하고, `MedicationService.createMedication`/`checkDurSafety`에 `Propagation.NOT_SUPPORTED`를 적용해 외부 식약처 API 호출 중 `HikariCP` DB 커넥션 장기 점유를 해소함. `DrugConfig`(`drugSwrExecutor`, `@PreDestroy` 20초 Graceful Shutdown) + `DrugSwrProperties` + `Semaphore`(기본 상한 8, fail-fast shedding)로 SWR 가상 스레드 생명주기 및 동시성 제어를 전환함.
   - 검증 범위: `DrugSearchCacheServiceTest`, `DrugSyncOrchestratorTest`, `Phase09DrugTransactionSwrIntegrationTest` 신설 및 `DrugServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 54개 테스트 클래스 / 258개 테스트 케이스 100% 통과(통과 258, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
-
-- [x] `TASK-P09-DEV-02` 가족 전체 오늘 복약 대시보드 통합 API(`F7`: `GET /api/v1/dashboard/today`) 구현 (완료일: 2026-11-19, GitHub Issue #25)
-  - 핵심 결과: `DashboardController`, `DashboardService`, `DashboardTodayResponse`, `DashboardProfileSummaryResponse` 및 N+1 방지 일괄 조회 쿼리(`IntakeLogRepository`, `IntakeScheduleRepository`, `MedicationRepository`)를 구현함. 소유(`OWNER`)·공유 수락(`ACCEPTED`) 전체 프로필 정렬(`SELF` 소유 우선 → 기타 소유 `id` 오름차순 → 공유 `profile.id` 오름차순), `PENDING`/`REVOKED` 제외, 일괄 On-Demand 당일 `IntakeLog` 보정, 프로필별 상태 건수·`adherenceRate`·`nextPendingTime`·`lowStockMedicationCount`(잔여 3회분 이하 활성 약물) 및 최상위 합산(`totalProfiles`, `totalPendingCount`, `totalMissedCount`, `unreadNotificationCount`)을 단일 요청으로 집계 반환하도록 완료함.
-  - 검증 범위: `DashboardServiceTest`, `DashboardControllerTest`, `Phase09DashboardIntegrationTest` 신설 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 51개 테스트 클래스 / 249개 테스트 케이스 100% 통과(통과 249, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
 
 ---
