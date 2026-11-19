@@ -13,7 +13,9 @@ public record RateLimitProperties(
 		int signupMaxRequests,
 		long signupWindowSeconds,
 		int drugSearchMaxRequests,
-		long drugSearchWindowSeconds
+		long drugSearchWindowSeconds,
+		int passwordResetMaxRequests,
+		long passwordResetWindowSeconds
 ) {
 
 	public boolean isEnabled() {
@@ -42,5 +44,13 @@ public record RateLimitProperties(
 
 	public long resolvedDrugSearchWindowSeconds() {
 		return drugSearchWindowSeconds > 0 ? drugSearchWindowSeconds : 60L;
+	}
+
+	public int resolvedPasswordResetMaxRequests() {
+		return passwordResetMaxRequests > 0 ? passwordResetMaxRequests : 5;
+	}
+
+	public long resolvedPasswordResetWindowSeconds() {
+		return passwordResetWindowSeconds > 0 ? passwordResetWindowSeconds : 60L;
 	}
 }

@@ -36,6 +36,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
 	private static final String LOGIN_PATH = "/api/v1/auth/login";
 	private static final String SIGNUP_PATH = "/api/v1/auth/signup";
+	private static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/auth/password-reset/request";
 	private static final String DRUG_SEARCH_PATH = "/api/v1/drugs/search";
 
 	private final RateLimitProperties rateLimitProperties;
@@ -101,6 +102,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
 					"rate-limit:auth:signup:ip:" + clientIp,
 					rateLimitProperties.resolvedSignupMaxRequests(),
 					rateLimitProperties.resolvedSignupWindowSeconds()
+			);
+		}
+
+		if (HttpMethod.POST.matches(method) && PASSWORD_RESET_REQUEST_PATH.equals(path)) {
+			String clientIp = resolveClientIp(request);
+			return new RateLimitRule(
+					"rate-limit:auth:password-reset:ip:" + clientIp,
+					rateLimitProperties.resolvedPasswordResetMaxRequests(),
+					rateLimitProperties.resolvedPasswordResetWindowSeconds()
 			);
 		}
 
