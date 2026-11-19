@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.notification.repository.NotificationLogRepository;
 import com.phillog.domain.notification.repository.PushSubscriptionRepository;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.entity.RelationshipType;
@@ -66,6 +67,9 @@ class UserServiceTest {
 	private PushSubscriptionRepository pushSubscriptionRepository;
 
 	@Mock
+	private NotificationLogRepository notificationLogRepository;
+
+	@Mock
 	private RefreshTokenRepository refreshTokenRepository;
 
 	@Mock
@@ -83,6 +87,7 @@ class UserServiceTest {
 				intakeScheduleRepository,
 				intakeLogRepository,
 				pushSubscriptionRepository,
+				notificationLogRepository,
 				refreshTokenRepository,
 				passwordEncoder
 		);
@@ -260,6 +265,7 @@ class UserServiceTest {
 				profileShareRepository,
 				profileRepository,
 				pushSubscriptionRepository,
+				notificationLogRepository,
 				userRepository,
 				refreshTokenRepository
 		);
@@ -280,6 +286,7 @@ class UserServiceTest {
 
 		inOrder.verify(profileShareRepository).deleteBySharedUserId(1L);
 		inOrder.verify(pushSubscriptionRepository).deleteByUserId(1L);
+		inOrder.verify(notificationLogRepository).deleteByRecipientUserId(1L);
 		inOrder.verify(userRepository).deleteById(1L);
 		inOrder.verify(refreshTokenRepository).deleteByUserId(1L);
 	}
@@ -325,6 +332,7 @@ class UserServiceTest {
 		verify(intakeLogRepository).clearCheckedByUserId(3L);
 		verify(profileShareRepository).deleteBySharedUserId(3L);
 		verify(pushSubscriptionRepository).deleteByUserId(3L);
+		verify(notificationLogRepository).deleteByRecipientUserId(3L);
 		verify(userRepository).deleteById(3L);
 		verify(refreshTokenRepository).deleteByUserId(3L);
 	}

@@ -28,6 +28,7 @@ import com.phillog.domain.medication.repository.MedicationRepository;
 import com.phillog.domain.notification.dto.PushSendResult;
 import com.phillog.domain.notification.dto.WebPushPayload;
 import com.phillog.domain.notification.entity.PushSubscription;
+import com.phillog.domain.notification.repository.NotificationLogRepository;
 import com.phillog.domain.notification.repository.PushSubscriptionRepository;
 import com.phillog.domain.notification.service.IntakeNotificationBatchService;
 import com.phillog.domain.notification.service.WebPushSender;
@@ -105,6 +106,9 @@ class Phase08AccountLifecycleBatchIntakeAlertIntegrationTest {
 	private IntakeLogRepository intakeLogRepository;
 
 	@Autowired
+	private NotificationLogRepository notificationLogRepository;
+
+	@Autowired
 	private PushSubscriptionRepository pushSubscriptionRepository;
 
 	@Autowired
@@ -135,6 +139,7 @@ class Phase08AccountLifecycleBatchIntakeAlertIntegrationTest {
 				.defaultResponseCharacterEncoding(StandardCharsets.UTF_8)
 				.build();
 
+		notificationLogRepository.deleteAll();
 		pushSubscriptionRepository.deleteAll();
 		intakeLogRepository.deleteAll();
 		intakeScheduleRepository.deleteAll();

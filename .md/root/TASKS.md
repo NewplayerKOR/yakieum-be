@@ -23,18 +23,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P09-DEV-01` 알림 세부 수신 설정·방해 금지 시간(`F8`) 및 인앱 알림 이력함(`F6`: `NotificationLog` 저장·조회·읽음·30일 정리 스케줄러·회원탈퇴 연동) 구현
-  - **Phase**: Phase 09 | **담당**: DEV | **우선순위**: P1
-  - **목표**: `SRS.md` v1.5.0(`5.11` 1~2절) 및 `API_SPEC.md` v1.5.0(`10.5`~`10.9`) 계약에 따라 사용자 알림 세부 설정·방해 금지 시간 및 인앱 알림 이력함을 구현한다.
-  - **주요 구현 항목**:
-    1. `ErrorCode`에 `NOTIFICATION_NOT_FOUND` (`404 Not Found`) 추가 (총 26개).
-    2. `User` 엔티티에 `quietHoursEnabled`, `quietStartTime`, `quietEndTime`, `receiveIntakeReminder`, `receiveMissedAlert`, `receiveCaregiverTakenAlert`, `receiveLowStockAlert` 필드 추가 (`NOT NULL` 컬럼은 `ddl-auto: update` 무중단 호환용 `@ColumnDefault` 필수) 및 `GET`/`PATCH /api/v1/notifications/preferences` 구현 (`quietHoursEnabled = true` 시 시각 누락/동일 시각 `400 COMMON_INVALID_INPUT`).
-    3. `NotificationLog` 엔티티(`notification_logs`, 인덱스 포함)·Repository·Service·Controller 구현: `GET /api/v1/notifications` (`unreadOnly`, 페이징, `unreadCount` 포함), `PATCH /api/v1/notifications/{notificationId}/read` (타인/미존재 `404`, 기 읽음 멱등 `200`), `PATCH /api/v1/notifications/read-all` (`updatedCount` 반환).
-    4. `WebPushNotificationService` 및 알림 발송 경로 연동: 알림 유형 토글(`false` 시 Web Push·인앱 모두 미발송), `User.timezone` 기준 자정 경계 포함 방해 금지 시간 판정(방해 금지 시간대 Web Push 억제 + 인앱 `NotificationLog` 정상 적재).
-    5. 매일 `03:00 KST` Redis 분산 락 기반 30일 경과 `notification_logs` 정리 스케줄러 구현 및 `UserService.withdraw()` 회원탈퇴 연쇄 삭제 목록에 `notification_logs` 추가.
-  - **완료 기준 (DoD)**:
-    - 단위/컨트롤러/서비스 테스트(자정 경계 방해 금지, 유형별 토글, 인앱 이력 저장/페이징/읽음/타인 차단 `404`, 회원탈퇴 시 `notification_logs` 정리 포함) 작성 및 `./gradlew test check` 100% 통과.
-
 - [ ] `TASK-P09-DEV-02` 가족 전체 오늘 복약 대시보드 통합 API(`F7`: `GET /api/v1/dashboard/today`) 구현
   - **Phase**: Phase 09 | **담당**: DEV | **우선순위**: P1
   - **목표**: `SRS.md` v1.5.0(`5.11` 3절) 및 `API_SPEC.md` v1.5.0(`11.1`) 계약에 따라 인증 사용자의 소유·공유 전체 프로필 오늘 복약 현황을 단일 API로 집계 반환한다.
@@ -117,6 +105,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P09-DEV-01` 알림 세부 수신 설정·방해 금지 시간(`F8`) 및 인앱 알림 이력함(`F6`: `NotificationLog` 저장·조회·읽음·30일 정리 스케줄러·회원탈퇴 연동) 구현 (완료일: 2026-11-19, GitHub Issue #23)
+  - 핵심 결과: `ErrorCode.NOTIFICATION_NOT_FOUND`(총 26개)를 추가하고, `User` 엔티티에 `@ColumnDefault` 기반 방해 금지 시간·4종 알림 유형 토글 필드와 `GET`/`PATCH /api/v1/notifications/preferences`를 구현함. `NotificationLog`(`notification_logs`)·`NotificationType`·`NotificationLogRepository`·`NotificationPreferenceService`·`NotificationHistoryService` 및 `GET /api/v1/notifications`, `PATCH .../read`(타인/미존재 `404`, 기 읽음 멱등 `200`), `PATCH .../read-all`을 구현하고, `WebPushNotificationService` 유형 토글 차단·`User.timezone` 기반 방해 금지 시간(자정 경계/주간) Web Push 억제 + 인앱 이력 적재, `03:00 KST` 30일 정리 스케줄러 및 `UserService.withdrawMe()` 연쇄 삭제 연동을 완료함.
+  - 검증 범위: `NotificationPreferenceAndHistoryServiceTest`, `Phase09NotificationPreferenceHistoryIntegrationTest` 신설 및 기존 단위·슬라이스·통합 테스트 보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 48개 테스트 클래스 / 241개 테스트 케이스 100% 통과(통과 241, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
+
 - [x] `TASK-P09-PM-01` Phase 09~12 확장 마스터 로드맵 확정, Phase 09 `SRS.md`/`API_SPEC.md` v1.5.0 개정, WBS 할당 및 프론트엔드 문서 동기화 (완료일: 2026-11-19)
   - 핵심 결과: F1~F12 전체 확장 기능을 4개 Phase(`Phase 09: F6·F7·F8` → `Phase 10: F1·F2·F3` → `Phase 11: F4·F10·F12` → `Phase 12: F9·F11·F5`)로 분할한 마스터 로드맵을 `README.md`에 확정 반영하고, Phase 09 도메인·API 명세(`SRS.md`/`API_SPEC.md` v1.5.0: 48개 엔드포인트, 26개 `ErrorCode`), WBS 4건(`DEV-01~02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
   - 검증 범위: 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_09.md` 보관·`Recent Completions` 5건 제한 및 제품 소스 코드 무변경 확인 완료.
@@ -135,11 +128,6 @@
 - [x] `TASK-P08-DEV-02` 일괄 복약 상태 체크(`PATCH .../intake-logs/batch-status`) 및 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT`) 구현 (완료일: 2026-11-19, GitHub Issue #21)
   - 핵심 결과: `IntakeBatchStatusUpdateRequest`·`IntakeBatchStatusItemResponse`·`IntakeBatchStatusUpdateResponse`, `IntakeLogRepository.findAllWithDetailsByIdInAndProfileId`, `IntakeLogService.batchUpdateIntakeStatus` 및 `IntakeLogController.batchUpdateIntakeStatus`를 구현함. `1`~`30`건 `logIds` 중복 제거, 미존재/타 프로필 포함 시 `404 INTAKE_LOG_NOT_FOUND` 전체 롤백, 기 동일 상태 항목 멱등 건너뜀(`alreadyUpdated = true`, 수량 불변)을 보장하고, 단건·일괄 `TAKEN` 신규 전이 시 체크 본인을 제외한 소유자 및 `ACCEPTED`(`receiveMissedAlert = true`) 보호자에게 `CAREGIVER_TAKEN_ALERT` Web Push를 비동기 발송하도록 구현함.
   - 검증 범위: `IntakeLogServiceTest`, `IntakeLogControllerTest`, `Phase06GroupBundleBatchIntegrationTest`, `NotificationSchedulerStatisticsIntegrationTest` 추가·보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 테스트 클래스 224개 케이스 100% 통과(통과 224, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
-
-- [x] `TASK-P08-DEV-01` 회원탈퇴(`DELETE /api/v1/users/me`, 옵션 A Hard Delete + FK 정리) 및 `LOCAL` 비밀번호 변경(`PATCH /api/v1/users/me/password`) 구현 (완료일: 2026-11-19, GitHub Issue #20)
-  - 핵심 결과: `ErrorCode`에 `USER_PASSWORD_MISMATCH`·`USER_PASSWORD_CHANGE_NOT_ALLOWED`(총 25개)를 추가하고, `PATCH /api/v1/users/me/password`(`LOCAL` 현재 비밀번호 검증 + `BCrypt` 해시 갱신 + Redis Refresh Token 폐기, 소셜 계정 `400` 차단) 및 `DELETE /api/v1/users/me`(`LOCAL` 비밀번호 검증/소셜 즉시 탈퇴, 타인 프로필 `IntakeLog.checkedByUser = NULL` 해제 → 소유 프로필 하위 데이터 삭제 → 공유 `ProfileShare`·`PushSubscription`·`User` 물리 삭제 + Redis 토큰 폐기 및 `refresh_token` 쿠키 `Max-Age=0` 만료)를 구현함.
-  - 검증 범위: `GlobalExceptionHandlerTest`, `UserServiceTest`, `AuthAndUserControllerSecurityTest`, `AuthAndProfileRbacIntegrationTest` 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 테스트 클래스 224개 케이스 100% 통과(통과 224, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
 
 ---

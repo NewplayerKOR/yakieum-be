@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.notification.repository.NotificationLogRepository;
 import com.phillog.domain.notification.repository.PushSubscriptionRepository;
 import com.phillog.domain.profile.repository.ProfileRepository;
 import com.phillog.domain.profile.repository.ProfileShareRepository;
@@ -98,6 +99,9 @@ class AuthAndProfileRbacIntegrationTest {
 	private IntakeLogRepository intakeLogRepository;
 
 	@Autowired
+	private NotificationLogRepository notificationLogRepository;
+
+	@Autowired
 	private PushSubscriptionRepository pushSubscriptionRepository;
 
 	@MockitoBean
@@ -119,6 +123,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.defaultResponseCharacterEncoding(StandardCharsets.UTF_8)
 				.build();
 
+		notificationLogRepository.deleteAll();
 		pushSubscriptionRepository.deleteAll();
 		intakeLogRepository.deleteAll();
 		intakeScheduleRepository.deleteAll();

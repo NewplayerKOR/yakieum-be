@@ -117,7 +117,7 @@ public class IntakeNotificationBatchService {
 					group,
 					null
 			);
-			webPushNotificationService.sendToUserAsync(ownerUserId, payload);
+			webPushNotificationService.sendToUserAsync(ownerUserId, payload, now);
 			sentCount++;
 		}
 
@@ -140,7 +140,7 @@ public class IntakeNotificationBatchService {
 					group,
 					maxSnoozeCount
 			);
-			webPushNotificationService.sendToUserAsync(ownerUserId, payload);
+			webPushNotificationService.sendToUserAsync(ownerUserId, payload, now);
 			sentCount++;
 		}
 
@@ -207,7 +207,7 @@ public class IntakeNotificationBatchService {
 					group,
 					null
 			);
-			webPushNotificationService.sendToUsersAsync(caregiverUserIds, payload);
+			webPushNotificationService.sendToUsersAsync(caregiverUserIds, payload, now);
 		}
 
 		int missedCount = expiredLogs.size();

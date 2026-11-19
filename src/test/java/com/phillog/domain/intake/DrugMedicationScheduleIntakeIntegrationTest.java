@@ -34,6 +34,7 @@ import com.phillog.domain.drug.repository.DrugCacheRepository;
 import com.phillog.domain.drug.repository.DrugDurCacheRepository;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.notification.repository.NotificationLogRepository;
 import com.phillog.domain.profile.repository.ProfileRepository;
 import com.phillog.domain.profile.repository.ProfileShareRepository;
 import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
@@ -100,6 +101,9 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 	@Autowired
 	private IntakeLogRepository intakeLogRepository;
 
+	@Autowired
+	private NotificationLogRepository notificationLogRepository;
+
 	@MockitoBean
 	private MfdsEasyDrugClient mfdsEasyDrugClient;
 
@@ -122,6 +126,7 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 				.defaultResponseCharacterEncoding(StandardCharsets.UTF_8)
 				.build();
 
+		notificationLogRepository.deleteAll();
 		intakeLogRepository.deleteAll();
 		intakeScheduleRepository.deleteAll();
 		medicationRepository.deleteAll();
