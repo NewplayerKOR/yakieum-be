@@ -27,12 +27,7 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P08-QA-01` Phase 08 회원탈퇴(옵션 A)·비밀번호 변경·일괄 복약 체크(`batch-status`) 및 `CAREGIVER_TAKEN_ALERT` 통합 E2E QA 검증
-  - 우선순위: P1 | Phase: 08 | 담당: QA / DevOps | 선행 조건: `TASK-P08-DEV-01`, `TASK-P08-DEV-02`
-  - 목표: `TASK-P08-DEV-01`~`DEV-02` 전체 구현에 대해 회원탈퇴 후 공유 보호자/타인 프로필 데이터 무결성(`checkedByUser` NULL 보존)·재가입 가능 여부, 비밀번호 변경 후 기존 세션 무효화, `batch-status` 멱등성·수량 정합성·RBAC, `CAREGIVER_TAKEN_ALERT` 수신자 필터링 및 전체 회귀 테스트를 종합 검증한다.
-  - 완료 기준 (DoD):
-    - `.\gradlew.bat clean test check --no-daemon` 전체 테스트 클래스·케이스 100% 통과 (실패·오류·건너뜀 0건)
-    - E2E 시나리오(회원탈퇴 후 타인 체크 이력 보존, 일괄 체크 + 대리 복약 푸시 수신자 검증) 통과 및 `FEATURES.md` 기능 카탈로그 초안 반영 완료
+(현재 대기 중인 작업 없음)
 
 ### [PM]
 
@@ -46,6 +41,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P08-QA-01` Phase 08 회원탈퇴(옵션 A)·비밀번호 변경·일괄 복약 체크(`batch-status`) 및 `CAREGIVER_TAKEN_ALERT` 통합 E2E QA 검증 (완료일: 2026-11-19)
+  - 핵심 결과: `Phase08AccountLifecycleBatchIntakeAlertIntegrationTest`를 신설하여 `LOCAL` 비밀번호 변경(기존 Refresh 세션 폐기·재로그인), 회원탈퇴(옵션 A Hard Delete + 양방향 FK 정리·타인 프로필 `checkedByUser = NULL` 복약 이력 보존·소유 프로필 하위 연쇄 삭제·동일 이메일/소셜 식별자 재가입), 일괄 복약 상태 체크(`PATCH .../intake-logs/batch-status` 1~30건 경계·중복 ID 제거·혼합 상태 `alreadyUpdated = true` 멱등 건너뜀·수량 차감/복원·타 프로필/미존재 `404` 전체 롤백·RBAC), 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT` 본인·수신거부·미수락·회수 제외 필터링 및 공통/이종/미분류 페이로드·무전이 미발송)을 E2E로 검증하고 `FEATURES.md` 기능 카탈로그·변경 이력을 갱신함.
+  - 검증 범위: `.\gradlew.bat clean test check --no-daemon` 전체 46개 테스트 클래스 / 227개 테스트 케이스 100% 통과(통과 227, 실패 0, 오류 0, 건너뜀 0) 및 로컬 PostgreSQL 18·Redis 연동 실서버(`--server.port=18080`) 스모크 검증 완료.
+  - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
 
 - [x] `TASK-P08-DEV-02` 일괄 복약 상태 체크(`PATCH .../intake-logs/batch-status`) 및 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT`) 구현 (완료일: 2026-11-19, GitHub Issue #21)
   - 핵심 결과: `IntakeBatchStatusUpdateRequest`·`IntakeBatchStatusItemResponse`·`IntakeBatchStatusUpdateResponse`, `IntakeLogRepository.findAllWithDetailsByIdInAndProfileId`, `IntakeLogService.batchUpdateIntakeStatus` 및 `IntakeLogController.batchUpdateIntakeStatus`를 구현함. `1`~`30`건 `logIds` 중복 제거, 미존재/타 프로필 포함 시 `404 INTAKE_LOG_NOT_FOUND` 전체 롤백, 기 동일 상태 항목 멱등 건너뜀(`alreadyUpdated = true`, 수량 불변)을 보장하고, 단건·일괄 `TAKEN` 신규 전이 시 체크 본인을 제외한 소유자 및 `ACCEPTED`(`receiveMissedAlert = true`) 보호자에게 `CAREGIVER_TAKEN_ALERT` Web Push를 비동기 발송하도록 구현함.
@@ -65,11 +65,6 @@
 - [x] `TASK-P07-PM-02` Phase 07 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-15)
   - 핵심 결과: `TASK-P07-DEV-01~03` 및 `TASK-P07-QA-01` 완료 산출물과 명세-구현 정합성을 검수하고, `README.md` Phase 07 로드맵·`FEATURES.md` 변경 이력 반영, 양방향 `API_SPEC.md`·`FRONTEND_HANDOFF.md`·`PROJECT_OVERVIEW.md` 구현 완료 상태 현행화 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료함.
   - 검증 범위: `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 클래스 / 212개 테스트 통과 재확인 및 관련 문서 10종 UTF-8·CJK 0건·링크·`API_SPEC.md` 정합성·`TASKS_PHASE_07.md` 원문 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 검증 완료.
-  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
-
-- [x] `TASK-P07-QA-01` Phase 07 외부 API 3단계 선택적 조회·DUR 8종 병렬 속도·SWR 폴백·Graceful Shutdown 및 오프라인 큐 재전송 통합 QA 검증 (완료일: 2026-11-15)
-  - 핵심 결과: `Phase07TieredDrugSwrResilienceIntegrationTest`를 신설하여 Tier 1 검색 요약 선캐싱(`isLightweightSummary=true`) → Tier 2 다건 `dur-check`·약물 등록 Virtual Threads 경량 병렬 동기화(허가상세 XML·`e약은요` 생략) → Tier 3 상세 지연 로드(중복 이미지·DUR 호출 생략), 만료 캐시 SWR 즉시 반환·백그라운드 비동기 갱신·In-Flight 중복 방지·외부 장애 폴백, 배치 `MISSED` 전환 연동 오프라인 복약 체크 큐(`Option 2-B`) 재전송·과거 `actualTakenAt` 보존·다중 기기 중복 `400` 방어를 E2E로 검증함. 로컬 PostgreSQL·Redis·식약처 OpenAPI 연동 실서버 스모크 검증을 통해 Tier 1~3 DB 상태 전이, SWR 즉시 응답(`23ms`) 후 백그라운드 갱신(`800ms`), 오프라인 큐 재전송을 실증함.
-  - 검증 범위: `.\gradlew.bat clean test check --no-daemon` 전체 45개 테스트 클래스 / 212개 테스트 케이스 100% 통과(실패·오류·건너뜀 0건) 및 로컬 PostgreSQL·Redis 연동 실서버 E2E 스모크 검증 완료.
   - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
 
 ---

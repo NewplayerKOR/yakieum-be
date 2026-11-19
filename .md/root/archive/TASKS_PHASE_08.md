@@ -54,3 +54,25 @@
     - **가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT`)**: `IntakeLogService.dispatchCaregiverTakenAlert`를 구현하여 단건(`updateIntakeStatus`) 및 일괄(`batchUpdateIntakeStatus`)에서 `TAKEN`으로 실제 신규 전이된 기록이 1건 이상일 때 프로필 소유자 및 `ACCEPTED` + `receiveMissedAlert = true` 공유 보호자(단, 체크 수행자 본인 `checker` 제외)에게 단건(`intake-taken-{logId}`, `"[<그룹명 · >약품명]"`) 또는 다건 묶음(`intake-taken-group-{repLogId}`, `"[<대표 약품명> 외 <N-1>건]"`) 포맷의 `CAREGIVER_TAKEN_ALERT` Web Push를 비동기 발송하도록 구현함.
   - 검증 결과:
     - `IntakeLogServiceTest`, `IntakeLogControllerTest`, `Phase06GroupBundleBatchIntegrationTest`, `NotificationSchedulerStatisticsIntegrationTest` 검증 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 **45개 테스트 클래스 / 224개 테스트 케이스 100% 통과**(통과 224, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+
+---
+
+- [x] `TASK-P08-QA-01` Phase 08 회원탈퇴(옵션 A)·비밀번호 변경·일괄 복약 체크(`batch-status`) 및 `CAREGIVER_TAKEN_ALERT` 통합 E2E QA 검증
+  - 완료일: 2026-11-19
+  - 담당: QA / DevOps | 우선순위: P1 | Phase: 08 | 선행 조건: `TASK-P08-DEV-01`, `TASK-P08-DEV-02`
+  - 목표: `TASK-P08-DEV-01`~`DEV-02` 전체 구현에 대해 회원탈퇴 후 공유 보호자/타인 프로필 데이터 무결성(`checkedByUser` NULL 보존)·재가입 가능 여부, 비밀번호 변경 후 기존 세션 무효화, `batch-status` 멱등성·수량 정합성·RBAC, `CAREGIVER_TAKEN_ALERT` 수신자 필터링 및 전체 회귀 테스트를 종합 검증한다.
+  - 완료 기준 (DoD):
+    - `.\gradlew.bat clean test check --no-daemon` 전체 테스트 클래스·케이스 100% 통과 (실패·오류·건너뜀 0건)
+    - E2E 시나리오(회원탈퇴 후 타인 체크 이력 보존, 일괄 체크 + 대리 복약 푸시 수신자 검증) 통과 및 `FEATURES.md` 기능 카탈로그 초안 반영 완료
+  - 작업 상세 결과:
+    - **Phase 08 전담 E2E 통합 테스트(`Phase08AccountLifecycleBatchIntakeAlertIntegrationTest`) 신설 및 검증**:
+      - `src/test/java/com/phillog/domain/intake/Phase08AccountLifecycleBatchIntakeAlertIntegrationTest.java`에 3대 엔드투엔드 통합 시나리오를 구현함.
+      - **시나리오 1 (`LOCAL` 비밀번호 변경 후 세션 무효화·양방향 FK 정리 회원탈퇴 및 동일 계정 재가입)**: `PATCH /api/v1/users/me/password` 입력 경계(8자 미만 `400 COMMON_INVALID_INPUT`)·불일치(`400 USER_PASSWORD_MISMATCH`)·소셜 계정 차단(`400 USER_PASSWORD_CHANGE_NOT_ALLOWED`)·정상 변경(`200 OK`) 후 기존 `refresh_token` 쿠키 재발급 차단(`401 AUTH_REFRESH_TOKEN_EXPIRED`) 및 구 비밀번호 로그인 차단(`401 AUTH_INVALID_CREDENTIALS`)을 검증함. 이어서 양방향 프로필 공유(소유자 `"어머니"` 프로필에 `LOCAL`·`KAKAO` 보호자가 대리 체크 수행 + 반대로 탈퇴 예정 보호자 소유 `"아버지"` 프로필에 소유자가 대리 체크 수행) 상태에서 `DELETE /api/v1/users/me` 실행 시 탈퇴 회원의 소유 프로필·하위 약물/스케줄/로그·공유·푸시 구독·회원이 전량 물리 삭제되고, 타인(`"어머니"`) 프로필의 복약 기록은 `status`(`TAKEN`/`SKIPPED`)·`actualTakenAt`·`note`·잔여 수량(`29.00`)·통계가 보존된 채 `checkedByUser`(`checkedByUserName`)만 `null`로 안전하게 해제되며, 탈퇴한 동일 이메일(`LOCAL`) 및 동일 소셜 식별자(`KAKAO`)로 재가입(`201 Created`, `isNewUser = true`)이 정상 성공함을 검증함.
+      - **시나리오 2 (`PATCH .../intake-logs/batch-status` 경계·중복 제거·혼합 상태 멱등 건너뜀·수량 정합성·404 전체 롤백·RBAC)**: 빈 배열(`0`건) 및 `31`건 초과(`400 COMMON_INVALID_INPUT`), `SNOOZED`/`MISSED` 목표 상태(`400 INTAKE_INVALID_STATUS_TRANSITION`), `VIEWER`·회수된 보호자(`REVOKED`)·제3자(`403 PROFILE_ACCESS_DENIED`), 타 프로필 소속 `logId` 혼입 시 `404 INTAKE_LOG_NOT_FOUND` 원자적 전체 롤백(선행 항목 상태·수량 불변)을 검증함. 또한 `[이미 TAKEN, MISSED, SKIPPED, SNOOZED, 중복 ID]` 혼합 일괄 `TAKEN` 요청 시 중복 제거·기 동일 상태 `alreadyUpdated = true` 멱등 건너뜀(`skippedCount = 1`, 수량 불변)·신규 전이 3건 수량 1회 차감 및 `lowStockWarning` 전환, 일괄 `SKIPPED`/`PENDING` 롤백 시 `TAKEN` 출신 항목만 수량이 복원(`SKIPPED -> PENDING` 수량 불변)됨과 최대 허용 경계 `30`건 일괄 처리를 검증함.
+      - **시나리오 3 (`CAREGIVER_TAKEN_ALERT` 수신자 정밀 필터링 및 단건/묶음 페이로드 정합성)**: 단건 및 일괄 `TAKEN` 신규 전이 시 체크 수행자 본인(`checker`), `receiveMissedAlert = false` 보호자, 미수락(`PENDING`) 초대, 공유 회수(`REVOKED`) 보호자를 모두 제외하고 프로필 소유자 및 `ACCEPTED & receiveMissedAlert = true` 보호자에게만 발송됨을 검증함. 역순 `logIds` 요청 시에도 `logId` 오름차순 대표 항목 선정(`intake-taken-group-{repLogId}`), 공통 그룹 시 `data.groupName` 유지 vs 이종 그룹/미분류 혼합 시 `data.groupName = null`, 단건 미분류(`intake-taken-{logId}`, `"[약품명]"`), 전 항목 `alreadyUpdated = true`(`updatedCount == 0`) 시 푸시 미발송(`0회`)을 검증함.
+    - **로컬 PostgreSQL 18 + Redis 실서버(`--server.port=18080`) E2E 스모크 검증**:
+      - `LOCAL` 비밀번호 변경 직후 Redis Refresh Token 즉시 폐기(`POST /api/v1/auth/refresh` -> `401`), `batch-status` 중복 ID 제거 및 멱등 건너뜀(`updatedCount=1, skippedCount=1`), 회원탈퇴 시 실제 PostgreSQL 외래 키 제약 하에서 `intake_logs.checked_by_user_id IS NULL = t`(`status = TAKEN`, `note` 보존) 정리 및 소유 데이터 물리 삭제, 동일 이메일 즉시 재가입(`201 Created`)을 실증한 뒤 임시 QA 데이터를 전량 정리함.
+    - **`FEATURES.md` 기능 카탈로그 및 변경 이력 반영**: `System / Common`(25개 표준 `ErrorCode`), `Auth & User`(비밀번호 변경·회원탈퇴 옵션 A), `IntakeLog`(`batch-status` 일괄 상태 전이 및 `CAREGIVER_TAKEN_ALERT`) 명세와 `2026-11-19`/`2026-11-18` 변경 이력을 최신화함.
+  - 검증 결과:
+    - `.\gradlew.bat clean test check --no-daemon` 실행 결과 전체 **46개 테스트 클래스 / 227개 테스트 케이스 100% 통과**(통과 227, 실패 0, 오류 0, 건너뜀 0).
+    - `src/main/java` 프로덕션 코드 변경 0건 및 로컬 PostgreSQL·Redis 연동 실서버 스모크 검증 통과 확인 완료.
