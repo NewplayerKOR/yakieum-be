@@ -19,7 +19,24 @@ import org.springframework.data.repository.query.Param;
  */
 public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, JpaSpecificationExecutor<IntakeLog> {
 
+	/**
+	 * 자정 배치 등 대량 선생성 시 N+1 존재 여부 조회를 제거하기 위한 (scheduleId, scheduledDate) 복합 키 프로젝션.
+	 */
+	record ScheduleDateKey(Long scheduleId, LocalDate scheduledDate) {
+	}
+
 	boolean existsByScheduleIdAndScheduledDate(Long scheduleId, LocalDate scheduledDate);
+
+	@Query("""
+			SELECT new com.phillog.domain.intake.repository.IntakeLogRepository$ScheduleDateKey(
+				l.schedule.id, l.scheduledDate
+			)
+			FROM IntakeLog l
+			WHERE l.scheduledDate IN :scheduledDates
+			""")
+	List<ScheduleDateKey> findExistingScheduleDateKeysByScheduledDateIn(
+			@Param("scheduledDates") Collection<LocalDate> scheduledDates
+	);
 
 	Optional<IntakeLog> findByScheduleIdAndScheduledDate(Long scheduleId, LocalDate scheduledDate);
 

@@ -38,7 +38,8 @@ import lombok.NoArgsConstructor;
 		indexes = {
 				@Index(name = "idx_intake_logs_profile_date", columnList = "profile_id, scheduled_date"),
 				@Index(name = "idx_intake_logs_status_scheduled_dt", columnList = "status, scheduled_date_time"),
-				@Index(name = "idx_intake_logs_status_snooze_dt", columnList = "status, next_snooze_at")
+				@Index(name = "idx_intake_logs_status_snooze_dt", columnList = "status, next_snooze_at"),
+				@Index(name = "idx_intake_logs_checked_by_user_id", columnList = "checked_by_user_id")
 		}
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

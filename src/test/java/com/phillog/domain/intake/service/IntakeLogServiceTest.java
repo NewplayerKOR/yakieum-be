@@ -20,7 +20,7 @@ import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.medication.entity.DosageUnit;
 import com.phillog.domain.medication.entity.Medication;
 import com.phillog.domain.notification.dto.WebPushPayload;
-import com.phillog.domain.notification.service.WebPushNotificationService;
+import com.phillog.domain.notification.event.WebPushDispatchEvent;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.entity.ProfileRole;
 import com.phillog.domain.profile.entity.ProfileShare;
@@ -56,6 +56,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
@@ -83,7 +84,7 @@ class IntakeLogServiceTest {
 	private ScheduleTimeCalculator scheduleTimeCalculator = new ScheduleTimeCalculator();
 
 	@Mock
-	private WebPushNotificationService webPushNotificationService;
+	private ApplicationEventPublisher applicationEventPublisher;
 
 	@InjectMocks
 	private IntakeLogService intakeLogService;
@@ -511,13 +512,13 @@ class IntakeLogServiceTest {
 		assertThat(response.items().get(2).medicationRemainingQuantity()).isEqualByComparingTo("6.00");
 		assertThat(response.items().get(2).lowStockWarning()).isTrue();
 
-		// CAREGIVER_TAKEN_ALERT 발송 검증: 체크 본인(2L)은 제외되고 소유자(1L)와 타 보호자(3L)에게만 신규 전이 2건(1001L, 1003L) 묶음 발송
-		ArgumentCaptor<List<Long>> recipientsCaptor = ArgumentCaptor.forClass(List.class);
-		ArgumentCaptor<WebPushPayload> payloadCaptor = ArgumentCaptor.forClass(WebPushPayload.class);
-		verify(webPushNotificationService).sendToUsersAsync(recipientsCaptor.capture(), payloadCaptor.capture());
+		// CAREGIVER_TAKEN_ALERT 이벤트 발행 검증: 체크 본인(2L)은 제외되고 소유자(1L)와 타 보호자(3L)에게만 신규 전이 2건(1001L, 1003L) 묶음 발행
+		ArgumentCaptor<WebPushDispatchEvent> eventCaptor = ArgumentCaptor.forClass(WebPushDispatchEvent.class);
+		verify(applicationEventPublisher).publishEvent(eventCaptor.capture());
 
-		assertThat(recipientsCaptor.getValue()).containsExactly(1L, 3L);
-		WebPushPayload payload = payloadCaptor.getValue();
+		WebPushDispatchEvent event = eventCaptor.getValue();
+		assertThat(event.targetUserIds()).containsExactly(1L, 3L);
+		WebPushPayload payload = event.payload();
 		assertThat(payload.tag()).isEqualTo("intake-taken-group-1001");
 		assertThat(payload.body()).isEqualTo("어머니님의 [타이레놀 외 1건] 복약을 김보호님이 완료 기록했습니다.");
 		assertThat(payload.url()).isEqualTo("/profiles/12/intake-logs");
@@ -565,7 +566,7 @@ class IntakeLogServiceTest {
 				.isEqualTo(ErrorCode.INTAKE_LOG_NOT_FOUND);
 
 		assertThat(med.getRemainingQuantity()).isEqualByComparingTo("10.00");
-		verify(webPushNotificationService, never()).sendToUsersAsync(any(), any());
+		verify(applicationEventPublisher, never()).publishEvent(any());
 	}
 
 	private User createUser(Long id, String name) {

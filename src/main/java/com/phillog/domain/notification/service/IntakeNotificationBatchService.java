@@ -3,7 +3,9 @@ package com.phillog.domain.notification.service;
 import com.phillog.domain.intake.entity.IntakeLog;
 import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
+import com.phillog.domain.intake.repository.IntakeLogRepository.ScheduleDateKey;
 import com.phillog.domain.notification.dto.WebPushPayload;
+import com.phillog.domain.notification.event.WebPushDispatchEvent;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.entity.ProfileShare;
 import com.phillog.domain.profile.repository.ProfileShareRepository;
@@ -20,11 +22,15 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,10 +52,11 @@ public class IntakeNotificationBatchService {
 	private final IntakeLogRepository intakeLogRepository;
 	private final ProfileShareRepository profileShareRepository;
 	private final ScheduleTimeCalculator scheduleTimeCalculator;
-	private final WebPushNotificationService webPushNotificationService;
+	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
 	 * 활성화된 모든 스케줄을 기준으로 당일 유효한 IntakeLog(PENDING)를 일괄 선생성한다.
+	 * 대상 일자 집합의 기존 (scheduleId, scheduledDate) 키를 단일 SELECT로 일괄 조회해 N+1 쿼리를 차단한다.
 	 */
 	@Transactional
 	public int materializeDailyIntakeLogs(OffsetDateTime now) {
@@ -58,7 +65,8 @@ public class IntakeNotificationBatchService {
 			return 0;
 		}
 
-		List<IntakeLog> newLogs = new ArrayList<>();
+		List<ScheduleMaterializationCandidate> candidates = new ArrayList<>();
+		Set<LocalDate> targetDates = new LinkedHashSet<>();
 		for (IntakeSchedule schedule : activeSchedules) {
 			Profile profile = schedule.getProfile();
 			ZoneId zoneId = resolveZoneId(profile);
@@ -67,22 +75,38 @@ public class IntakeNotificationBatchService {
 			if (!scheduleTimeCalculator.isScheduledOnDate(schedule, targetDate)) {
 				continue;
 			}
-			if (intakeLogRepository.existsByScheduleIdAndScheduledDate(schedule.getId(), targetDate)) {
+			candidates.add(new ScheduleMaterializationCandidate(schedule, profile, zoneId, targetDate));
+			targetDates.add(targetDate);
+		}
+
+		if (candidates.isEmpty()) {
+			return 0;
+		}
+
+		Set<ScheduleDateKey> existingKeys = new HashSet<>(
+				intakeLogRepository.findExistingScheduleDateKeysByScheduledDateIn(targetDates)
+		);
+
+		List<IntakeLog> newLogs = new ArrayList<>();
+		for (ScheduleMaterializationCandidate candidate : candidates) {
+			ScheduleDateKey key = new ScheduleDateKey(candidate.schedule().getId(), candidate.targetDate());
+			if (existingKeys.contains(key)) {
 				continue;
 			}
 
 			OffsetDateTime scheduledDateTime = ZonedDateTime
-					.of(targetDate, schedule.getPlannedTime(), zoneId)
+					.of(candidate.targetDate(), candidate.schedule().getPlannedTime(), candidate.zoneId())
 					.toOffsetDateTime();
 
 			newLogs.add(IntakeLog.builder()
-					.schedule(schedule)
-					.profile(profile)
-					.medication(schedule.getMedication())
-					.scheduledDate(targetDate)
+					.schedule(candidate.schedule())
+					.profile(candidate.profile())
+					.medication(candidate.schedule().getMedication())
+					.scheduledDate(candidate.targetDate())
 					.scheduledDateTime(scheduledDateTime)
 					.status(IntakeStatus.PENDING)
 					.build());
+			existingKeys.add(key);
 		}
 
 		if (!newLogs.isEmpty()) {
@@ -117,7 +141,7 @@ public class IntakeNotificationBatchService {
 					group,
 					null
 			);
-			webPushNotificationService.sendToUserAsync(ownerUserId, payload, now);
+			applicationEventPublisher.publishEvent(WebPushDispatchEvent.forUser(ownerUserId, payload, now));
 			sentCount++;
 		}
 
@@ -140,7 +164,7 @@ public class IntakeNotificationBatchService {
 					group,
 					maxSnoozeCount
 			);
-			webPushNotificationService.sendToUserAsync(ownerUserId, payload, now);
+			applicationEventPublisher.publishEvent(WebPushDispatchEvent.forUser(ownerUserId, payload, now));
 			sentCount++;
 		}
 
@@ -207,7 +231,7 @@ public class IntakeNotificationBatchService {
 					group,
 					null
 			);
-			webPushNotificationService.sendToUsersAsync(caregiverUserIds, payload, now);
+			applicationEventPublisher.publishEvent(WebPushDispatchEvent.forUsers(caregiverUserIds, payload, now));
 		}
 
 		int missedCount = expiredLogs.size();
@@ -305,6 +329,14 @@ public class IntakeNotificationBatchService {
 			return null;
 		}
 		return groupName.trim();
+	}
+
+	private record ScheduleMaterializationCandidate(
+			IntakeSchedule schedule,
+			Profile profile,
+			ZoneId zoneId,
+			LocalDate targetDate
+	) {
 	}
 
 	private record BundleKey(

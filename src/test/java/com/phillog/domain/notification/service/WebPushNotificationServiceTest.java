@@ -42,6 +42,7 @@ class WebPushNotificationServiceTest {
 	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
 	private PushSubscriptionRepository pushSubscriptionRepository;
+	private PushSubscriptionService pushSubscriptionService;
 	private UserRepository userRepository;
 	private NotificationHistoryService notificationHistoryService;
 	private WebPushSender webPushSender;
@@ -52,6 +53,7 @@ class WebPushNotificationServiceTest {
 	@BeforeEach
 	void setUp() {
 		pushSubscriptionRepository = mock(PushSubscriptionRepository.class);
+		pushSubscriptionService = mock(PushSubscriptionService.class);
 		userRepository = mock(UserRepository.class);
 		notificationHistoryService = mock(NotificationHistoryService.class);
 		webPushSender = mock(WebPushSender.class);
@@ -59,6 +61,7 @@ class WebPushNotificationServiceTest {
 		fixedClock = Clock.fixed(Instant.parse("2026-11-19T03:00:00Z"), KST); // 12:00 KST
 		notificationService = new WebPushNotificationService(
 				pushSubscriptionRepository,
+				pushSubscriptionService,
 				userRepository,
 				notificationHistoryService,
 				webPushSender,
@@ -126,14 +129,12 @@ class WebPushNotificationServiceTest {
 		assertThat(results).hasSize(2);
 		assertThat(results).extracting(PushSendResult::status)
 				.containsExactlyInAnyOrder(PushSendStatus.SUCCESS, PushSendStatus.GONE);
-		assertThat(activeSub.isActive()).isTrue();
-		assertThat(goneSub.isActive()).isFalse();
 		verify(notificationHistoryService).recordNotifications(
 				eq(List.of(user1, user2)),
 				eq(NotificationType.INTAKE_REMINDER),
 				eq(payload)
 		);
-		verify(pushSubscriptionRepository).saveAll(List.of(goneSub));
+		verify(pushSubscriptionService).deactivateSubscriptionsByIds(List.of(20L));
 	}
 
 	@Test

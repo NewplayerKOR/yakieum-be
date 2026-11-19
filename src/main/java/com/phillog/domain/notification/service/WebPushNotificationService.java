@@ -13,36 +13,46 @@ import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.function.Function;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Java 25 Virtual Threads 기반 비동기 Web Push 알림 발송, 알림 세부 설정·방해 금지 시간 판정 및 인앱 이력 적재 서비스.
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class WebPushNotificationService {
 
 	private final PushSubscriptionRepository pushSubscriptionRepository;
+	private final PushSubscriptionService pushSubscriptionService;
 	private final UserRepository userRepository;
 	private final NotificationHistoryService notificationHistoryService;
 	private final WebPushSender webPushSender;
-
-	@Qualifier("notificationExecutor")
 	private final ExecutorService notificationExecutor;
-
-	@Qualifier("notificationClock")
 	private final Clock notificationClock;
+
+	public WebPushNotificationService(
+			PushSubscriptionRepository pushSubscriptionRepository,
+			PushSubscriptionService pushSubscriptionService,
+			UserRepository userRepository,
+			NotificationHistoryService notificationHistoryService,
+			WebPushSender webPushSender,
+			@Qualifier("notificationExecutor") ExecutorService notificationExecutor,
+			@Qualifier("notificationClock") Clock notificationClock
+	) {
+		this.pushSubscriptionRepository = pushSubscriptionRepository;
+		this.pushSubscriptionService = pushSubscriptionService;
+		this.userRepository = userRepository;
+		this.notificationHistoryService = notificationHistoryService;
+		this.webPushSender = webPushSender;
+		this.notificationExecutor = notificationExecutor;
+		this.notificationClock = notificationClock;
+	}
 
 	/**
 	 * 단일 회원의 활성 구독 단말에 현재 시각 기준으로 비동기 알림을 발송한다.
@@ -132,10 +142,6 @@ public class WebPushNotificationService {
 			return CompletableFuture.completedFuture(List.of());
 		}
 
-		Map<Long, PushSubscription> subscriptionMap = subscriptions.stream()
-				.filter(sub -> sub.getId() != null)
-				.collect(Collectors.toMap(PushSubscription::getId, Function.identity(), (a, b) -> a));
-
 		List<CompletableFuture<PushSendResult>> futures = subscriptions.stream()
 				.map(subscription -> CompletableFuture.supplyAsync(
 						() -> webPushSender.send(subscription, payload),
@@ -148,26 +154,15 @@ public class WebPushNotificationService {
 					List<PushSendResult> results = futures.stream()
 							.map(CompletableFuture::join)
 							.toList();
-					deactivateExpiredSubscriptions(results, subscriptionMap);
+					List<Long> goneSubscriptionIds = results.stream()
+							.filter(result -> result.status() == PushSendStatus.GONE && result.subscriptionId() != null)
+							.map(PushSendResult::subscriptionId)
+							.distinct()
+							.toList();
+					if (!goneSubscriptionIds.isEmpty()) {
+						pushSubscriptionService.deactivateSubscriptionsByIds(goneSubscriptionIds);
+					}
 					return results;
 				});
-	}
-
-	@Transactional
-	protected void deactivateExpiredSubscriptions(
-			List<PushSendResult> results,
-			Map<Long, PushSubscription> subscriptionMap
-	) {
-		List<PushSubscription> goneSubscriptions = results.stream()
-				.filter(result -> result.status() == PushSendStatus.GONE && result.subscriptionId() != null)
-				.map(result -> subscriptionMap.get(result.subscriptionId()))
-				.filter(sub -> sub != null && sub.isActive())
-				.toList();
-
-		if (!goneSubscriptions.isEmpty()) {
-			goneSubscriptions.forEach(PushSubscription::deactivate);
-			pushSubscriptionRepository.saveAll(goneSubscriptions);
-			log.info("만료된 Push 구독 {}건을 비활성화했습니다.", goneSubscriptions.size());
-		}
 	}
 }

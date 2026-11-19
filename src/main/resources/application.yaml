@@ -23,8 +23,11 @@ spring:
       hibernate:
         format_sql: true
         default_batch_fetch_size: 100
+        order_inserts: true
+        order_updates: true
         jdbc:
           time_zone: Asia/Seoul
+          batch_size: 50
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -125,8 +128,11 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        order_inserts: true
+        order_updates: true
         jdbc:
           time_zone: Asia/Seoul
+          batch_size: 50
 
 phillog:
   scheduling:

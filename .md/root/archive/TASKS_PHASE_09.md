@@ -81,3 +81,22 @@
     - `DrugSearchCacheServiceTest`, `DrugSyncOrchestratorTest`, `Phase09DrugTransactionSwrIntegrationTest` 신설 및 `DrugServiceTest` 갱신.
     - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 54개 테스트 클래스 / 258개 테스트 케이스 100% 통과(통과 258, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
   - **미실행 사항**: 없음.
+
+
+- [x] `TASK-P09-DEV-04` 트랜잭션 커밋 후(`AFTER_COMMIT`) 외부 사이드이펙트 분리, 자정 배치 N+1 제거 및 DB 인덱스 최적화
+  - **Phase**: Phase 09
+  - **담당**: DEV
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19 (GitHub Issue #29)
+  - **목표**: DB 롤백 시 Web Push 오발송 및 Redis Refresh Token 선삭제 불일치를 차단하고, 만료 구독 Self-Invocation 비활성화·자정 배치 N+1 쿼리·회원탈퇴/검색 폴백 인덱스를 최적화한다.
+  - **완료 기준 (DoD)**:
+    - 트랜잭션 롤백 시 Web Push 미발송·커밋 시 발송 검증, 만료 구독 벌크 `UPDATE` 검증, 자정 배치 쿼리 최적화 검증 테스트 추가 및 `./gradlew test check` 100% 통과.
+  - **실제 결과**:
+    - `WebPushDispatchEvent`·`WebPushEventListener`, `RefreshTokenRevokeEvent`·`RefreshTokenEventListener`(`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`)를 신설하고 `IntakeLogService`·`IntakeNotificationBatchService`·`UserService`의 외부 Web Push 발송 및 Redis Refresh Token 삭제를 트랜잭션 커밋 이후 실행으로 전환함. `NotificationHistoryService.recordNotifications`에 `Propagation.REQUIRES_NEW`를 적용해 `AFTER_COMMIT` 리스너에서도 인앱 알림 이력이 독립 트랜잭션으로 안전하게 커밋되도록 보장함.
+    - `WebPushNotificationService` 내부의 `@Transactional` Self-Invocation을 제거하고 `PushSubscriptionService.deactivateSubscriptionsByIds`(`Propagation.REQUIRES_NEW`) + `PushSubscriptionRepository.deactivateByIdIn`(`@Modifying(flushAutomatically = true, clearAutomatically = true)` 벌크 `UPDATE`)으로 전환함.
+    - `IntakeLogRepository.findExistingScheduleDateKeysByScheduledDateIn` 단일 배치 조회 쿼리를 추가하고 `IntakeNotificationBatchService.materializeDailyIntakeLogs`를 다중 타임존 대응 단일 `SELECT` + 메모리 `Set` 필터링으로 전환하여 N+1 `existsBy` 호출을 제거함. `application.yaml`(기본 및 `test` 프로파일)에 `hibernate.jdbc.batch_size: 50`, `order_inserts: true`, `order_updates: true`를 반영함.
+    - `IntakeLog`(`intake_logs`)에 `idx_intake_logs_checked_by_user_id` 인덱스를 추가하고, `drug_caches.item_name` 부분 문자열 폴백 검색용 PostgreSQL `pg_trgm` GIN 인덱스 멱등 SQL 스크립트(`src/main/resources/db/postgres/drug_caches_pg_trgm_index.sql`) 및 `DrugCache` Javadoc 운영 가이드를 반영함.
+  - **검증 범위 및 증거**:
+    - `Phase09AfterCommitAndBatchOptimizationIntegrationTest` 신설 및 `IntakeLogServiceTest`, `IntakeNotificationBatchServiceTest`, `UserServiceTest`, `WebPushNotificationServiceTest` 갱신.
+    - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 55개 테스트 클래스 / 263개 테스트 케이스 100% 통과(통과 263, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 전체 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
+  - **미실행 사항**: 없음 (`drug_caches_pg_trgm_index.sql` 실 PostgreSQL 18 적용 및 Flyway 편입은 `TASK-P09-QA-01`/`QA-02`에서 연계 수행).

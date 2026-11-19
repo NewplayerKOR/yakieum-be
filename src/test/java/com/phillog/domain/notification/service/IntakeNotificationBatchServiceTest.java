@@ -12,9 +12,11 @@ import static org.mockito.Mockito.when;
 import com.phillog.domain.intake.entity.IntakeLog;
 import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
+import com.phillog.domain.intake.repository.IntakeLogRepository.ScheduleDateKey;
 import com.phillog.domain.medication.entity.DosageUnit;
 import com.phillog.domain.medication.entity.Medication;
 import com.phillog.domain.notification.dto.WebPushPayload;
+import com.phillog.domain.notification.event.WebPushDispatchEvent;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.entity.ProfileShare;
 import com.phillog.domain.profile.entity.RelationshipType;
@@ -34,10 +36,12 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
@@ -49,7 +53,7 @@ class IntakeNotificationBatchServiceTest {
 	private IntakeLogRepository intakeLogRepository;
 	private ProfileShareRepository profileShareRepository;
 	private ScheduleTimeCalculator scheduleTimeCalculator;
-	private WebPushNotificationService webPushNotificationService;
+	private ApplicationEventPublisher applicationEventPublisher;
 	private IntakeNotificationBatchService batchService;
 
 	@BeforeEach
@@ -58,18 +62,18 @@ class IntakeNotificationBatchServiceTest {
 		intakeLogRepository = mock(IntakeLogRepository.class);
 		profileShareRepository = mock(ProfileShareRepository.class);
 		scheduleTimeCalculator = new ScheduleTimeCalculator();
-		webPushNotificationService = mock(WebPushNotificationService.class);
+		applicationEventPublisher = mock(ApplicationEventPublisher.class);
 		batchService = new IntakeNotificationBatchService(
 				intakeScheduleRepository,
 				intakeLogRepository,
 				profileShareRepository,
 				scheduleTimeCalculator,
-				webPushNotificationService
+				applicationEventPublisher
 		);
 	}
 
 	@Test
-	@DisplayName("자정 일괄 선생성 시 당일 요일·기간이 일치하고 미생성된 활성 스케줄만 IntakeLog(PENDING)로 생성한다")
+	@DisplayName("자정 일괄 선생성 시 단일 배치 조회로 기생성 로그를 필터링하고 N+1 existsBy 호출 없이 미생성 스케줄만 생성한다")
 	void materializeDailyIntakeLogsCreatesOnlyMissingScheduledLogs() {
 		User owner = createUser(1L, "owner@phillog.com", "홍길동");
 		Profile profile = createProfile(10L, owner, "어머니", 60);
@@ -83,12 +87,14 @@ class IntakeNotificationBatchServiceTest {
 
 		when(intakeScheduleRepository.findAllActiveWithProfileAndMedication())
 				.thenReturn(List.of(newSchedule, existingSchedule));
-		when(intakeLogRepository.existsByScheduleIdAndScheduledDate(100L, targetDate)).thenReturn(false);
-		when(intakeLogRepository.existsByScheduleIdAndScheduledDate(101L, targetDate)).thenReturn(true);
+		when(intakeLogRepository.findExistingScheduleDateKeysByScheduledDateIn(Set.of(targetDate)))
+				.thenReturn(List.of(new ScheduleDateKey(101L, targetDate)));
 
 		int created = batchService.materializeDailyIntakeLogs(midnight);
 
 		assertThat(created).isEqualTo(1);
+		verify(intakeLogRepository, times(1)).findExistingScheduleDateKeysByScheduledDateIn(Set.of(targetDate));
+		verify(intakeLogRepository, never()).existsByScheduleIdAndScheduledDate(any(), any());
 		ArgumentCaptor<List<IntakeLog>> captor = ArgumentCaptor.forClass(List.class);
 		verify(intakeLogRepository).saveAll(captor.capture());
 		assertThat(captor.getValue()).hasSize(1);
@@ -138,8 +144,15 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(sentCount).isEqualTo(2);
 		assertThat(pendingLog.isReminderSent()).isTrue();
 		assertThat(snoozedLog.isSnoozeReminderSent()).isTrue();
-		verify(webPushNotificationService).sendToUserAsync(eq(1L), argMatchesTitle("복약 시간 알림"), eq(now));
-		verify(webPushNotificationService).sendToUserAsync(eq(1L), argMatchesTitle("다시 알림 - 복약 시간"), eq(now));
+		ArgumentCaptor<WebPushDispatchEvent> eventCaptor = ArgumentCaptor.forClass(WebPushDispatchEvent.class);
+		verify(applicationEventPublisher, times(2)).publishEvent(eventCaptor.capture());
+		assertThat(eventCaptor.getAllValues()).allSatisfy(event -> {
+			assertThat(event.targetUserIds()).containsExactly(1L);
+			assertThat(event.referenceTime()).isEqualTo(now);
+		});
+		assertThat(eventCaptor.getAllValues())
+				.extracting(event -> event.payload().title())
+				.containsExactly("복약 시간 알림", "다시 알림 - 복약 시간");
 	}
 
 	@Test
@@ -203,8 +216,10 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(expiredLog.getStatus()).isEqualTo(IntakeStatus.MISSED);
 		assertThat(expiredLog.getNextSnoozeAt()).isNull();
 		assertThat(withinGraceLog.getStatus()).isEqualTo(IntakeStatus.SNOOZED);
-		verify(webPushNotificationService).sendToUsersAsync(eq(List.of(2L, 3L)), any(WebPushPayload.class), eq(now));
-		verify(webPushNotificationService, never()).sendToUserAsync(any(), any(), any());
+		ArgumentCaptor<WebPushDispatchEvent> eventCaptor = ArgumentCaptor.forClass(WebPushDispatchEvent.class);
+		verify(applicationEventPublisher, times(1)).publishEvent(eventCaptor.capture());
+		assertThat(eventCaptor.getValue().targetUserIds()).containsExactly(2L, 3L);
+		assertThat(eventCaptor.getValue().referenceTime()).isEqualTo(now);
 	}
 
 	@Test
@@ -253,10 +268,16 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(u1.isReminderSent()).isTrue();
 		assertThat(u2.isReminderSent()).isTrue();
 
-		ArgumentCaptor<WebPushPayload> captor = ArgumentCaptor.forClass(WebPushPayload.class);
-		verify(webPushNotificationService, times(4)).sendToUserAsync(eq(1L), captor.capture(), eq(now));
+		ArgumentCaptor<WebPushDispatchEvent> captor = ArgumentCaptor.forClass(WebPushDispatchEvent.class);
+		verify(applicationEventPublisher, times(4)).publishEvent(captor.capture());
+		assertThat(captor.getAllValues()).allSatisfy(event -> {
+			assertThat(event.targetUserIds()).containsExactly(1L);
+			assertThat(event.referenceTime()).isEqualTo(now);
+		});
 
-		List<WebPushPayload> payloads = captor.getAllValues();
+		List<WebPushPayload> payloads = captor.getAllValues().stream()
+				.map(WebPushDispatchEvent::payload)
+				.toList();
 		assertThat(payloads).extracting(WebPushPayload::body).containsExactly(
 				"어머니님의 [비염약 · 코싹정 외 2건] 복용 시간입니다.",
 				"어머니님의 [혈압약 · 아모잘탄] 복용 시간입니다.",
@@ -320,10 +341,14 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(bp2.isSnoozeReminderSent()).isTrue();
 		assertThat(allergySingle.isSnoozeReminderSent()).isTrue();
 
-		ArgumentCaptor<WebPushPayload> captor = ArgumentCaptor.forClass(WebPushPayload.class);
-		verify(webPushNotificationService, times(2)).sendToUserAsync(eq(1L), captor.capture(), eq(now));
+		ArgumentCaptor<WebPushDispatchEvent> captor = ArgumentCaptor.forClass(WebPushDispatchEvent.class);
+		verify(applicationEventPublisher, times(2)).publishEvent(captor.capture());
+		assertThat(captor.getAllValues()).allSatisfy(event -> {
+			assertThat(event.targetUserIds()).containsExactly(1L);
+			assertThat(event.referenceTime()).isEqualTo(now);
+		});
 
-		WebPushPayload bpBundled = captor.getAllValues().get(0);
+		WebPushPayload bpBundled = captor.getAllValues().get(0).payload();
 		assertThat(bpBundled.title()).isEqualTo("다시 알림 - 복약 시간");
 		assertThat(bpBundled.body()).isEqualTo("어머니님의 [혈압약 · 암로디핀 외 1건] 복용 확인을 잊지 마세요.");
 		assertThat(bpBundled.body()).doesNotContain("어지럼 주의");
@@ -336,7 +361,7 @@ class IntakeNotificationBatchServiceTest {
 				.containsEntry("groupName", "혈압약")
 				.containsEntry("snoozeCount", 3);
 
-		WebPushPayload allergyPayload = captor.getAllValues().get(1);
+		WebPushPayload allergyPayload = captor.getAllValues().get(1).payload();
 		assertThat(allergyPayload.body()).isEqualTo("어머니님의 [비염약 · 코싹정] 복용 확인을 잊지 마세요.");
 		assertThat(allergyPayload.tag()).isEqualTo("intake-snooze-3010-2");
 		assertThat(allergyPayload.data()).containsEntry("snoozeCount", 2).containsEntry("count", 1);
@@ -375,10 +400,14 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(l2.getStatus()).isEqualTo(IntakeStatus.MISSED);
 		assertThat(u1.getStatus()).isEqualTo(IntakeStatus.MISSED);
 
-		ArgumentCaptor<WebPushPayload> captor = ArgumentCaptor.forClass(WebPushPayload.class);
-		verify(webPushNotificationService, times(2)).sendToUsersAsync(eq(List.of(2L)), captor.capture(), eq(now));
+		ArgumentCaptor<WebPushDispatchEvent> captor = ArgumentCaptor.forClass(WebPushDispatchEvent.class);
+		verify(applicationEventPublisher, times(2)).publishEvent(captor.capture());
+		assertThat(captor.getAllValues()).allSatisfy(event -> {
+			assertThat(event.targetUserIds()).containsExactly(2L);
+			assertThat(event.referenceTime()).isEqualTo(now);
+		});
 
-		WebPushPayload groupedAlert = captor.getAllValues().get(0);
+		WebPushPayload groupedAlert = captor.getAllValues().get(0).payload();
 		assertThat(groupedAlert.title()).isEqualTo("미복용 케어 알림");
 		assertThat(groupedAlert.body()).isEqualTo("어머니님이 [비염약 · 코싹정 외 1건] 복용을 아직 완료하지 않았습니다.");
 		assertThat(groupedAlert.body()).doesNotContain("식후 30분");
@@ -390,14 +419,10 @@ class IntakeNotificationBatchServiceTest {
 				.containsEntry("count", 2)
 				.containsEntry("groupName", "비염약");
 
-		WebPushPayload singleAlert = captor.getAllValues().get(1);
+		WebPushPayload singleAlert = captor.getAllValues().get(1).payload();
 		assertThat(singleAlert.body()).isEqualTo("어머니님이 [비타민D] 복용을 아직 완료하지 않았습니다.");
 		assertThat(singleAlert.tag()).isEqualTo("intake-missed-2001");
 		assertThat(singleAlert.data()).containsEntry("count", 1).containsEntry("groupName", null);
-	}
-
-	private WebPushPayload argMatchesTitle(String title) {
-		return org.mockito.ArgumentMatchers.argThat(payload -> payload != null && title.equals(payload.title()));
 	}
 
 	private User createUser(Long id, String email, String name) {

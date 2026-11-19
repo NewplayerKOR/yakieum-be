@@ -12,7 +12,7 @@ import com.phillog.domain.intake.entity.IntakeLog;
 import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.notification.dto.WebPushPayload;
-import com.phillog.domain.notification.service.WebPushNotificationService;
+import com.phillog.domain.notification.event.WebPushDispatchEvent;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.entity.ProfileShare;
 import com.phillog.domain.profile.repository.ProfileShareRepository;
@@ -41,6 +41,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,7 +66,7 @@ public class IntakeLogService {
 	private final ProfileShareRepository profileShareRepository;
 	private final ProfileAccessValidator profileAccessValidator;
 	private final ScheduleTimeCalculator scheduleTimeCalculator;
-	private final WebPushNotificationService webPushNotificationService;
+	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
 	 * 특정 일자(date)의 프로필 복약 체크리스트를 조회한다 (GET /api/v1/profiles/{profileId}/intake-logs?date=YYYY-MM-DD).
@@ -377,7 +378,7 @@ public class IntakeLogService {
 				tag,
 				Collections.unmodifiableMap(data)
 		);
-		webPushNotificationService.sendToUsersAsync(List.copyOf(targetUserIds), payload);
+		applicationEventPublisher.publishEvent(WebPushDispatchEvent.forUsers(targetUserIds, payload));
 	}
 
 	private String resolveCommonGroupName(List<IntakeLog> logs) {
