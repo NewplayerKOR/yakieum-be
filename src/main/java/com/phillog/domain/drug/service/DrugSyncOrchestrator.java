@@ -19,6 +19,9 @@ import com.phillog.domain.drug.service.DrugSyncModels.Tier2FetchResult;
 import com.phillog.domain.drug.service.DrugSyncModels.Tier3FetchResult;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +36,8 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
@@ -45,6 +50,10 @@ import org.springframework.stereotype.Service;
 public class DrugSyncOrchestrator {
 
 	private static final long DEFAULT_CACHE_TTL_HOURS = 168L;
+	private static final String METRIC_MFDS_API_DURATION = "phillog.mfds.api.duration";
+	private static final String METRIC_SWR_REQUESTS = "phillog.drug.swr.requests";
+	private static final String METRIC_SWR_INFLIGHT = "phillog.drug.swr.inflight";
+	private static final String METRIC_SWR_PERMITS = "phillog.drug.swr.permits.available";
 
 	private final MfdsEasyDrugClient mfdsEasyDrugClient;
 	private final MfdsPermitClient mfdsPermitClient;
@@ -55,6 +64,7 @@ public class DrugSyncOrchestrator {
 	private final DrugCachePersistenceService persistenceService;
 	private final ExecutorService drugSwrExecutor;
 	private final Semaphore swrConcurrencyLimiter;
+	private final MeterRegistry meterRegistry;
 	private final Set<String> inFlightSwrItemSeqs = ConcurrentHashMap.newKeySet();
 
 	public DrugSyncOrchestrator(
@@ -68,6 +78,59 @@ public class DrugSyncOrchestrator {
 			@Qualifier("drugSwrExecutor") ExecutorService drugSwrExecutor,
 			DrugSwrProperties drugSwrProperties
 	) {
+		this(
+				mfdsEasyDrugClient,
+				mfdsPermitClient,
+				mfdsDurClient,
+				mfdsEasyDrugProperties,
+				mfdsPermitProperties,
+				mfdsDurProperties,
+				persistenceService,
+				drugSwrExecutor,
+				drugSwrProperties,
+				(MeterRegistry) null
+		);
+	}
+
+	@Autowired
+	public DrugSyncOrchestrator(
+			MfdsEasyDrugClient mfdsEasyDrugClient,
+			MfdsPermitClient mfdsPermitClient,
+			MfdsDurClient mfdsDurClient,
+			MfdsEasyDrugProperties mfdsEasyDrugProperties,
+			MfdsPermitProperties mfdsPermitProperties,
+			MfdsDurProperties mfdsDurProperties,
+			DrugCachePersistenceService persistenceService,
+			@Qualifier("drugSwrExecutor") ExecutorService drugSwrExecutor,
+			DrugSwrProperties drugSwrProperties,
+			ObjectProvider<MeterRegistry> meterRegistryProvider
+	) {
+		this(
+				mfdsEasyDrugClient,
+				mfdsPermitClient,
+				mfdsDurClient,
+				mfdsEasyDrugProperties,
+				mfdsPermitProperties,
+				mfdsDurProperties,
+				persistenceService,
+				drugSwrExecutor,
+				drugSwrProperties,
+				meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null
+		);
+	}
+
+	private DrugSyncOrchestrator(
+			MfdsEasyDrugClient mfdsEasyDrugClient,
+			MfdsPermitClient mfdsPermitClient,
+			MfdsDurClient mfdsDurClient,
+			MfdsEasyDrugProperties mfdsEasyDrugProperties,
+			MfdsPermitProperties mfdsPermitProperties,
+			MfdsDurProperties mfdsDurProperties,
+			DrugCachePersistenceService persistenceService,
+			ExecutorService drugSwrExecutor,
+			DrugSwrProperties drugSwrProperties,
+			MeterRegistry meterRegistry
+	) {
 		this.mfdsEasyDrugClient = mfdsEasyDrugClient;
 		this.mfdsPermitClient = mfdsPermitClient;
 		this.mfdsDurClient = mfdsDurClient;
@@ -80,13 +143,30 @@ public class DrugSyncOrchestrator {
 				? drugSwrProperties.maxConcurrency()
 				: DrugSwrProperties.DEFAULT_MAX_CONCURRENCY;
 		this.swrConcurrencyLimiter = new Semaphore(maxConcurrency);
+		this.meterRegistry = meterRegistry;
+		if (meterRegistry != null) {
+			Gauge.builder(METRIC_SWR_INFLIGHT, inFlightSwrItemSeqs, Set::size)
+					.description("Number of in-flight drug SWR background refresh tasks")
+					.register(meterRegistry);
+			Gauge.builder(METRIC_SWR_PERMITS, swrConcurrencyLimiter, Semaphore::availablePermits)
+					.description("Available concurrency permits for drug SWR background refresh")
+					.register(meterRegistry);
+		}
 	}
 
 	/**
 	 * Tier 1 식약처 제품 허가 목록을 검색한다 (트랜잭션 외부 HTTP I/O).
 	 */
 	public MfdsPageResult<MfdsPermitListItem> searchPermitList(String keyword, int pageNo, int numOfRows) {
-		return mfdsPermitClient.searchPermitList(keyword, null, pageNo, numOfRows);
+		Timer.Sample sample = startTimer();
+		String outcome = "error";
+		try {
+			MfdsPageResult<MfdsPermitListItem> result = mfdsPermitClient.searchPermitList(keyword, null, pageNo, numOfRows);
+			outcome = (result == null || result.items() == null || result.items().isEmpty()) ? "empty" : "success";
+			return result;
+		} finally {
+			stopTimer(sample, "permit_list", outcome);
+		}
 	}
 
 	/**
@@ -104,18 +184,18 @@ public class DrugSyncOrchestrator {
 		try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
 			CompletableFuture<FetchOutcome<MfdsPermitDetailItem>> permitFuture =
 					CompletableFuture.supplyAsync(
-							() -> fetch(() -> mfdsPermitClient.findPermitDetailByItemSeq(itemSeq)),
+							() -> fetch("permit_detail", () -> mfdsPermitClient.findPermitDetailByItemSeq(itemSeq)),
 							executor
 					);
 			CompletableFuture<FetchOutcome<MfdsDrugItem>> easyFuture =
 					CompletableFuture.supplyAsync(
-							() -> fetch(() -> mfdsEasyDrugClient.findByItemSeq(itemSeq)),
+							() -> fetch("easy_drug", () -> mfdsEasyDrugClient.findByItemSeq(itemSeq)),
 							executor
 					);
 			CompletableFuture<FetchOutcome<DurSafetyBundle>> durFuture = durPresent
 					? CompletableFuture.completedFuture(FetchOutcome.empty())
 					: CompletableFuture.supplyAsync(
-							() -> fetch(() -> Optional.ofNullable(
+							() -> fetch("dur_bundle", () -> Optional.ofNullable(
 									mfdsDurClient.fetchSafetyBundleByItemSeq(itemSeq)
 							)),
 							executor
@@ -175,6 +255,7 @@ public class DrugSyncOrchestrator {
 	 */
 	public Optional<DrugDurCache> syncDurBestEffort(String itemSeq, DrugDurCache existing) {
 		FetchOutcome<DurSafetyBundle> durOutcome = fetch(
+				"dur_bundle",
 				() -> Optional.ofNullable(mfdsDurClient.fetchSafetyBundleByItemSeq(itemSeq))
 		);
 		if (durOutcome.isPresent()) {
@@ -191,19 +272,24 @@ public class DrugSyncOrchestrator {
 			return;
 		}
 		if (!inFlightSwrItemSeqs.add(itemSeq)) {
+			incrementSwrCounter("deduplicated");
 			return;
 		}
 		if (!swrConcurrencyLimiter.tryAcquire()) {
 			inFlightSwrItemSeqs.remove(itemSeq);
+			incrementSwrCounter("shed_concurrency");
 			log.debug("SWR 동시성 상한 도달로 백그라운드 갱신 생략(fail-fast): itemSeq={}", itemSeq);
 			return;
 		}
 
+		incrementSwrCounter("triggered");
 		try {
 			drugSwrExecutor.execute(() -> {
 				try {
 					runSwrRefreshInBackground(itemSeq, refreshDrugDetail, refreshDur);
+					incrementSwrCounter("completed");
 				} catch (Exception ex) {
+					incrementSwrCounter("failed");
 					log.debug("만료 캐시 백그라운드 SWR 갱신 실패(무시): itemSeq={}", itemSeq, ex);
 				} finally {
 					swrConcurrencyLimiter.release();
@@ -213,6 +299,7 @@ public class DrugSyncOrchestrator {
 		} catch (RejectedExecutionException ex) {
 			swrConcurrencyLimiter.release();
 			inFlightSwrItemSeqs.remove(itemSeq);
+			incrementSwrCounter("rejected");
 			log.debug("drugSwrExecutor 종료/거부로 백그라운드 SWR 갱신 생략: itemSeq={}", itemSeq, ex);
 		}
 	}
@@ -251,19 +338,19 @@ public class DrugSyncOrchestrator {
 		try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
 			CompletableFuture<FetchOutcome<MfdsPermitDetailItem>> permitFuture = refreshDrugDetail
 					? CompletableFuture.supplyAsync(
-							() -> fetch(() -> mfdsPermitClient.findPermitDetailByItemSeq(itemSeq)),
+							() -> fetch("permit_detail", () -> mfdsPermitClient.findPermitDetailByItemSeq(itemSeq)),
 							executor
 					)
 					: CompletableFuture.completedFuture(FetchOutcome.empty());
 			CompletableFuture<FetchOutcome<MfdsDrugItem>> easyFuture = refreshDrugDetail
 					? CompletableFuture.supplyAsync(
-							() -> fetch(() -> mfdsEasyDrugClient.findByItemSeq(itemSeq)),
+							() -> fetch("easy_drug", () -> mfdsEasyDrugClient.findByItemSeq(itemSeq)),
 							executor
 					)
 					: CompletableFuture.completedFuture(FetchOutcome.empty());
 			CompletableFuture<FetchOutcome<DurSafetyBundle>> durFuture = refreshDur
 					? CompletableFuture.supplyAsync(
-							() -> fetch(() -> Optional.ofNullable(
+							() -> fetch("dur_bundle", () -> Optional.ofNullable(
 									mfdsDurClient.fetchSafetyBundleByItemSeq(itemSeq)
 							)),
 							executor
@@ -304,14 +391,14 @@ public class DrugSyncOrchestrator {
 		try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
 			CompletableFuture<FetchOutcome<MfdsPermitListItem>> permitListFuture = needDrugSync
 					? CompletableFuture.supplyAsync(
-							() -> fetch(() -> findPermitListItemByItemSeq(itemSeq)),
+							() -> fetch("permit_list", () -> findPermitListItemByItemSeq(itemSeq)),
 							executor
 					)
 					: CompletableFuture.completedFuture(FetchOutcome.empty());
 
 			CompletableFuture<FetchOutcome<DurSafetyBundle>> durFuture = needDurSync
 					? CompletableFuture.supplyAsync(
-							() -> fetch(() -> Optional.ofNullable(
+							() -> fetch("dur_bundle", () -> Optional.ofNullable(
 									mfdsDurClient.fetchSafetyBundleByItemSeq(itemSeq)
 							)),
 							executor
@@ -333,12 +420,12 @@ public class DrugSyncOrchestrator {
 
 			CompletableFuture<FetchOutcome<MfdsPermitDetailItem>> fallbackPermitFuture =
 					CompletableFuture.supplyAsync(
-							() -> fetch(() -> mfdsPermitClient.findPermitDetailByItemSeq(itemSeq)),
+							() -> fetch("permit_detail", () -> mfdsPermitClient.findPermitDetailByItemSeq(itemSeq)),
 							executor
 					);
 			CompletableFuture<FetchOutcome<MfdsDrugItem>> fallbackEasyFuture =
 					CompletableFuture.supplyAsync(
-							() -> fetch(() -> mfdsEasyDrugClient.findByItemSeq(itemSeq)),
+							() -> fetch("easy_drug", () -> mfdsEasyDrugClient.findByItemSeq(itemSeq)),
 							executor
 					);
 			CompletableFuture.allOf(fallbackPermitFuture, fallbackEasyFuture).join();
@@ -380,6 +467,7 @@ public class DrugSyncOrchestrator {
 			return null;
 		}
 		FetchOutcome<MfdsPageResult<MfdsPermitListItem>> listOutcome = fetch(
+				"permit_list",
 				() -> Optional.ofNullable(mfdsPermitClient.searchPermitList(null, itemSeq, 1, 1))
 		);
 		if (listOutcome.isPresent() && !listOutcome.value().items().isEmpty()) {
@@ -396,12 +484,16 @@ public class DrugSyncOrchestrator {
 		return ttl > 0 ? ttl : DEFAULT_CACHE_TTL_HOURS;
 	}
 
-	private static <T> FetchOutcome<T> fetch(Supplier<Optional<T>> call) {
+	private <T> FetchOutcome<T> fetch(String apiName, Supplier<Optional<T>> call) {
+		Timer.Sample sample = startTimer();
+		String outcome = "error";
 		try {
 			Optional<T> result = call.get();
 			if (result == null || result.isEmpty()) {
+				outcome = "empty";
 				return FetchOutcome.empty();
 			}
+			outcome = "success";
 			return FetchOutcome.present(result.get());
 		} catch (BusinessException ex) {
 			if (ex.getErrorCode() == ErrorCode.DRUG_EXTERNAL_API_ERROR) {
@@ -410,7 +502,33 @@ public class DrugSyncOrchestrator {
 			throw ex;
 		} catch (RuntimeException ex) {
 			return FetchOutcome.error(ex);
+		} finally {
+			stopTimer(sample, apiName, outcome);
 		}
+	}
+
+	private Timer.Sample startTimer() {
+		return meterRegistry != null ? Timer.start(meterRegistry) : null;
+	}
+
+	private void stopTimer(Timer.Sample sample, String apiName, String outcome) {
+		if (sample == null || meterRegistry == null) {
+			return;
+		}
+		sample.stop(
+				Timer.builder(METRIC_MFDS_API_DURATION)
+						.description("MFDS OpenAPI call latency")
+						.tag("api", apiName)
+						.tag("outcome", outcome)
+						.register(meterRegistry)
+		);
+	}
+
+	private void incrementSwrCounter(String result) {
+		if (meterRegistry == null) {
+			return;
+		}
+		meterRegistry.counter(METRIC_SWR_REQUESTS, "result", result).increment();
 	}
 
 	private static boolean hasText(String value) {

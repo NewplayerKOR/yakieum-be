@@ -141,3 +141,26 @@
     - 실 DB/Redis 스모크: `p09_live_smoke.ps1` -> `ALL PHASE 09 LIVE SMOKE CHECKS PASSED!` (exit code `0`, 임시 테스트 데이터 정리 및 `:18080` 포트 해제 확인).
     - 제품 코드 무변경 확인(`git diff ce7704b -- src/main/java` 0건) 및 수정 문서 UTF-8/CJK=0/FFFD=0 검증 완료.
   - **미실행 사항**: 없음 (`TASK-P09-PM-02` 최종 검수 및 `TASK-P09-QA-02`~`QA-03` 후속 인프라 작업 진행 가능).
+
+
+- [x] `TASK-P09-QA-02` 운영 DB 마이그레이션(Flyway) 도입 및 Spring Boot Actuator · Micrometer 관측성 구축
+  - **Phase**: Phase 09
+  - **담당**: QA / DevOps
+  - **우선순위**: P2
+  - **완료일**: 2026-11-19
+  - **목표**: `prod` 프로파일의 `ddl-auto: validate` 운영 배포를 안전하게 자동화하고, DB/Redis 헬스체크 및 핵심 성능 메트릭 관측 체계를 구축한다.
+  - **주요 구현 항목**:
+    1. `spring-boot-starter-flyway` + `flyway-database-postgresql` 도입 및 기준 스키마 마이그레이션 스크립트(`src/main/resources/db/migration/V1__init.sql`, `V2__add_drug_caches_pg_trgm_index.sql`, `baseline-on-migrate: true`, `baseline-version: 1`) 작성.
+    2. `spring-boot-starter-actuator` + `micrometer-registry-prometheus` 추가, `ActuatorSecurityProperties`·`SecurityConfig` 기반 `/actuator/health`(liveness/readiness 포함) 프로브 허용 및 `/actuator/metrics`·`/actuator/prometheus` 내부망 CIDR(`ACTUATOR_ALLOWED_CIDRS`) 전용 보안 경계 적용.
+    3. `HikariCP` 커넥션 풀(`hikaricp.connections.*`), 식약처 OpenAPI 응답 지연(`phillog.mfds.api.duration`) 및 SWR 메트릭(`phillog.drug.swr.requests`, `phillog.drug.swr.inflight`, `phillog.drug.swr.permits.available`) 계측·노출 및 `.env.example`·`README.md` 운영 가이드 반영.
+  - **실제 결과**:
+    - `build.gradle.kts`, `application.yaml`, `src/test/resources/application.yaml`, `.env.example`, `README.md` 갱신.
+    - `src/main/resources/db/migration/V1__init.sql`, `V2__add_drug_caches_pg_trgm_index.sql` 작성.
+    - `ActuatorSecurityProperties.java` 신설, `SecurityConfig.java` 내부망 전용 Actuator 보안 경계 적용, `DrugSyncOrchestrator.java` Micrometer 계측 추가(기존 9-인자 생성자 하위 호환 유지).
+    - `Phase09FlywayAndActuatorIntegrationTest.java` 신설.
+  - **검증 범위 및 증거**:
+    - Gradle 전체 회귀 및 빌드: `.\gradlew.bat clean test check bootJar --no-daemon` -> `BUILD SUCCESSFUL in 39s`, JUnit XML 집계 `classes=60 tests=279 failures=0 errors=0 skipped=0`.
+    - 실 PostgreSQL 18 + Redis 라이브 검증(`p09_qa02_live_smoke.ps1`, `prod` 프로파일 `ddl-auto: validate`):
+      - 신규 빈 DB(`phillog_flyway_verify` 생성→검증→삭제): `flyway_schema_history: 1:SQL:true, 2:SQL:true`, `/actuator/health UP (db=UP, redis=UP)`, `/actuator/metrics`(HikariCP·SWR) & `/actuator/prometheus` 200 OK.
+      - 기존 `phillog` DB: `flyway_schema_history: 1:BASELINE:true, 2:SQL:true`, `/actuator/health UP (db=UP, redis=UP)`, `/actuator/metrics` & `/actuator/prometheus` 200 OK, `:18080` 포트 해제 확인.
+  - **미실행 사항**: 없음.

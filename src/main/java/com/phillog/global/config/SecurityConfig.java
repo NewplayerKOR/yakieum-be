@@ -3,6 +3,7 @@ package com.phillog.global.config;
 import com.phillog.domain.drug.client.MfdsDurProperties;
 import com.phillog.domain.drug.client.MfdsEasyDrugProperties;
 import com.phillog.domain.drug.client.MfdsPermitProperties;
+import com.phillog.global.security.ActuatorSecurityProperties;
 import com.phillog.global.security.CorsProperties;
 import com.phillog.global.security.JwtAccessDeniedHandler;
 import com.phillog.global.security.JwtAuthenticationEntryPoint;
@@ -19,6 +20,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -27,7 +30,9 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.util.matcher.IpAddressMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -43,6 +48,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 		CorsProperties.class,
 		TokenRevocationProperties.class,
 		RateLimitProperties.class,
+		ActuatorSecurityProperties.class,
 		MfdsEasyDrugProperties.class,
 		MfdsPermitProperties.class,
 		MfdsDurProperties.class
@@ -63,7 +69,15 @@ public class SecurityConfig {
 	private final ObjectProvider<RateLimitFilter> rateLimitFilterProvider;
 
 	@Bean
-	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+	public SecurityFilterChain securityFilterChain(
+			HttpSecurity http,
+			ObjectProvider<ActuatorSecurityProperties> actuatorSecurityPropertiesProvider
+	) throws Exception {
+		ActuatorSecurityProperties actuatorSecurityProperties = actuatorSecurityPropertiesProvider
+				.getIfAvailable(() -> new ActuatorSecurityProperties(null));
+		AuthorizationManager<RequestAuthorizationContext> internalNetworkOnly =
+				internalNetworkAuthorizationManager(actuatorSecurityProperties.resolvedAllowedCidrs());
+
 		http
 				.cors(Customizer.withDefaults())
 				.csrf(AbstractHttpConfigurer::disable)
@@ -77,6 +91,13 @@ public class SecurityConfig {
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/health").permitAll()
+						.requestMatchers(
+								HttpMethod.GET,
+								"/actuator/health",
+								"/actuator/health/liveness",
+								"/actuator/health/readiness"
+						).permitAll()
+						.requestMatchers("/actuator/**").access(internalNetworkOnly)
 						.requestMatchers(
 								HttpMethod.POST,
 								"/api/v1/auth/signup",
@@ -94,6 +115,19 @@ public class SecurityConfig {
 		}
 
 		return http.build();
+	}
+
+	private AuthorizationManager<RequestAuthorizationContext> internalNetworkAuthorizationManager(
+			List<String> allowedCidrs
+	) {
+		List<IpAddressMatcher> matchers = allowedCidrs.stream()
+				.map(IpAddressMatcher::new)
+				.toList();
+		return (authentication, context) -> {
+			String remoteAddr = context.getRequest().getRemoteAddr();
+			boolean allowed = remoteAddr != null && matchers.stream().anyMatch(matcher -> matcher.matches(remoteAddr));
+			return new AuthorizationDecision(allowed);
+		};
 	}
 
 	@Bean
