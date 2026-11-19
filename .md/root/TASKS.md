@@ -23,17 +23,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P09-DEV-03` 의약품 동기화(`DrugService`) 트랜잭션 분리·책임 분해, SWR 동시성 제어 및 공용 `JsonMapper` 빈 통일
-  - **Phase**: Phase 09 | **담당**: DEV | **우선순위**: P1
-  - **목표**: `DrugService`(1,397줄)의 외부 식약처 OpenAPI 호출 구간과 DB 트랜잭션을 분리해 `HikariCP` 커넥션 장기 점유를 해소하고, SWR 백그라운드 가상 스레드의 생명주기·동시성 제어 및 서비스 구조 분리를 완료한다.
-  - **주요 구현 항목**:
-    1. `DrugService` 책임 분리: Redis 검색 캐시(`DrugSearchCacheService`), Tier 1~3 외부 병렬 동기화·SWR(`DrugSyncOrchestrator`), 짧은 트랜잭션 영속화(`DrugCachePersistenceService`).
-    2. `searchDrugs`, `getOrSyncDrugCacheByItemSeq`, `getOrSyncLightweightDrugsByItemSeqs`의 외부 HTTP I/O 구간을 `@Transactional` 밖으로 분리하고 DB 조회·Upsert 구간만 짧은 트랜잭션(`TransactionTemplate` 또는 `DrugCachePersistenceService`)으로 한정.
-    3. `triggerBackgroundSwrRefresh`의 비관리 `Thread.ofVirtual().start(...)`를 Spring 관리 `ExecutorService` 빈 + `Semaphore`(동시 SWR 상한 제어)로 전환해 Graceful Shutdown(`20s`) 대기 보장 및 외부 API 폭주 방지.
-    4. `DrugService` 내 직접 생성 `JsonMapper.builder().build()`를 Spring 공용 `JsonMapper` 빈 주입으로 통일.
-  - **완료 기준 (DoD)**:
-    - 외부 API 호출 중 DB 트랜잭션 미점유·SWR 동시성 상한 검증 테스트 추가, 기존 `DrugServiceTest`·`Phase05~07` 통합 테스트 포함 `./gradlew test check` 100% 통과.
-
 - [ ] `TASK-P09-DEV-04` 트랜잭션 커밋 후(`AFTER_COMMIT`) 외부 사이드이펙트 분리, 자정 배치 N+1 제거 및 DB 인덱스 최적화
   - **Phase**: Phase 09 | **담당**: DEV | **우선순위**: P1
   - **목표**: DB 롤백 시 Web Push 오발송 및 Redis 토큰 선삭제 불일치를 차단하고, 만료 구독 Self-Invocation 비활성화·자정 배치 N+1 쿼리·회원탈퇴/검색 폴백 인덱스를 최적화한다.
@@ -95,6 +84,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P09-DEV-03` 의약품 동기화(`DrugService`) 트랜잭션 분리·책임 분해, SWR 동시성 제어 및 공용 `JsonMapper` 빈 통일 (완료일: 2026-11-19, GitHub Issue #27)
+  - 핵심 결과: `DrugService`(1,397줄)를 `DrugSearchCacheService`(Redis 검색 캐시 + Spring 공용 `JsonMapper` 빈 주입), `DrugSyncOrchestrator`(Tier 1~3 외부 병렬 HTTP I/O·SWR 전담, 트랜잭션 없음), `DrugCachePersistenceService`(짧은 `@Transactional` 조회·Upsert 전담), 경량 파사드 `DrugService`(트랜잭션 없음)로 분해하고, `MedicationService.createMedication`/`checkDurSafety`에 `Propagation.NOT_SUPPORTED`를 적용해 외부 식약처 API 호출 중 `HikariCP` DB 커넥션 장기 점유를 해소함. `DrugConfig`(`drugSwrExecutor`, `@PreDestroy` 20초 Graceful Shutdown) + `DrugSwrProperties` + `Semaphore`(기본 상한 8, fail-fast shedding)로 SWR 가상 스레드 생명주기 및 동시성 제어를 전환함.
+  - 검증 범위: `DrugSearchCacheServiceTest`, `DrugSyncOrchestratorTest`, `Phase09DrugTransactionSwrIntegrationTest` 신설 및 `DrugServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 54개 테스트 클래스 / 258개 테스트 케이스 100% 통과(통과 258, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
+
 - [x] `TASK-P09-DEV-02` 가족 전체 오늘 복약 대시보드 통합 API(`F7`: `GET /api/v1/dashboard/today`) 구현 (완료일: 2026-11-19, GitHub Issue #25)
   - 핵심 결과: `DashboardController`, `DashboardService`, `DashboardTodayResponse`, `DashboardProfileSummaryResponse` 및 N+1 방지 일괄 조회 쿼리(`IntakeLogRepository`, `IntakeScheduleRepository`, `MedicationRepository`)를 구현함. 소유(`OWNER`)·공유 수락(`ACCEPTED`) 전체 프로필 정렬(`SELF` 소유 우선 → 기타 소유 `id` 오름차순 → 공유 `profile.id` 오름차순), `PENDING`/`REVOKED` 제외, 일괄 On-Demand 당일 `IntakeLog` 보정, 프로필별 상태 건수·`adherenceRate`·`nextPendingTime`·`lowStockMedicationCount`(잔여 3회분 이하 활성 약물) 및 최상위 합산(`totalProfiles`, `totalPendingCount`, `totalMissedCount`, `unreadNotificationCount`)을 단일 요청으로 집계 반환하도록 완료함.
   - 검증 범위: `DashboardServiceTest`, `DashboardControllerTest`, `Phase09DashboardIntegrationTest` 신설 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 51개 테스트 클래스 / 249개 테스트 케이스 100% 통과(통과 249, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
@@ -113,11 +107,6 @@
 - [x] `TASK-P08-PM-02` Phase 08 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
   - 핵심 결과: `TASK-P08-DEV-01~02` 및 `TASK-P08-QA-01` 완료 산출물과 명세-구현 정합성(42개 엔드포인트, 25개 표준 `ErrorCode`)을 검수하고, `README.md` Phase 08 로드맵·`FEATURES.md` 변경 이력 반영, 양방향 `API_SPEC.md`·`FRONTEND_HANDOFF.md`·`PROJECT_OVERVIEW.md` 구현 완료 상태 현행화 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료함.
   - 검증 범위: `.\gradlew.bat test check --no-daemon` 전체 46개 클래스 / 227개 테스트 통과 재확인 및 관련 문서 10종 UTF-8·CJK 0건·링크·`API_SPEC.md` 정합성·`TASKS_PHASE_08.md` 원문 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 검증 완료.
-  - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
-
-- [x] `TASK-P08-QA-01` Phase 08 회원탈퇴(옵션 A)·비밀번호 변경·일괄 복약 체크(`batch-status`) 및 `CAREGIVER_TAKEN_ALERT` 통합 E2E QA 검증 (완료일: 2026-11-19)
-  - 핵심 결과: `Phase08AccountLifecycleBatchIntakeAlertIntegrationTest`를 신설하여 `LOCAL` 비밀번호 변경(기존 Refresh 세션 폐기·재로그인), 회원탈퇴(옵션 A Hard Delete + 양방향 FK 정리·타인 프로필 `checkedByUser = NULL` 복약 이력 보존·소유 프로필 하위 연쇄 삭제·동일 이메일/소셜 식별자 재가입), 일괄 복약 상태 체크(`PATCH .../intake-logs/batch-status` 1~30건 경계·중복 ID 제거·혼합 상태 `alreadyUpdated = true` 멱등 건너뜀·수량 차감/복원·타 프로필/미존재 `404` 전체 롤백·RBAC), 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT` 본인·수신거부·미수락·회수 제외 필터링 및 공통/이종/미분류 페이로드·무전이 미발송)을 E2E로 검증하고 `FEATURES.md` 기능 카탈로그·변경 이력을 갱신함.
-  - 검증 범위: `.\gradlew.bat clean test check --no-daemon` 전체 46개 테스트 클래스 / 227개 테스트 케이스 100% 통과(통과 227, 실패 0, 오류 0, 건너뜀 0) 및 로컬 PostgreSQL 18·Redis 연동 실서버(`--server.port=18080`) 스모크 검증 완료.
   - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
 
 ---

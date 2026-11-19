@@ -62,3 +62,22 @@
     - `DashboardServiceTest`, `DashboardControllerTest`, `Phase09DashboardIntegrationTest` 신설.
     - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 51개 테스트 클래스 / 249개 테스트 케이스 100% 통과(통과 249, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
   - **미실행 사항**: 없음 (통합 E2E QA 및 `FEATURES.md` 갱신은 `TASK-P09-QA-01`에서 수행).
+
+
+
+- [x] `TASK-P09-DEV-03` 의약품 동기화(`DrugService`) 트랜잭션 분리·책임 분해, SWR 동시성 제어 및 공용 `JsonMapper` 빈 통일
+  - **Phase**: Phase 09
+  - **담당**: DEV
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19 (GitHub Issue #27)
+  - **목표**: `DrugService`(1,397줄)의 외부 식약처 OpenAPI 호출 구간과 DB 트랜잭션을 분리해 `HikariCP` 커넥션 장기 점유를 해소하고, SWR 백그라운드 가상 스레드의 생명주기·동시성 제어 및 서비스 구조 분리를 완료한다.
+  - **완료 기준 (DoD)**:
+    - 외부 API 호출 중 DB 트랜잭션 미점유·SWR 동시성 상한 검증 테스트 추가, 기존 `DrugServiceTest`·`Phase05~07` 통합 테스트 포함 `./gradlew test check` 100% 통과.
+  - **실제 결과**:
+    - `DrugSwrProperties`, `DrugConfig`(`drugSwrExecutor` 가상 스레드 빈 및 `@PreDestroy` 20초 유한 Graceful Shutdown) 및 `application.yaml`의 `phillog.drug.swr` 설정을 추가함.
+    - `DrugService`(1,397줄)를 4개 클래스로 책임 분해함: `DrugSearchCacheService`(Redis 6h 검색 캐시 + Spring 공용 `JsonMapper` 빈 주입), `DrugSyncOrchestrator`(Tier 1~3 외부 병렬 I/O 및 `Semaphore` 기반 SWR 동시성 상한 제어, 트랜잭션 없음), `DrugCachePersistenceService`(짧은 `@Transactional` DB 조회·Upsert 전담), 경량 파사드 `DrugService`(기존 public API 100% 유지, 트랜잭션 없음).
+    - `MedicationService.createMedication`, `checkDurSafety`에 `@Transactional(propagation = Propagation.NOT_SUPPORTED)`를 적용하여 약물 등록·DUR 사전 점검 경로에서도 외부 식약처 API 호출 중 DB 트랜잭션이 점유되지 않도록 보장함.
+  - **검증 범위 및 증거**:
+    - `DrugSearchCacheServiceTest`, `DrugSyncOrchestratorTest`, `Phase09DrugTransactionSwrIntegrationTest` 신설 및 `DrugServiceTest` 갱신.
+    - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 54개 테스트 클래스 / 258개 테스트 케이스 100% 통과(통과 258, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
+  - **미실행 사항**: 없음.

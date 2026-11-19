@@ -26,6 +26,7 @@ import com.phillog.domain.drug.client.MfdsPermitModels.MfdsPermitDetailItem;
 import com.phillog.domain.drug.client.MfdsPermitModels.MfdsPermitListItem;
 import com.phillog.domain.drug.client.MfdsPermitProperties;
 import com.phillog.domain.drug.client.MfdsResponseSupport.MfdsPageResult;
+import com.phillog.domain.drug.config.DrugSwrProperties;
 import com.phillog.domain.drug.dto.DrugDetailResponse;
 import com.phillog.domain.drug.dto.DrugSearchItemResponse;
 import com.phillog.domain.drug.dto.DrugWarningResponse;
@@ -50,13 +51,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -112,14 +115,46 @@ class DrugServiceTest {
 	@Mock
 	private ProfileAccessValidator profileAccessValidator;
 
-	@InjectMocks
+	private ExecutorService swrExecutor;
 	private DrugService drugService;
 
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
 	@BeforeEach
-	void setUpRedisOps() {
+	void setUp() {
 		lenient().when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
+		swrExecutor = Executors.newVirtualThreadPerTaskExecutor();
+		DrugSearchCacheService searchCacheService = new DrugSearchCacheService(stringRedisTemplate, jsonMapper);
+		DrugCachePersistenceService persistenceService = new DrugCachePersistenceService(
+				drugCacheRepository,
+				drugDurCacheRepository,
+				medicationRepository,
+				profileAccessValidator
+		);
+		DrugSyncOrchestrator syncOrchestrator = new DrugSyncOrchestrator(
+				mfdsEasyDrugClient,
+				mfdsPermitClient,
+				mfdsDurClient,
+				mfdsEasyDrugProperties,
+				mfdsPermitProperties,
+				mfdsDurProperties,
+				persistenceService,
+				swrExecutor,
+				DrugSwrProperties.defaults()
+		);
+		drugService = new DrugService(
+				searchCacheService,
+				syncOrchestrator,
+				persistenceService,
+				drugSafetyWarningEvaluator
+		);
+	}
+
+	@AfterEach
+	void tearDown() {
+		if (swrExecutor != null) {
+			swrExecutor.shutdownNow();
+		}
 	}
 
 	@Test

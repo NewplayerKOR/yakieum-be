@@ -88,6 +88,10 @@ web-push:
 phillog:
   scheduling:
     enabled: ${SCHEDULING_ENABLED:true}
+  drug:
+    swr:
+      max-concurrency: ${DRUG_SWR_MAX_CONCURRENCY:8}
+      shutdown-await-seconds: ${DRUG_SWR_SHUTDOWN_AWAIT_SECONDS:20}
 
 ---
 spring:
