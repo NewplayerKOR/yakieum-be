@@ -1,6 +1,7 @@
 package com.phillog.domain.schedule.repository;
 
 import com.phillog.domain.schedule.entity.IntakeSchedule;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -63,4 +64,19 @@ public interface IntakeScheduleRepository extends JpaRepository<IntakeSchedule, 
 			ORDER BY p.id ASC, s.plannedTime ASC, s.id ASC
 			""")
 	List<IntakeSchedule> findAllActiveWithProfileAndMedication();
+
+	@Query("""
+			SELECT s
+			FROM IntakeSchedule s
+			JOIN FETCH s.profile p
+			JOIN FETCH p.ownerUser u
+			JOIN FETCH s.medication m
+			WHERE s.profile.id IN :profileIds
+			  AND s.active = true
+			  AND m.active = true
+			ORDER BY p.id ASC, s.plannedTime ASC, s.id ASC
+			""")
+	List<IntakeSchedule> findAllActiveWithProfileAndMedicationByProfileIdIn(
+			@Param("profileIds") Collection<Long> profileIds
+	);
 }

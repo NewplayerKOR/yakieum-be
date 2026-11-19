@@ -132,4 +132,18 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 			@Param("startDate") LocalDate startDate,
 			@Param("endDate") LocalDate endDate
 	);
+
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			JOIN FETCH l.profile p
+			JOIN FETCH l.schedule s
+			WHERE l.profile.id IN :profileIds
+			  AND l.scheduledDate = :scheduledDate
+			ORDER BY p.id ASC, l.scheduledDateTime ASC, l.id ASC
+			""")
+	List<IntakeLog> findAllWithProfileAndScheduleByProfileIdInAndScheduledDate(
+			@Param("profileIds") Collection<Long> profileIds,
+			@Param("scheduledDate") LocalDate scheduledDate
+	);
 }

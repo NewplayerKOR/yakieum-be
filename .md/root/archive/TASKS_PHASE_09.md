@@ -44,3 +44,21 @@
     - `NotificationPreferenceAndHistoryServiceTest`, `Phase09NotificationPreferenceHistoryIntegrationTest` 신설 및 `GlobalExceptionHandlerTest`, `WebPushNotificationServiceTest`, `IntakeNotificationBatchServiceTest`, `NotificationControllerTest`, `UserServiceTest`, 기존 통합 테스트 7종 보강.
     - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 48개 테스트 클래스 / 241개 테스트 케이스 100% 통과(통과 241, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
   - **미실행 사항**: 없음 (실 PostgreSQL 18 `ddl-auto: update` 및 통합 E2E QA는 `TASK-P09-QA-01`에서 수행).
+
+
+- [x] `TASK-P09-DEV-02` 가족 전체 오늘 복약 대시보드 통합 API(`F7`: `GET /api/v1/dashboard/today`) 구현
+  - **Phase**: Phase 09
+  - **담당**: DEV
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19 (GitHub Issue #25)
+  - **목표**: `SRS.md` v1.5.0(`5.11` 3절) 및 `API_SPEC.md` v1.5.0(`11.1`) 계약에 따라 인증 사용자의 소유·공유 전체 프로필 오늘 복약 현황을 단일 API로 집계 반환한다.
+  - **완료 기준 (DoD)**:
+    - 소유+공유 다중 프로필 대시보드 집계, 정렬 순서, On-Demand 보정, 미수락/회수 프로필 제외, `unreadNotificationCount` 정합성 테스트 작성 및 `./gradlew test check` 100% 통과.
+  - **실제 결과**:
+    - N+1 쿼리를 차단하기 위해 `IntakeLogRepository.findAllWithProfileAndScheduleByProfileIdInAndScheduledDate`, `IntakeScheduleRepository.findAllActiveWithProfileAndMedicationByProfileIdIn`, `MedicationRepository.countLowStockActiveMedicationsByProfileIds` 일괄 조회 쿼리를 추가함.
+    - `DashboardProfileSummaryResponse`, `DashboardTodayResponse`, `DashboardService`, `DashboardController`(`GET /api/v1/dashboard/today?date=YYYY-MM-DD`, `date` 생략 시 `User.timezone` 기준 오늘)를 구현함.
+    - 소유(`OWNER`) 및 공유 수락(`ACCEPTED`) 프로필을 `SELF` 소유 우선 → 기타 소유 `id` 오름차순 → 공유 `profile.id` 오름차순으로 정렬(`PENDING`/`REVOKED` 제외)하고, 당일/미래 요청에 한해 일괄 On-Demand `IntakeLog` 보정 후 상태별 건수·`adherenceRate`·`nextPendingTime`(`PENDING`/`SNOOZED` 중 최소 예정 시각)·`lowStockMedicationCount`(잔여 3회분 이하 활성 약물 수) 및 최상위 합산(`totalProfiles`, `totalPendingCount`, `totalMissedCount`, `unreadNotificationCount`)을 반환하도록 완료함.
+  - **검증 범위 및 증거**:
+    - `DashboardServiceTest`, `DashboardControllerTest`, `Phase09DashboardIntegrationTest` 신설.
+    - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 51개 테스트 클래스 / 249개 테스트 케이스 100% 통과(통과 249, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
+  - **미실행 사항**: 없음 (통합 E2E QA 및 `FEATURES.md` 갱신은 `TASK-P09-QA-01`에서 수행).
