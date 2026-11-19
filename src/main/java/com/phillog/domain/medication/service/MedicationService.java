@@ -30,6 +30,7 @@ import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -52,8 +53,9 @@ public class MedicationService {
 
 	/**
 	 * 특정 프로필에 복용 약물(공공데이터 연동 약품 또는 수기 입력 약물/영양제)을 등록한다 (POST /api/v1/profiles/{profileId}/medications).
+	 * 외부 식약처 API 동기화 구간에서 DB 커넥션을 점유하지 않도록 상위 트랜잭션을 열지 않는다.
 	 */
-	@Transactional
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public MedicationResponse createMedication(
 			Long userId,
 			Long profileId,
@@ -212,8 +214,9 @@ public class MedicationService {
 
 	/**
 	 * 다건 처방전 약물 등록 전 일괄 DUR·병용금기·효능군중복 사전 안전 점검을 수행한다 (POST /api/v1/profiles/{profileId}/medications/dur-check).
+	 * 외부 식약처 API 병렬 동기화 구간에서 DB 커넥션을 점유하지 않도록 상위 트랜잭션을 열지 않는다.
 	 */
-	@Transactional
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public MedicationDurCheckResponse checkDurSafety(
 			Long userId,
 			Long profileId,
