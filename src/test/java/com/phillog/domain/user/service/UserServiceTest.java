@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.phillog.domain.intake.repository.IntakeLogRepository;
+import com.phillog.domain.intake.repository.PrnIntakeLogRepository;
+import com.phillog.domain.medication.repository.MedicationRefillLogRepository;
 import com.phillog.domain.medication.repository.MedicationRepository;
 import com.phillog.domain.notification.repository.NotificationLogRepository;
 import com.phillog.domain.notification.repository.PushSubscriptionRepository;
@@ -17,6 +19,7 @@ import com.phillog.domain.profile.entity.RelationshipType;
 import com.phillog.domain.profile.repository.ProfileRepository;
 import com.phillog.domain.profile.repository.ProfileShareRepository;
 import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
+import com.phillog.domain.symptom.repository.SymptomLogRepository;
 import com.phillog.domain.user.dto.UserMeResponse;
 import com.phillog.domain.user.dto.UserPasswordChangeRequest;
 import com.phillog.domain.user.dto.UserUpdateRequest;
@@ -59,10 +62,19 @@ class UserServiceTest {
 	private MedicationRepository medicationRepository;
 
 	@Mock
+	private MedicationRefillLogRepository medicationRefillLogRepository;
+
+	@Mock
 	private IntakeScheduleRepository intakeScheduleRepository;
 
 	@Mock
 	private IntakeLogRepository intakeLogRepository;
+
+	@Mock
+	private PrnIntakeLogRepository prnIntakeLogRepository;
+
+	@Mock
+	private SymptomLogRepository symptomLogRepository;
 
 	@Mock
 	private PushSubscriptionRepository pushSubscriptionRepository;
@@ -85,8 +97,11 @@ class UserServiceTest {
 				profileRepository,
 				profileShareRepository,
 				medicationRepository,
+				medicationRefillLogRepository,
 				intakeScheduleRepository,
 				intakeLogRepository,
+				prnIntakeLogRepository,
+				symptomLogRepository,
 				pushSubscriptionRepository,
 				notificationLogRepository,
 				applicationEventPublisher,

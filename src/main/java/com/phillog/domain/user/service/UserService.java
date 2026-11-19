@@ -1,6 +1,8 @@
 package com.phillog.domain.user.service;
 
 import com.phillog.domain.intake.repository.IntakeLogRepository;
+import com.phillog.domain.intake.repository.PrnIntakeLogRepository;
+import com.phillog.domain.medication.repository.MedicationRefillLogRepository;
 import com.phillog.domain.medication.repository.MedicationRepository;
 import com.phillog.domain.notification.repository.NotificationLogRepository;
 import com.phillog.domain.notification.repository.PushSubscriptionRepository;
@@ -8,6 +10,7 @@ import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.repository.ProfileRepository;
 import com.phillog.domain.profile.repository.ProfileShareRepository;
 import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
+import com.phillog.domain.symptom.repository.SymptomLogRepository;
 import com.phillog.domain.user.dto.UserMeResponse;
 import com.phillog.domain.user.dto.UserPasswordChangeRequest;
 import com.phillog.domain.user.dto.UserUpdateRequest;
@@ -37,8 +40,11 @@ public class UserService {
 	private final ProfileRepository profileRepository;
 	private final ProfileShareRepository profileShareRepository;
 	private final MedicationRepository medicationRepository;
+	private final MedicationRefillLogRepository medicationRefillLogRepository;
 	private final IntakeScheduleRepository intakeScheduleRepository;
 	private final IntakeLogRepository intakeLogRepository;
+	private final PrnIntakeLogRepository prnIntakeLogRepository;
+	private final SymptomLogRepository symptomLogRepository;
 	private final PushSubscriptionRepository pushSubscriptionRepository;
 	private final NotificationLogRepository notificationLogRepository;
 	private final ApplicationEventPublisher applicationEventPublisher;
@@ -108,9 +114,15 @@ public class UserService {
 		List<Profile> ownedProfiles = profileRepository.findByOwnerUserIdOrderByIdAsc(userId);
 
 		intakeLogRepository.clearCheckedByUserId(userId);
+		prnIntakeLogRepository.clearCheckedByUserId(userId);
+		medicationRefillLogRepository.clearRecordedByUserId(userId);
+		symptomLogRepository.clearRecordedByUserId(userId);
 
 		for (Profile ownedProfile : ownedProfiles) {
 			Long ownedProfileId = ownedProfile.getId();
+			symptomLogRepository.deleteByProfileId(ownedProfileId);
+			prnIntakeLogRepository.deleteByProfileId(ownedProfileId);
+			medicationRefillLogRepository.deleteByProfileId(ownedProfileId);
 			intakeLogRepository.deleteByProfileId(ownedProfileId);
 			intakeScheduleRepository.deleteByProfileId(ownedProfileId);
 			medicationRepository.deleteByProfileId(ownedProfileId);
