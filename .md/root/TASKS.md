@@ -23,19 +23,49 @@
 
 ### [DEV]
 
-(현재 대기 중인 DEV 작업 없음)
+- [ ] `TASK-P11-DEV-01` `F4` 병원·약국 제출용 통합 복약 요약 리포트 API (`GET /api/v1/profiles/{profileId}/reports/medical-summary`) 구현
+  - **Phase**: Phase 11 | **담당**: DEV | **우선순위**: P1
+  - **목표**: `SRS.md` v1.7.0(`5.13` 2절) 및 `API_SPEC.md` v1.7.0(`13.1`) 계약에 따라 진료·약국 상담 시 제출할 수 있는 통합 복약 요약 리포트 API를 구현한다(DB 스키마 변경 없음).
+  - **주요 구현 항목**:
+    1. `GET /api/v1/profiles/{profileId}/reports/medical-summary?days=30`(`days`: `1`~`365`, 범위 이탈 시 `400 COMMON_INVALID_INPUT`, `VIEWER` 이상 권한) 컨트롤러·서비스·응답 DTO 구현.
+    2. 대상자 기본 정보(`birthDate`·만 나이·`pregnantOrNursing`·`allergyMemo`), 활성 약물 목록(주성분·스케줄 요약 문자열·`daysRemaining`·`warnings`), 중복 제거된 전체 DUR/알레르기 경고 및 `consultationNotice`, 기간별 정기 순응도 요약, 기간별 PRN 요약(`totalPrnCount`, 약물별 횟수·`safetyOverrideCount`·`lastTakenAt`), 최근 이상반응·증상 메모(최신순 최대 50건)를 N+1 없이 집계 반환.
+  - **완료 기준 (DoD)**:
+    - 단위/통합 테스트(빈 프로필·만성질환 복합 프로필·DUR 교차경고 중복 제거·PRN/이상반응 집계·`days` 경계·RBAC) 작성 및 `./gradlew clean check` 100% 통과(Checkstyle 0건).
+
+- [ ] `TASK-P11-DEV-02` `F10` 복약 스트릭·취약 시간대 인사이트 API (`GET .../statistics/insights`) 및 `F12` 복약 이력 CSV/JSON 백업 내보내기 API (`GET .../intake-logs/export`) 구현
+  - **Phase**: Phase 11 | **담당**: DEV | **우선순위**: P1
+  - **목표**: `SRS.md` v1.7.0(`5.13` 3~4절) 및 `API_SPEC.md` v1.7.0(`13.2`~`13.3`) 계약에 따라 행동 인사이트 분석과 CSV/JSON 백업 다운로드 기능을 구현한다.
+  - **주요 구현 항목**:
+    1. `GET /api/v1/profiles/{profileId}/statistics/insights?startDate=&endDate=`(`VIEWER` 이상, 기본 최근 30일, 최대 365일): `currentStreakDays`(오늘 진행 중 미완료 시 어제부터 역산, 오늘 100% 완료 시 오늘 포함), `longestStreakDays`, 슬롯별(`MORNING`/`LUNCH`/`DINNER`/`BEDTIME`/`OTHER`) 순응도·누락률 및 `weakestTimeSlot` 산출.
+    2. `GET /api/v1/profiles/{profileId}/intake-logs/export?startDate=&endDate=&format=csv|json&includePrn=true&bom=true`(`VIEWER` 이상, `startDate <= endDate`, 최대 `366`일):
+       - `csv`: `Content-Type: text/csv; charset=UTF-8`, `Content-Disposition: attachment`, `bom=true` 시 UTF-8 BOM(`\uFEFF`) 포함, CSV Injection(`=`, `+`, `-`, `@`, `\t`, `\r` 선두 `'` 이스케이프) 및 RFC 4180 따옴표 이스케이프 적용.
+       - `json`: `Content-Type: application/json; charset=UTF-8`, `Content-Disposition: attachment` + 표준 `ApiResponse<IntakeExportResponse>` 반환.
+  - **완료 기준 (DoD)**:
+    - 스트릭 경계(오늘 진행 중/완료·기록 없는 날·최장 스트릭), `weakestTimeSlot` 동률 처리, CSV BOM/CSV Injection/특수문자 이스케이프, JSON Export, `includePrn=false`, `366`일 초과 `400`, RBAC 테스트 작성 및 `./gradlew clean check` 100% 통과.
 
 ### [QA / DevOps]
 
-(현재 대기 중인 QA / DevOps 작업 없음)
+- [ ] `TASK-P11-QA-01` Phase 11 진료 요약 리포트·스트릭/취약 시간대 인사이트·CSV/JSON 백업 내보내기 통합 E2E QA 검증
+  - **Phase**: Phase 11 | **담당**: QA / DevOps | **우선순위**: P1
+  - **목표**: `TASK-P11-DEV-01`~`DEV-02` 구현물을 `SRS.md`/`API_SPEC.md` v1.7.0 계약과 대조하고 독립 E2E 통합 테스트·전체 회귀·실서버 스모크 검증을 완료한 뒤 `FEATURES.md`를 갱신한다.
+  - **주요 검증 항목**:
+    1. `Phase11QaEndToEndVerificationTest` 신설: 진료 리포트 교차 집계(활성 약물·DUR·PRN·이상반응·`days` 경계), 스트릭/취약 시간대(비-KST 타임존·오늘 미완료 경계), CSV/JSON Export(UTF-8 BOM 바이트 검증·CSV Injection 페이로드 방어·`includePrn`·`366`일 경계·RBAC) 검증.
+    2. `./gradlew clean check jacocoTestReport --no-daemon` 100% 통과(Checkstyle 0건) 및 로컬 PostgreSQL 18 + Redis `prod` 프로파일 실 API 스모크 검증 후 `FEATURES.md` 갱신.
 
 ### [PM]
 
-(현재 대기 중인 작업 없음)
+- [ ] `TASK-P11-PM-02` Phase 11 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
+  - **Phase**: Phase 11 | **담당**: PM | **우선순위**: P1
+  - **목표**: `TASK-P11-DEV-01`~`DEV-02`, `TASK-P11-QA-01` 완료 산출물과 명세-구현 정합성(60개 API, 30개 `ErrorCode`)을 최종 검수하고, `API_SPEC.md` 구현 완료 상태 현행화·`README.md`/`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*` 최종 동기화를 완료한다.
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P11-PM-01` Phase 11(`F4` 진료 요약 리포트 · `F10` 스트릭/취약 시간대 인사이트 · `F12` CSV/JSON 백업 내보내기) `SRS.md`/`API_SPEC.md` v1.7.0 개정, WBS 할당 및 프론트엔드 문서 동기화 (완료일: 2026-11-19)
+  - 핵심 결과: Phase 10 최종 검수본을 `main`/`origin/main`(`77e6500`)에 최신 동기화하고, Phase 11(병원·약국 제출용 복약 요약 리포트, 복약 스트릭·취약 시간대 패턴 인사이트, CSV/JSON 백업 내보내기 — DB 스키마 무변경)을 `SRS.md`/`API_SPEC.md` v1.7.0(60개 API, 30개 `ErrorCode`)에 확정 반영한 뒤 WBS 4건(`DEV-01~02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
+  - 검증 범위: 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_11.md` 보관·`Recent Completions` 5건 제한 및 제품 소스 코드 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_11.md](archive/TASKS_PHASE_11.md)
 
 - [x] `TASK-P10-PM-02` Phase 10 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
   - 핵심 결과: `TASK-P10-DEV-01`~`DEV-03` 및 `TASK-P10-QA-01` 완료 산출물과 명세-구현 정합성(57개 API, 30개 표준 `ErrorCode`, Flyway `V3`, PRN 안전 가드·리필/소진 D-Day·이상반응 메모·회원탈퇴 FK 정리)을 최종 검수하고, `API_SPEC.md`·`FEATURES.md`·`README.md` 릴리스 반영 및 `front/.md/docs/*` 3종 최종 동기화를 완료함.
@@ -57,11 +87,6 @@
   - 검증 범위: `MedicationDepletionCalculatorTest`, `MedicationRefillServiceTest`, `Phase10PrnRefillSymptomIntegrationTest` 및 `.\gradlew.bat clean check --no-daemon` 전체 65개 클래스 / 296개 테스트 100% 통과(Checkstyle 0건, UTF-8 무결성 확인).
   - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
 
-- [x] `TASK-P10-DEV-01` Flyway `V3` 마이그레이션, `Medication` PRN/소진예측 필드 확장 및 `F1` 필요시 복용(`PrnIntakeLog`·안전 가드) 구현 (완료일: 2026-11-19)
-  - 핵심 결과: `V3__phase10_prn_refill_symptom.sql` 단일 마이그레이션, `ErrorCode` 4종 추가(총 30종), `Medication` PRN/알림 필드 4종 및 DTO 하위 호환 확장, `PrnIntakeLog` CRUD(`POST`/`GET`/`DELETE /api/v1/profiles/{profileId}/intake-logs/prn`, 비-PRN `400`, 최소 간격·1일 최대 횟수 안전 가드 `409`/`force=true`, 수량 차감/복원, `AFTER_COMMIT` `CAREGIVER_TAKEN_ALERT`)를 구현함.
-  - 검증 범위: `PrnIntakeLogServiceTest`, `GlobalExceptionHandlerTest`(30종), `Phase10PrnRefillSymptomIntegrationTest` 및 `.\gradlew.bat clean check --no-daemon` 전체 65개 클래스 / 296개 테스트 100% 통과(Checkstyle 0건, UTF-8 무결성 확인).
-  - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
-
 ---
 
 ## 4. Phase Archives (Phase별 보관 목록)
@@ -76,3 +101,4 @@
 - [Phase 08 완료 보관 기록 (TASKS_PHASE_08.md)](archive/TASKS_PHASE_08.md)
 - [Phase 09 완료 보관 기록 (TASKS_PHASE_09.md)](archive/TASKS_PHASE_09.md)
 - [Phase 10 완료 보관 기록 (TASKS_PHASE_10.md)](archive/TASKS_PHASE_10.md)
+- [Phase 11 완료 보관 기록 (TASKS_PHASE_11.md)](archive/TASKS_PHASE_11.md)

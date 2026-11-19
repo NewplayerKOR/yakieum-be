@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v1.6.0 (Phase 10 PRN 필요시 복용 · 약물 리필/소진 D-Day 예측 · 복약 이상반응·증상 메모 포함)
+- **문서 버전**: v1.7.0 (Phase 11 병원·약국용 복약 요약 리포트 · 복약 스트릭/취약 시간대 인사이트 · CSV/JSON 백업 내보내기 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~10 전체 **57개 엔드포인트**, **30개 표준 `ErrorCode`** 및 Phase 10 신규 사양(필요시 복용 PRN·안전 가드 `409`/`force=true`, 약물 리필·활성 스케줄 기반 소진 예정일 D-Day 예측·`09:00 KST` `LOW_STOCK_ALERT`, 복약 이상반응·증상 메모 `SymptomLog` CRUD, 회원탈퇴 Phase 10 FK 연쇄 정리 및 Flyway `V3__phase10_prn_refill_symptom.sql` 마이그레이션 포함)은 백엔드 구현(`TASK-P10-DEV-01`~`DEV-03`) 및 독립 QA·실 PostgreSQL 18 Flyway `V3` 검증(`TASK-P10-QA-01`, 전체 66개 클래스 / 299개 테스트 통과, Checkstyle 0건, JaCoCo Line 92.15%)이 완료되어 서버에 반영된 상태다 (`TASK-P10-PM-02` 최종 검수 완료).
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~10 전체 **57개 엔드포인트** 및 **30개 표준 `ErrorCode`**는 백엔드 구현 및 독립 QA·실 PostgreSQL 18 Flyway `V3` 검증(`66개 클래스 / 299개 테스트 통과`, Checkstyle 0건, JaCoCo Line 92.15%)이 완료되어 서버에 반영된 상태다. **Phase 11 신규 사양(3개 엔드포인트: `GET /api/v1/profiles/{profileId}/reports/medical-summary`, `GET /api/v1/profiles/{profileId}/statistics/insights`, `GET /api/v1/profiles/{profileId}/intake-logs/export` 포함 총 60개 엔드포인트·30개 `ErrorCode`)은 `TASK-P11-PM-01`에서 사전 확정된 계약 명세이며, `TASK-P11-DEV-01`~`DEV-02` 및 `TASK-P11-QA-01` 구현·검증 예정**이다.
 
 ---
 
@@ -162,8 +162,11 @@
 | **IntakeLog** | `POST` | `/api/v1/profiles/{profileId}/intake-logs/prn` | `EDITOR` 이상 | (Phase 10 신규) 필요시 복용(PRN) 기록 및 최소 간격·1일 최대 횟수 안전 가드 |
 | **IntakeLog** | `GET` | `/api/v1/profiles/{profileId}/intake-logs/prn` | `VIEWER` 이상 | (Phase 10 신규) 필요시 복용(PRN) 이력 조회 (`startDate`~`endDate`) |
 | **IntakeLog** | `DELETE` | `/api/v1/profiles/{profileId}/intake-logs/prn/{prnLogId}` | `EDITOR` 이상 | (Phase 10 신규) 필요시 복용(PRN) 기록 삭제 및 잔여 수량 복원 |
+| **IntakeLog** | `GET` | `/api/v1/profiles/{profileId}/intake-logs/export` | `VIEWER` 이상 | (Phase 11 신규) 복약 이력 CSV/JSON 백업 다운로드 (`includePrn`, UTF-8 BOM 지원) |
 | **Statistics** | `GET` | `/api/v1/profiles/{profileId}/intake-logs/calendar` | `VIEWER` 이상 | 월간 복약 캘린더 일자별 달성 현황 요약 조회 |
 | **Statistics** | `GET` | `/api/v1/profiles/{profileId}/statistics/adherence` | `VIEWER` 이상 | 기간별 전체 및 약물별 복약 순응도 통계 리포트 (`groupName` 포함) |
+| **Statistics** | `GET` | `/api/v1/profiles/{profileId}/statistics/insights` | `VIEWER` 이상 | (Phase 11 신규) 복약 스트릭(연속 달성일) 및 시간대별 취약 패턴 인사이트 조회 |
+| **Report** | `GET` | `/api/v1/profiles/{profileId}/reports/medical-summary` | `VIEWER` 이상 | (Phase 11 신규) 병원·약국 제출용 통합 복약 요약 리포트 조회 |
 | **Notification** | `POST` | `/api/v1/notifications/subscriptions` | Authenticated | PWA Web Push 구독 정보 등록 |
 | **Notification** | `DELETE` | `/api/v1/notifications/subscriptions` | Authenticated | PWA Web Push 구독 해제 |
 | **Notification** | `GET` | `/api/v1/notifications/preferences` | Authenticated | (Phase 09 신규) 알림 세부 수신 설정 및 방해 금지 시간 조회 |
@@ -1645,3 +1648,152 @@
 - **권한**: `EDITOR` 이상
 - **설명**: 미존재/타 프로필 `404 SYMPTOM_LOG_NOT_FOUND`.
 - **Response (`200 OK`)**: `"data": null`
+
+---
+
+## 13. Medical Report · Insights · Export API (Phase 11 신규)
+
+### 13.1 (Phase 11 신규) 병원·약국 제출용 통합 복약 요약 리포트 (`GET /api/v1/profiles/{profileId}/reports/medical-summary`)
+- **권한**: `VIEWER` 이상
+- **Query Parameters**:
+  - `days` (`int`, 선택, 기본값 `30`, 허용 범위 `1`~`365`; 범위 이탈 시 `400 COMMON_INVALID_INPUT`)
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "병원·약국 제출용 복약 요약 리포트를 조회했습니다.",
+  "data": {
+    "generatedAt": "2026-11-19T20:00:00+09:00",
+    "periodStartDate": "2026-10-21",
+    "periodEndDate": "2026-11-19",
+    "days": 30,
+    "patientInfo": {
+      "profileId": 12,
+      "name": "어머니",
+      "relationship": "PARENT",
+      "birthDate": "1955-03-10",
+      "age": 71,
+      "gender": "FEMALE",
+      "pregnantOrNursing": false,
+      "allergyMemo": "페니실린 알레르기"
+    },
+    "activeMedications": [
+      {
+        "medicationId": 201,
+        "displayName": "혈압약",
+        "groupName": "고혈압",
+        "mainIngredient": "암로디핀베실산염",
+        "dosageAmount": 1.00,
+        "dosageUnit": "TABLET",
+        "prn": false,
+        "remainingQuantity": 20.00,
+        "daysRemaining": 20,
+        "scheduleSummaries": ["아침 식후 30분 (08:30)"],
+        "warnings": []
+      }
+    ],
+    "durWarnings": [
+      {
+        "severity": "WARNING",
+        "warningType": "ELDERLY_CAUTION",
+        "message": "고령자 주의 성분입니다. 복용 전 담당 의사 또는 약사와 반드시 상담하세요.",
+        "relatedMedicationNames": ["혈압약"]
+      }
+    ],
+    "consultationNotice": "복용 중인 의약품에 주의·금기 항목이 포함되어 있습니다. 진료 시 담당 의사 또는 약사에게 본 요약 정보를 제시하고 상담하세요.",
+    "adherenceSummary": {
+      "totalCount": 60,
+      "takenCount": 54,
+      "missedCount": 4,
+      "skippedCount": 2,
+      "adherenceRate": 90.0
+    },
+    "recentPrnSummary": {
+      "totalPrnCount": 3,
+      "byMedication": [
+        {
+          "medicationId": 205,
+          "displayName": "타이레놀정 500mg",
+          "doseCount": 3,
+          "safetyOverrideCount": 0,
+          "lastTakenAt": "2026-11-18T14:20:00+09:00"
+        }
+      ]
+    },
+    "recentSymptoms": [
+      {
+        "symptomLogId": 5001,
+        "occurredAt": "2026-11-19T09:15:00+09:00",
+        "severity": "MILD",
+        "symptoms": ["속쓰림"],
+        "medicationName": "혈압약",
+        "memo": "식전 복용 후 약한 속쓰림"
+      }
+    ]
+  },
+  "timestamp": "2026-11-19T20:00:00+09:00"
+}
+```
+
+### 13.2 (Phase 11 신규) 복약 스트릭 및 취약 시간대 패턴 인사이트 (`GET /api/v1/profiles/{profileId}/statistics/insights`)
+- **권한**: `VIEWER` 이상
+- **Query Parameters**:
+  - `startDate` (`YYYY-MM-DD`, 선택; 생략 시 `endDate - 29일`)
+  - `endDate` (`YYYY-MM-DD`, 선택; 생략 시 사용자 `timezone` 기준 오늘; `startDate > endDate` 또는 365일 초과 시 `400 COMMON_INVALID_INPUT`)
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "복약 스트릭 및 시간대별 패턴 인사이트를 조회했습니다.",
+  "data": {
+    "profileId": 12,
+    "startDate": "2026-10-21",
+    "endDate": "2026-11-19",
+    "currentStreakDays": 5,
+    "longestStreakDays": 12,
+    "weakestTimeSlot": "DINNER",
+    "byTimeSlot": [
+      {
+        "timeSlot": "MORNING",
+        "totalCount": 30,
+        "takenCount": 29,
+        "missedCount": 1,
+        "skippedCount": 0,
+        "adherenceRate": 96.7,
+        "missRate": 3.3
+      },
+      {
+        "timeSlot": "DINNER",
+        "totalCount": 30,
+        "takenCount": 21,
+        "missedCount": 7,
+        "skippedCount": 2,
+        "adherenceRate": 70.0,
+        "missRate": 23.3
+      }
+    ]
+  },
+  "timestamp": "2026-11-19T20:00:00+09:00"
+}
+```
+
+### 13.3 (Phase 11 신규) 복약 이력 CSV/JSON 백업 내보내기 (`GET /api/v1/profiles/{profileId}/intake-logs/export`)
+- **권한**: `VIEWER` 이상
+- **Query Parameters**:
+  - `startDate` (`YYYY-MM-DD`, **필수**)
+  - `endDate` (`YYYY-MM-DD`, **필수**; `startDate <= endDate`, 최대 `366`일 초과 시 `400 COMMON_INVALID_INPUT`)
+  - `format` (`csv` | `json`, 선택, 기본값 `csv`, 대소문자 무관; 미지원 형식 `400 COMMON_INVALID_INPUT`)
+  - `includePrn` (`boolean`, 선택, 기본값 `true`)
+  - `bom` (`boolean`, 선택, 기본값 `true` — CSV 응답 시 UTF-8 BOM `\uFEFF` 포함)
+- **Response (`200 OK`)**:
+  - **`format=csv`**:
+    - `Content-Type: text/csv; charset=UTF-8`
+    - `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.csv"`
+    - 헤더 컬럼: `type,date,scheduledAt,actualTakenAt,medicationName,groupName,dosageAmount,dosageUnit,status,checkedByUserName,note`
+    - 수식 주입 문자(`=`, `+`, `-`, `@`, `\t`, `\r`) 선두 셀 `'` 이스케이프 및 RFC 4180 따옴표 적용.
+  - **`format=json`**:
+    - `Content-Type: application/json; charset=UTF-8`
+    - `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.json"`
+    - 표준 `ApiResponse<IntakeExportResponse>` (`profileId`, `startDate`, `endDate`, `includePrn`, `totalCount`, `items[]`) 반환.

@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.6.0
+- **문서 버전**: v1.7.0
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -736,6 +736,21 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
 4. **복약 이상반응·증상 메모 (`SymptomLog`, F3)**:
    - `symptom_logs` 테이블에 `profile_id`, 선택적 `medication_id`(소속 프로필 검증, 미존재 `404 MEDICATION_NOT_FOUND`), 선택적 `intake_log_id`(소속 프로필 검증, 미존재 `404 INTAKE_LOG_NOT_FOUND`), `recorded_by_user_id`, `occurred_at`, `severity`(`MILD` | `MODERATE` | `SEVERE`), `symptoms_json`(문자열 태그 배열, 최대 10개), `memo`(최대 1,000자)를 저장한다.
    - `POST`/`GET`/`PATCH`/`DELETE /api/v1/profiles/{profileId}/symptoms` CRUD를 제공하며, `GET`은 `startDate`·`endDate`·`medicationId` 필터 및 최신순(`occurredAt DESC, id DESC`) 페이지네이션을 지원한다.
+
+### 5.13 진료·약국 리포트, 행동 인사이트 및 데이터 백업 내보내기 규칙 (Phase 11 확정)
+1. **DB 스키마 무변경 원칙**:
+   - Phase 11(`F4`, `F10`, `F12`)은 기존 Phase 01~10 축적 데이터(`Profile`, `Medication`, `IntakeSchedule`, `IntakeLog`, `PrnIntakeLog`, `SymptomLog`, `DrugCache`, `DrugDurCache`)를 조합하는 순수 조회·분석·스트리밍 기능으로, 신규 테이블이나 Flyway 마이그레이션 없이 구현한다.
+2. **병원·약국 제출용 복약 요약 리포트 (`GET /api/v1/profiles/{profileId}/reports/medical-summary`, F4)**:
+   - `VIEWER` 이상 권한자가 지정 기간(`days`: 기본 `30`, 허용 `1`~`365`, 범위 이탈 시 `400 COMMON_INVALID_INPUT`) 기준으로 진료·상담에 필요한 정보를 단일 응답으로 조회한다.
+   - 포함 항목: ① 대상자 기본 정보(`birthDate`·만 나이·성별·`pregnantOrNursing`·`allergyMemo`), ② 활성 복용 약물 목록(주성분·용량·스케줄 요약 문자열·PRN 여부·잔여 일수·개별 `warnings`), ③ 활성 약물 전체의 중복 제거된 DUR/알레르기 경고 요약 및 `consultationNotice`, ④ 기간 내 정기 복약 순응도 요약, ⑤ 기간 내 PRN 복용 요약(총 횟수 및 약물별 횟수·최근 복용 시각·`safetyOverrideCount`), ⑥ 기간 내 이상반응·증상 메모(최신순 최대 50건).
+3. **복약 스트릭 및 취약 시간대 패턴 인사이트 (`GET /api/v1/profiles/{profileId}/statistics/insights`, F10)**:
+   - `VIEWER` 이상 권한자가 기간(`startDate`~`endDate`, 생략 시 사용자 `timezone` 기준 최근 30일, 최대 365일)의 행동 패턴을 분석한다.
+   - **연속 달성일(Streak)**: 정기 복약 기록이 1건 이상 존재하고 `takenCount == totalCount`(100% 달성)인 날짜를 달성일로 정의한다. `currentStreakDays`는 기준 종료일(오늘이 아직 진행 중이고 미완료인 경우 어제부터 역산, 오늘 이미 100% 달성 시 오늘 포함 역산) 기준 연속 달성일이며, `longestStreakDays`는 조회 기간 내 최장 연속 달성일이다.
+   - **시간대 슬롯별 패턴(`byTimeSlot`)**: `IntakeSchedule.timeSlot`(`MORNING`/`LUNCH`/`DINNER`/`BEDTIME`) 또는 비슬롯 스케줄(`OTHER`)별로 `totalCount`, `takenCount`, `missedCount`, `skippedCount`, `adherenceRate`, `missRate`를 집계하고, 기록이 1건 이상인 슬롯 중 `adherenceRate`가 가장 낮은(동률 시 `missedCount` 높은 순) 슬롯을 `weakestTimeSlot`으로 반환한다.
+4. **복약 이력 CSV/JSON 백업 내보내기 (`GET /api/v1/profiles/{profileId}/intake-logs/export`, F12)**:
+   - `VIEWER` 이상 권한자가 `startDate`·`endDate`(필수, `startDate <= endDate`, 최대 `366`일 초과 시 `400 COMMON_INVALID_INPUT`), `format`(`csv` | `json`, 기본 `csv`), `includePrn`(기본 `true`), `bom`(CSV 전용, 기본 `true`) 파라미터로 정기 및 PRN 복약 이력을 다운로드한다.
+   - `format=csv` 응답은 `Content-Type: text/csv; charset=UTF-8`, `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.csv"` 헤더를 설정하며, `bom=true` 시 UTF-8 BOM(`\uFEFF`)을 선두에 포함해 Excel 한글 깨짐을 방지하고, 수식 주입 문자(`=`, `+`, `-`, `@`, `\t`, `\r`)로 시작하는 텍스트 셀은 선두 `'` 이스케이프 및 RFC 4180 따옴표 규칙으로 CSV Injection을 방어한다.
+   - `format=json` 응답은 `Content-Type: application/json; charset=UTF-8` 및 `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.json"` 헤더와 함께 표준 `ApiResponse<IntakeExportResponse>` 형식으로 반환한다.
 
 ---
 
