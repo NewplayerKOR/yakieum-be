@@ -146,21 +146,6 @@ public class SecurityConfig {
 	}
 
 	@Bean
-	public CorsConfigurationSource corsConfigurationSource(CorsProperties corsProperties) {
-		CorsConfiguration configuration = new CorsConfiguration();
-		configuration.setAllowedOrigins(corsProperties.resolvedAllowedOrigins());
-		configuration.setAllowedMethods(ALLOWED_CORS_METHODS);
-		configuration.setAllowedHeaders(ALLOWED_CORS_HEADERS);
-		configuration.setExposedHeaders(EXPOSED_CORS_HEADERS);
-		configuration.setAllowCredentials(true);
-		configuration.setMaxAge(corsProperties.resolvedMaxAgeSeconds());
-
-		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-		source.registerCorsConfiguration("/**", configuration);
-		return source;
-	}
-
-	@Bean
 	public PasswordEncoder passwordEncoder() {
 		return new BCryptPasswordEncoder();
 	}
