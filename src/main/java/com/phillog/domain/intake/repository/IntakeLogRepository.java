@@ -153,6 +153,36 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 	@Query("""
 			SELECT l
 			FROM IntakeLog l
+			JOIN FETCH l.schedule s
+			WHERE l.profile.id = :profileId
+			  AND l.scheduledDate BETWEEN :startDate AND :endDate
+			ORDER BY l.scheduledDate ASC, l.scheduledDateTime ASC, l.id ASC
+			""")
+	List<IntakeLog> findAllWithScheduleByProfileIdAndScheduledDateBetween(
+			@Param("profileId") Long profileId,
+			@Param("startDate") LocalDate startDate,
+			@Param("endDate") LocalDate endDate
+	);
+
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			JOIN FETCH l.medication m
+			JOIN FETCH l.schedule s
+			LEFT JOIN FETCH l.checkedByUser u
+			WHERE l.profile.id = :profileId
+			  AND l.scheduledDate BETWEEN :startDate AND :endDate
+			ORDER BY l.scheduledDate ASC, l.scheduledDateTime ASC, l.id ASC
+			""")
+	List<IntakeLog> findAllWithDetailsByProfileIdAndScheduledDateBetween(
+			@Param("profileId") Long profileId,
+			@Param("startDate") LocalDate startDate,
+			@Param("endDate") LocalDate endDate
+	);
+
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
 			JOIN FETCH l.profile p
 			JOIN FETCH l.schedule s
 			WHERE l.profile.id IN :profileIds

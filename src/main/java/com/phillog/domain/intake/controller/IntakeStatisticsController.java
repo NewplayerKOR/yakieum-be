@@ -1,6 +1,7 @@
 package com.phillog.domain.intake.controller;
 
 import com.phillog.domain.intake.dto.AdherenceStatisticsResponse;
+import com.phillog.domain.intake.dto.IntakeInsightsResponse;
 import com.phillog.domain.intake.service.IntakeStatisticsService;
 import com.phillog.global.common.ApiResponse;
 import com.phillog.global.security.CustomUserPrincipal;
@@ -42,5 +43,26 @@ public class IntakeStatisticsController {
 				endDate
 		);
 		return ResponseEntity.ok(ApiResponse.ok("조회 성공", response));
+	}
+
+	/**
+	 * 복약 스트릭 및 취약 시간대 패턴 인사이트 조회 (GET /api/v1/profiles/{profileId}/statistics/insights?startDate=...&endDate=...).
+	 */
+	@GetMapping("/insights")
+	public ResponseEntity<ApiResponse<IntakeInsightsResponse>> getInsights(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@RequestParam(value = "startDate", required = false)
+			@DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+			@RequestParam(value = "endDate", required = false)
+			@DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate
+	) {
+		IntakeInsightsResponse response = intakeStatisticsService.getInsights(
+				principal.userId(),
+				profileId,
+				startDate,
+				endDate
+		);
+		return ResponseEntity.ok(ApiResponse.ok("복약 스트릭 및 시간대별 패턴 인사이트를 조회했습니다.", response));
 	}
 }
