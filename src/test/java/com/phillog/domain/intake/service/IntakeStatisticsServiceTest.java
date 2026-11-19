@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.phillog.domain.intake.dto.AdherenceStatisticsResponse;
 import com.phillog.domain.intake.dto.DailyCalendarBadge;
+import com.phillog.domain.intake.dto.IntakeInsightsResponse;
 import com.phillog.domain.intake.dto.MonthlyCalendarDayResponse;
 import com.phillog.domain.intake.dto.MonthlyIntakeCalendarResponse;
 import com.phillog.domain.intake.entity.IntakeLog;
@@ -30,6 +31,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -188,9 +190,97 @@ class IntakeStatisticsServiceTest {
 				.isEqualTo(ErrorCode.COMMON_INVALID_INPUT);
 	}
 
+	@Test
+	@DisplayName("인사이트 조회 시 오늘 미완료 경계(어제부터 역산), 기록 없는 날 끊김, 최장 스트릭 및 취약 슬롯 동률 기준을 정확히 산출한다")
+	void getInsightsCalculatesStreaksAndWeakestTimeSlotWithTieBreaker() {
+		LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+		LocalDate start = today.minusDays(6);
+
+		IntakeSchedule dinnerSchedule = IntakeSchedule.builder()
+				.profile(profile).medication(medA)
+				.scheduleType(ScheduleType.TIME_SLOT).timeSlot(TimeSlot.DINNER)
+				.mealTiming(MealTiming.AFTER_MEAL).plannedTime(LocalTime.of(19, 0))
+				.startDate(start).build();
+		IntakeSchedule otherSchedule = IntakeSchedule.builder()
+				.profile(profile).medication(medB)
+				.scheduleType(ScheduleType.INTERVAL_HOURS).timeSlot(null)
+				.mealTiming(MealTiming.ANYTIME).plannedTime(LocalTime.of(10, 0))
+				.intervalHours(12).startDate(start).build();
+
+		// D-6, D-5, D-4: 3일 연속 100% 달성 (longest = 3)
+		// D-3: 기록 없음 (끊김)
+		// D-2, D-1: 2일 연속 100% 달성
+		// today: PENDING (진행 중 미완료 → 어제부터 역산하여 currentStreakDays = 2)
+		// DINNER: 1 TAKEN, 1 MISSED (adherence 50.0, missed 1)
+		// OTHER: 1 TAKEN, 1 SKIPPED (adherence 50.0, missed 0) → 동률 시 missedCount 높은 DINNER가 weakestTimeSlot
+		List<IntakeLog> logs = List.of(
+				createLogWithSchedule(today.minusDays(6), schedule, medA, IntakeStatus.TAKEN),
+				createLogWithSchedule(today.minusDays(5), schedule, medA, IntakeStatus.TAKEN),
+				createLogWithSchedule(today.minusDays(4), schedule, medA, IntakeStatus.TAKEN),
+				createLogWithSchedule(today.minusDays(2), dinnerSchedule, medA, IntakeStatus.TAKEN),
+				createLogWithSchedule(today.minusDays(1), otherSchedule, medB, IntakeStatus.TAKEN),
+				createLogWithSchedule(today, dinnerSchedule, medA, IntakeStatus.MISSED),
+				createLogWithSchedule(today, otherSchedule, medB, IntakeStatus.SKIPPED)
+		);
+
+		when(intakeLogRepository.findAllWithScheduleByProfileIdAndScheduledDateBetween(12L, start, today))
+				.thenReturn(logs);
+
+		IntakeInsightsResponse insights = statisticsService.getInsights(1L, 12L, start, today);
+
+		assertThat(insights.currentStreakDays()).isEqualTo(2);
+		assertThat(insights.longestStreakDays()).isEqualTo(3);
+		assertThat(insights.weakestTimeSlot()).isEqualTo("DINNER");
+		assertThat(insights.byTimeSlot()).extracting("timeSlot")
+				.containsExactly("MORNING", "DINNER", "OTHER");
+	}
+
+	@Test
+	@DisplayName("오늘 모든 복약이 100% 완료된 경우 오늘을 포함하여 currentStreakDays를 역산한다")
+	void getInsightsIncludesTodayWhenFullyCompleted() {
+		LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+		LocalDate start = today.minusDays(2);
+
+		List<IntakeLog> logs = List.of(
+				createLog(today.minusDays(2), medA, IntakeStatus.TAKEN),
+				createLog(today.minusDays(1), medA, IntakeStatus.TAKEN),
+				createLog(today, medA, IntakeStatus.TAKEN)
+		);
+
+		when(intakeLogRepository.findAllWithScheduleByProfileIdAndScheduledDateBetween(12L, start, today))
+				.thenReturn(logs);
+
+		IntakeInsightsResponse insights = statisticsService.getInsights(1L, 12L, start, today);
+
+		assertThat(insights.currentStreakDays()).isEqualTo(3);
+		assertThat(insights.longestStreakDays()).isEqualTo(3);
+		assertThat(insights.weakestTimeSlot()).isEqualTo("MORNING");
+	}
+
+	@Test
+	@DisplayName("인사이트 조회 기간이 365일을 초과하면 400 COMMON_INVALID_INPUT을 반환한다")
+	void getInsightsRejectsRangeOver365Days() {
+		LocalDate start = LocalDate.of(2025, 11, 1);
+		LocalDate end = start.plusDays(365);
+
+		assertThatThrownBy(() -> statisticsService.getInsights(1L, 12L, start, end))
+				.isInstanceOf(BusinessException.class)
+				.extracting("errorCode")
+				.isEqualTo(ErrorCode.COMMON_INVALID_INPUT);
+	}
+
 	private IntakeLog createLog(LocalDate date, Medication medication, IntakeStatus status) {
+		return createLogWithSchedule(date, schedule, medication, status);
+	}
+
+	private IntakeLog createLogWithSchedule(
+			LocalDate date,
+			IntakeSchedule targetSchedule,
+			Medication medication,
+			IntakeStatus status
+	) {
 		return IntakeLog.builder()
-				.schedule(schedule)
+				.schedule(targetSchedule)
 				.profile(profile)
 				.medication(medication)
 				.scheduledDate(date)
