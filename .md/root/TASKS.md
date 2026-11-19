@@ -23,19 +23,60 @@
 
 ### [DEV]
 
-(현재 대기 중인 DEV 작업 없음)
+- [ ] `TASK-P10-DEV-01` Flyway `V3` 마이그레이션, `Medication` PRN/소진예측 필드 확장 및 `F1` 필요시 복용(`PrnIntakeLog`·안전 가드) 구현
+  - **Phase**: Phase 10 | **담당**: DEV | **우선순위**: P1
+  - **목표**: `SRS.md` v1.6.0(`5.12` 1~2절) 및 `API_SPEC.md` v1.6.0(`12.1`~`12.3`) 계약에 따라 Flyway `V3` 스키마와 PRN 필요시 복용 기능을 구현한다.
+  - **주요 구현 항목**:
+    1. `src/main/resources/db/migration/V3__phase10_prn_refill_symptom.sql` 작성(`medications` 컬럼 4종 추가 + `prn_intake_logs`, `medication_refill_logs`, `symptom_logs` 테이블 및 인덱스 생성).
+    2. `ErrorCode` 4종 추가(`MEDICATION_NOT_PRN`, `PRN_SAFETY_GUARD_TRIGGERED`, `PRN_INTAKE_LOG_NOT_FOUND`, `SYMPTOM_LOG_NOT_FOUND` — 총 30종).
+    3. `Medication` 엔티티에 `prn`(`@ColumnDefault("false")`), `minIntervalHours`, `maxDailyDoses`, `lastLowStockAlertDate` 추가 및 등록/수정 요청·응답 DTO 하위 호환 확장.
+    4. `PrnIntakeLog` 엔티티·Repository·Service·Controller 구현: `POST /api/v1/profiles/{profileId}/intake-logs/prn`(`prn=false` `400`, 최소 간격/1일 최대 횟수 위반 시 `force=false` `409 PRN_SAFETY_GUARD_TRIGGERED` / `force=true` `safetyOverride=true`, 수량 차감, `AFTER_COMMIT` `CAREGIVER_TAKEN_ALERT`), `GET .../prn`, `DELETE .../prn/{prnLogId}`(수량 복원).
+  - **완료 기준 (DoD)**:
+    - 단위/통합 테스트(PRN 안전 가드 `409`/`force=true`, 비-PRN 차단 `400`, 수량 차감/복원, RBAC, 대리 복약 알림) 작성 및 `./gradlew clean check` 100% 통과(Checkstyle 0건).
+
+- [ ] `TASK-P10-DEV-02` `F2` 약물 리필(`MedicationRefillLog`), 소진 예정일(D-Day) 예측 및 `09:00 KST` `LOW_STOCK_ALERT` 스케줄러 구현
+  - **Phase**: Phase 10 | **담당**: DEV | **우선순위**: P1
+  - **목표**: `SRS.md` v1.6.0(`5.12` 3절) 및 `API_SPEC.md` v1.6.0(`12.4`~`12.5`) 계약에 따라 리필 등록/이력 조회, 소진 D-Day 예측 및 소진 임박 알림을 구현한다.
+  - **주요 구현 항목**:
+    1. `MedicationRefillLog` 엔티티·Repository·Service·Controller 구현: `POST /api/v1/profiles/{profileId}/medications/{medicationId}/refill`(`remainingQuantity` 가산, `updateTotalQuantity` 선택 가산, `lastLowStockAlertDate = null` 리셋) 및 `GET .../refills`.
+    2. 활성 정기 스케줄 기반 `estimatedDailyConsumption`, `daysRemaining`, `estimatedDepletionDate` 산출 로직 구현 및 `MedicationResponse` 전파(N+1 방지 배치 조회 적용).
+    3. `IntakeReminderScheduler`에 매일 `09:00 KST` Redis 분산 락 기반 `LOW_STOCK_ALERT` 배치 추가(`active=true, prn=false, lastLowStockAlertDate != today` 중 `daysRemaining <= 3 || lowStockWarning` 대상 → `AFTER_COMMIT` Web Push + 인앱 알림 발송 및 `lastLowStockAlertDate` 갱신).
+  - **완료 기준 (DoD)**:
+    - 리필 수량/이력, 스케줄 유형별(요일 마스크·간격) D-Day 산출, `LOW_STOCK_ALERT` 중복 방지·`receiveLowStockAlert` 토글 필터링 테스트 작성 및 `./gradlew clean check` 100% 통과.
+
+- [ ] `TASK-P10-DEV-03` `F3` 복약 이상반응·증상 메모(`SymptomLog` CRUD) 및 회원탈퇴 Phase 10 FK 연쇄 정리 구현
+  - **Phase**: Phase 10 | **담당**: DEV | **우선순위**: P1
+  - **목표**: `SRS.md` v1.6.0(`5.12` 1·4절) 및 `API_SPEC.md` v1.6.0(`12.6`~`12.9`) 계약에 따라 이상반응·증상 메모 CRUD와 회원탈퇴 연쇄 정리를 완성한다.
+  - **주요 구현 항목**:
+    1. `SymptomSeverity`(`MILD`, `MODERATE`, `SEVERE`), `SymptomLog` 엔티티(`@JdbcTypeCode(SqlTypes.JSON)` `symptoms`), Repository·Service·Controller 구현: `POST`/`GET`(기간·약물 필터, 페이징)/`PATCH`/`DELETE /api/v1/profiles/{profileId}/symptoms`.
+    2. 선택적 `medicationId`·`intakeLogId` 소속 프로필 검증(`404`) 및 RBAC(`VIEWER` 쓰기 `403`) 적용.
+    3. `UserService.withdrawMe()`에 타인 프로필 `prn_intake_logs.checked_by_user_id`·`medication_refill_logs.recorded_by_user_id`·`symptom_logs.recorded_by_user_id` `NULL` 해제 및 소유 프로필 `symptom_logs` → `prn_intake_logs` → `medication_refill_logs` 선행 삭제 반영.
+  - **완료 기준 (DoD)**:
+    - 이상반응 CRUD·필터·소속 검증, Phase 10 3개 테이블 데이터 보유 상태에서 회원탈퇴(본인 데이터 삭제 + 타인 프로필 이력 보존) 통합 테스트 작성 및 `./gradlew clean check` 100% 통과.
 
 ### [QA / DevOps]
 
-(현재 대기 중인 QA / DevOps 작업 없음)
+- [ ] `TASK-P10-QA-01` Phase 10 PRN·리필/소진 D-Day·이상반응 메모·회원탈퇴 FK 및 Flyway `V3` 통합 E2E QA 검증
+  - **Phase**: Phase 10 | **담당**: QA / DevOps | **우선순위**: P1
+  - **목표**: `TASK-P10-DEV-01`~`DEV-03` 구현물을 `SRS.md`/`API_SPEC.md` v1.6.0 계약과 대조하고 전체 회귀 및 실 PostgreSQL 18 Flyway `V3`(`prod` `ddl-auto: validate`)를 검증한다.
+  - **주요 검증 항목**:
+    1. PRN 안전 가드(`minIntervalHours`·`maxDailyDoses` `409`/`force=true`), 리필·D-Day 예측·`LOW_STOCK_ALERT` 중복 방지 및 인앱 알림 연동, 이상반응 CRUD·RBAC, 회원탈퇴 FK 정리 E2E 테스트 신설 및 `./gradlew clean check jacocoTestReport --no-daemon` 100% 통과.
+    2. 로컬 PostgreSQL 18 신규 DB(`V1`~`V3`) 및 기존 `phillog` DB(`V3` 증분 적용) 모두 `prod` `ddl-auto: validate` 기동·라이브 스모크 검증 후 `FEATURES.md` 갱신.
 
 ### [PM]
 
-(현재 대기 중인 작업 없음)
+- [ ] `TASK-P10-PM-02` Phase 10 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
+  - **Phase**: Phase 10 | **담당**: PM | **우선순위**: P1
+  - **목표**: `TASK-P10-DEV-01`~`DEV-03`, `TASK-P10-QA-01` 완료 산출물과 명세-구현 정합성(57개 API, 30개 `ErrorCode`)을 최종 검수하고, `API_SPEC.md` 구현 완료 상태 현행화·`README.md`/`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*` 최종 동기화를 완료한다.
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P10-PM-01` Phase 10(`F1` PRN · `F2` 리필/소진 D-Day · `F3` 이상반응 메모) `SRS.md`/`API_SPEC.md` v1.6.0 개정, WBS 할당 및 프론트엔드 문서 동기화 (완료일: 2026-11-19)
+  - 핵심 결과: Phase 09 최종 검수본을 `main`/`origin/main`(`e8564f5`)에 최신 동기화하고, Phase 10 실생활 복약 관리 심화(PRN 필요시 복용·안전 가드, 약물 리필·소진 D-Day 예측·`LOW_STOCK_ALERT`, 복약 이상반응·증상 메모, Flyway `V3`, 회원탈퇴 FK 정리)를 `SRS.md`/`API_SPEC.md` v1.6.0(57개 API, 30개 `ErrorCode`)에 확정 반영한 뒤 WBS 5건(`DEV-01~03`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
+  - 검증 범위: 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_10.md` 보관·`Recent Completions` 5건 제한 및 제품 소스 코드 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
 
 - [x] `TASK-P09-PM-02` Phase 09 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
   - 핵심 결과: `TASK-P09-DEV-01`~`DEV-05` 및 `TASK-P09-QA-01`~`QA-03` 완료 산출물과 명세-구현 정합성(48개 API, 26개 표준 `ErrorCode`, CORS·Access Token 즉시 무효화·Rate Limiting·Flyway/Actuator/Docker/CI)을 최종 검수하고, `API_SPEC.md`·`FEATURES.md`·`README.md` 릴리스 반영 및 `front/.md/docs/*` 3종 최종 동기화를 완료함.
@@ -57,11 +98,6 @@
   - 검증 범위: 제품 코드(`src/main/java`) 무변경 상태에서 `.\gradlew.bat clean test check --no-daemon` 전체 59개 테스트 클래스 / 275개 테스트 케이스 100% 통과(통과 275, 실패 0, 오류 0, 건너뜀 0) 및 실 PostgreSQL 18 + Redis 라이브 스모크 통과 확인.
   - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
 
-- [x] `TASK-P09-DEV-05` 보안·인증 고도화 — 환경변수 기반 CORS 설정, 비밀번호 변경/로그아웃 Access Token 즉시 무효화 및 핵심 API Rate Limiting (완료일: 2026-11-19, GitHub Issue #31)
-  - 핵심 결과: `CorsProperties`·`SecurityConfig`에 `CORS_ALLOWED_ORIGINS` 기반 `CorsConfigurationSource`(`allowCredentials = true`, 허용 메서드·헤더·노출 헤더, `OPTIONS /**` 허용)를 등록하고 `.env.example` 및 `application.yaml`을 갱신함. `JwtTokenProvider`에 단조 증가 밀리초 발급 클레임(`iat_ms`)을 추가하고, `TokenRevocationService`(`user:token-valid-after:{userId}`, Redis 장애 시 Fail-Open 기본·`TOKEN_REVOCATION_FAIL_OPEN` 전환 가능) 및 `JwtAuthenticationFilter` 검증을 연동해 로그아웃(`AuthService.logout`)·비밀번호 변경·회원탈퇴(`RefreshTokenEventListener` `AFTER_COMMIT`) 직후 구 Access Token을 즉시 `401` 차단하도록 구현함(`prod` 프로파일 Access Token 기본 만료 30분 단축). `RedisRateLimiter`·`RateLimitFilter`를 추가해 `/api/v1/auth/login`, `/api/v1/auth/signup`(IP별), `/api/v1/drugs/search`(인증 계정 `userId`별) 한도 초과 시 `429 Too Many Requests` + `Retry-After`·`X-RateLimit-*` 헤더 및 표준 `ApiResponse`를 반환하도록 완료함.
-  - 검증 범위: `TokenRevocationServiceTest`, `RedisRateLimiterTest`, `Phase09SecurityHardeningIntegrationTest` 신설 및 `AuthServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 58개 테스트 클래스 / 272개 테스트 케이스 100% 통과(통과 272, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
-
 ---
 
 ## 4. Phase Archives (Phase별 보관 목록)
@@ -75,3 +111,4 @@
 - [Phase 07 완료 보관 기록 (TASKS_PHASE_07.md)](archive/TASKS_PHASE_07.md)
 - [Phase 08 완료 보관 기록 (TASKS_PHASE_08.md)](archive/TASKS_PHASE_08.md)
 - [Phase 09 완료 보관 기록 (TASKS_PHASE_09.md)](archive/TASKS_PHASE_09.md)
+- [Phase 10 완료 보관 기록 (TASKS_PHASE_10.md)](archive/TASKS_PHASE_10.md)

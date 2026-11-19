@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v1.5.0 (Phase 09 알림 세부 설정·방해 금지 시간 · 인앱 알림 이력함 · 가족 전체 오늘 대시보드 및 보안·운영 고도화 포함)
+- **문서 버전**: v1.6.0 (Phase 10 PRN 필요시 복용 · 약물 리필/소진 D-Day 예측 · 복약 이상반응·증상 메모 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~09 전체 **48개 엔드포인트**, **26개 표준 `ErrorCode`** 및 Phase 09 신규·고도화 사양(알림 세부 설정·방해 금지 시간 `GET`/`PATCH /api/v1/notifications/preferences`, 인앱 알림 이력함 `GET /api/v1/notifications`·`PATCH .../read`·`read-all`, 가족 전체 오늘 대시보드 `GET /api/v1/dashboard/today`, 환경변수 기반 CORS·로그아웃/비밀번호 변경/회원탈퇴 Access Token 즉시 `401` 무효화·핵심 API `429` Rate Limiting·Flyway/Actuator/Docker/CI 품질 게이트 포함)은 백엔드 구현(`TASK-P09-DEV-01`~`DEV-05`) 및 독립 QA·인프라 검증(`TASK-P09-QA-01`~`QA-03`, 전체 60개 클래스 / 279개 테스트 통과, Checkstyle 0건, JaCoCo Line 91.93%)이 완료되어 서버에 반영된 상태다 (`TASK-P09-PM-02` 최종 검수 완료).
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~09 전체 **48개 엔드포인트** 및 **26개 표준 `ErrorCode`**는 백엔드 구현 및 독립 QA·인프라 검증(`60개 클래스 / 279개 테스트 통과`, Checkstyle 0건, JaCoCo Line 91.93%)이 완료되어 서버에 반영된 상태다. **Phase 10 신규 사양(9개 엔드포인트: PRN 필요시 복용 3개, 약물 리필 2개, 복약 이상반응·증상 메모 4개 및 신규 에러 코드 4종 포함 총 57개 엔드포인트·30개 `ErrorCode`)은 `TASK-P10-PM-01`에서 사전 확정된 계약 명세이며, `TASK-P10-DEV-01`~`DEV-03` 및 `TASK-P10-QA-01` 구현·검증 예정**이다.
 
 ---
 
@@ -103,6 +103,10 @@
 | **복약기록** | `INTAKE_SNOOZE_LIMIT_EXCEEDED` | `400 Bad Request` | 다시 알림(Snooze) 최대 횟수(3회)를 초과했습니다. | `snoozeCount >= 3` 상태에서 추가 Snooze 요청 |
 | **복약기록** | `INTAKE_INVALID_STATUS_TRANSITION` | `400 Bad Request` | 현재 상태에서 요청한 상태로 변경할 수 없습니다. | 이미 `TAKEN`인 로그에 Snooze 요청 등 |
 | **알림** | `NOTIFICATION_NOT_FOUND` | `404 Not Found` | 알림 이력을 찾을 수 없습니다. | (Phase 09 신규) 미존재 또는 타인 소유의 `notificationId` 읽음 처리 시도 |
+| **복용약물** | `MEDICATION_NOT_PRN` | `400 Bad Request` | 필요시 복용(PRN) 약물이 아닙니다. | (Phase 10 신규) `prn = false` 정기 약물에 PRN 복용 기록 시도 |
+| **복약기록** | `PRN_SAFETY_GUARD_TRIGGERED` | `409 Conflict` | PRN 최소 복용 간격 또는 1일 최대 횟수를 초과했습니다. | (Phase 10 신규) 최소 간격 미경과 또는 1일 최대 횟수 초과 상태에서 `force = false` 요청 |
+| **복약기록** | `PRN_INTAKE_LOG_NOT_FOUND` | `404 Not Found` | 필요시 복용 기록을 찾을 수 없습니다. | (Phase 10 신규) 해당 프로필 내 `prnLogId` 미존재 |
+| **이상반응** | `SYMPTOM_LOG_NOT_FOUND` | `404 Not Found` | 증상·이상반응 기록을 찾을 수 없습니다. | (Phase 10 신규) 해당 프로필 내 `symptomLogId` 미존재 |
 
 > **보안 필터 응답 안내 (Phase 09 `DEV-05` 반영)**:
 > - **Access Token 즉시 무효화**: 로그아웃, 비밀번호 변경, 회원탈퇴 직후 기존에 발급된 Access Token으로 보호 API를 호출하면 만료 전이라도 즉시 `401 AUTH_UNAUTHORIZED`가 반환된다.
@@ -144,6 +148,8 @@
 | **Medication** | `GET` | `/api/v1/profiles/{profileId}/medications/{medicationId}` | `VIEWER` 이상 | 복용 약물 상세 및 주의사항 조회 |
 | **Medication** | `PATCH` | `/api/v1/profiles/{profileId}/medications/{medicationId}` | `EDITOR` 이상 | 복용 약물 정보, `groupName`, 잔여 수량, 활성 여부 수정 |
 | **Medication** | `DELETE` | `/api/v1/profiles/{profileId}/medications/{medicationId}` | `EDITOR` 이상 | 복용 약물 비활성화/삭제 |
+| **Medication** | `POST` | `/api/v1/profiles/{profileId}/medications/{medicationId}/refill` | `EDITOR` 이상 | (Phase 10 신규) 약물 재처방·리필 수량 추가 및 리필 이력 기록 |
+| **Medication** | `GET` | `/api/v1/profiles/{profileId}/medications/{medicationId}/refills` | `VIEWER` 이상 | (Phase 10 신규) 약물 리필 이력 목록 조회 |
 | **Schedule** | `POST` | `/api/v1/profiles/{profileId}/schedules` | `EDITOR` 이상 | 하이브리드 복약 스케줄 등록 |
 | **Schedule** | `POST` | `/api/v1/profiles/{profileId}/schedules/batch` | `EDITOR` 이상 | (Phase 06 신규) 복수 시간대·다건 복약 스케줄 원자적 일괄 등록 (1~30건) |
 | **Schedule** | `GET` | `/api/v1/profiles/{profileId}/schedules` | `VIEWER` 이상 | 프로필별 복약 스케줄 목록 조회 (`medicationGroupName` 포함) |
@@ -153,6 +159,9 @@
 | **IntakeLog** | `PATCH` | `/api/v1/profiles/{profileId}/intake-logs/{logId}/status` | `EDITOR` 이상 | 복약 상태 변경(`TAKEN`/`SKIPPED`/`PENDING`) 및 수량 차감·복원 |
 | **IntakeLog** | `PATCH` | `/api/v1/profiles/{profileId}/intake-logs/batch-status` | `EDITOR` 이상 | (Phase 08 신규) 다건 복약 상태 일괄 변경 (1~30건, 멱등 건너뜀 지원) |
 | **IntakeLog** | `POST` | `/api/v1/profiles/{profileId}/intake-logs/{logId}/snooze` | `EDITOR` 이상 | 다시 알림(Snooze: 10분/30분, 최대 3회) 설정 |
+| **IntakeLog** | `POST` | `/api/v1/profiles/{profileId}/intake-logs/prn` | `EDITOR` 이상 | (Phase 10 신규) 필요시 복용(PRN) 기록 및 최소 간격·1일 최대 횟수 안전 가드 |
+| **IntakeLog** | `GET` | `/api/v1/profiles/{profileId}/intake-logs/prn` | `VIEWER` 이상 | (Phase 10 신규) 필요시 복용(PRN) 이력 조회 (`startDate`~`endDate`) |
+| **IntakeLog** | `DELETE` | `/api/v1/profiles/{profileId}/intake-logs/prn/{prnLogId}` | `EDITOR` 이상 | (Phase 10 신규) 필요시 복용(PRN) 기록 삭제 및 잔여 수량 복원 |
 | **Statistics** | `GET` | `/api/v1/profiles/{profileId}/intake-logs/calendar` | `VIEWER` 이상 | 월간 복약 캘린더 일자별 달성 현황 요약 조회 |
 | **Statistics** | `GET` | `/api/v1/profiles/{profileId}/statistics/adherence` | `VIEWER` 이상 | 기간별 전체 및 약물별 복약 순응도 통계 리포트 (`groupName` 포함) |
 | **Notification** | `POST` | `/api/v1/notifications/subscriptions` | Authenticated | PWA Web Push 구독 정보 등록 |
@@ -163,6 +172,10 @@
 | **Notification** | `PATCH` | `/api/v1/notifications/{notificationId}/read` | Authenticated | (Phase 09 신규) 인앱 알림 단건 읽음 처리 |
 | **Notification** | `PATCH` | `/api/v1/notifications/read-all` | Authenticated | (Phase 09 신규) 인앱 알림 전체 일괄 읽음 처리 |
 | **Dashboard** | `GET` | `/api/v1/dashboard/today` | Authenticated | (Phase 09 신규) 소유·공유 전체 프로필 오늘 복약 대시보드 통합 조회 |
+| **Symptom** | `POST` | `/api/v1/profiles/{profileId}/symptoms` | `EDITOR` 이상 | (Phase 10 신규) 복약 이상반응·증상 메모 등록 |
+| **Symptom** | `GET` | `/api/v1/profiles/{profileId}/symptoms` | `VIEWER` 이상 | (Phase 10 신규) 복약 이상반응·증상 메모 목록 조회 (기간·약물 필터, 페이징) |
+| **Symptom** | `PATCH` | `/api/v1/profiles/{profileId}/symptoms/{symptomLogId}` | `EDITOR` 이상 | (Phase 10 신규) 복약 이상반응·증상 메모 수정 |
+| **Symptom** | `DELETE` | `/api/v1/profiles/{profileId}/symptoms/{symptomLogId}` | `EDITOR` 이상 | (Phase 10 신규) 복약 이상반응·증상 메모 삭제 |
 
 > **권한 표기 기준**:
 > - `OWNER`: `Profile.ownerUser` 본인
@@ -1477,3 +1490,158 @@
   "timestamp": "2026-11-19T12:00:00+09:00"
 }
 ```
+
+---
+
+## 12. PRN · Refill · Symptom API (Phase 10 신규)
+
+> **`Medication` 요청/응답 하위 호환 확장 (`POST`/`PATCH`/`GET .../medications`)**:
+> - 요청 선택 필드 추가: `prn` (`boolean`, 기본 `false`), `minIntervalHours` (`1`~`72`, nullable), `maxDailyDoses` (`1`~`24`, nullable)
+> - 응답 필드 추가: `prn`, `minIntervalHours`, `maxDailyDoses`, `estimatedDailyConsumption` (활성 정기 스케줄 기반 일평균 소비량, 스케줄 없거나 `remainingQuantity == null`이면 `null`), `daysRemaining` (`Integer`, 소수점 내림, `null` 가능), `estimatedDepletionDate` (`YYYY-MM-DD`, `null` 가능)
+
+### 12.1 (Phase 10 신규) 필요시 복용(PRN) 기록 (`POST /api/v1/profiles/{profileId}/intake-logs/prn`)
+- **권한**: `EDITOR` 이상
+- **Request Body**:
+```json
+{
+  "medicationId": 205,
+  "dosageAmount": 1.00,
+  "takenAt": "2026-11-19T14:20:00+09:00",
+  "note": "두통 증상으로 복용",
+  "force": false
+}
+```
+- `dosageAmount` 생략 시 `Medication.dosageAmount` 기본값 사용, `takenAt` 생략 시 서버 현재 시각(`OffsetDateTime.now()`), `force` 생략 시 `false`.
+- **안전 가드 및 부수 효과**:
+  - `Medication.prn == false`이면 `400 MEDICATION_NOT_PRN`.
+  - 최근 PRN 복용으로부터 `minIntervalHours` 미경과 또는 사용자 `timezone` 기준 당일 PRN 횟수 `>= maxDailyDoses`인 상태에서 `force == false`이면 `409 PRN_SAFETY_GUARD_TRIGGERED` 반환. `force == true`이면 `safetyOverride: true`로 저장.
+  - 저장 시 `remainingQuantity` 차감(최소 `0.00`) 및 체크 본인 제외 소유자·보호자에게 `CAREGIVER_TAKEN_ALERT` 비동기 발송.
+- **Response (`201 Created`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "필요시 복용(PRN) 기록을 저장했습니다.",
+  "data": {
+    "prnLogId": 3001,
+    "profileId": 12,
+    "medicationId": 205,
+    "medicationName": "타이레놀정 500mg",
+    "medicationGroupName": "상비약",
+    "dosageAmount": 1.00,
+    "dosageUnit": "TABLET",
+    "takenAt": "2026-11-19T14:20:00+09:00",
+    "checkedByUserName": "홍길동",
+    "note": "두통 증상으로 복용",
+    "safetyOverride": false,
+    "remainingQuantity": 9.00
+  },
+  "timestamp": "2026-11-19T14:20:01+09:00"
+}
+```
+
+### 12.2 (Phase 10 신규) 필요시 복용(PRN) 이력 조회 (`GET /api/v1/profiles/{profileId}/intake-logs/prn`)
+- **권한**: `VIEWER` 이상
+- **Query Parameters**:
+  - `startDate` (`YYYY-MM-DD`, 선택, 기본값 사용자 `timezone` 기준 오늘)
+  - `endDate` (`YYYY-MM-DD`, 선택, 기본값 `startDate`)
+- **정렬**: `takenAt DESC, id DESC`
+- **Response (`200 OK`)**: `data`는 `12.1` 항목과 동일 구조의 배열(`List<PrnIntakeLogResponse>`).
+
+### 12.3 (Phase 10 신규) 필요시 복용(PRN) 기록 삭제 (`DELETE /api/v1/profiles/{profileId}/intake-logs/prn/{prnLogId}`)
+- **권한**: `EDITOR` 이상
+- **동작**: 해당 프로필 내 `prnLogId` 미존재 시 `404 PRN_INTAKE_LOG_NOT_FOUND`. 삭제 시 차감했던 `dosageAmount`를 `Medication.remainingQuantity`에 복원한다.
+- **Response (`200 OK`)**: `"data": null`
+
+### 12.4 (Phase 10 신규) 약물 재처방·리필 등록 (`POST /api/v1/profiles/{profileId}/medications/{medicationId}/refill`)
+- **권한**: `EDITOR` 이상
+- **Request Body**:
+```json
+{
+  "addedQuantity": 30.00,
+  "updateTotalQuantity": true,
+  "memo": "내과 정기 재처방 30일분"
+}
+```
+- `addedQuantity`는 `> 0` 필수, `updateTotalQuantity` 기본값 `true`.
+- `remainingQuantity`에 `addedQuantity` 가산(`null`이었다면 `addedQuantity`로 초기화), `lastLowStockAlertDate = null` 리셋, `MedicationRefillLog` 저장.
+- **Response (`201 Created`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "약물 리필이 등록되었습니다.",
+  "data": {
+    "refillLogId": 4001,
+    "medicationId": 201,
+    "addedQuantity": 30.00,
+    "previousRemaining": 2.00,
+    "newRemaining": 32.00,
+    "daysRemaining": 32,
+    "estimatedDepletionDate": "2026-12-21",
+    "recordedByUserName": "홍길동",
+    "memo": "내과 정기 재처방 30일분",
+    "refilledAt": "2026-11-19T15:00:00+09:00"
+  },
+  "timestamp": "2026-11-19T15:00:01+09:00"
+}
+```
+
+### 12.5 (Phase 10 신규) 약물 리필 이력 조회 (`GET /api/v1/profiles/{profileId}/medications/{medicationId}/refills`)
+- **권한**: `VIEWER` 이상
+- **정렬**: `refilledAt DESC, id DESC`
+- **Response (`200 OK`)**: `data`는 리필 이력 항목 배열(`List<MedicationRefillLogResponse>`).
+
+### 12.6 (Phase 10 신규) 복약 이상반응·증상 메모 등록 (`POST /api/v1/profiles/{profileId}/symptoms`)
+- **권한**: `EDITOR` 이상
+- **Request Body**:
+```json
+{
+  "medicationId": 201,
+  "intakeLogId": 1001,
+  "occurredAt": "2026-11-19T09:15:00+09:00",
+  "severity": "MILD",
+  "symptoms": ["속쓰림", "졸림"],
+  "memo": "식전 복용 후 30분 뒤 약한 속쓰림 발생"
+}
+```
+- `medicationId`·`intakeLogId`는 선택적이며, 전달 시 해당 프로필 소속 여부를 검증(미존재/타 프로필 `404 MEDICATION_NOT_FOUND` 또는 `404 INTAKE_LOG_NOT_FOUND`). `severity`는 `MILD` | `MODERATE` | `SEVERE`, `symptoms`는 최대 10개 문자열 태그.
+- **Response (`201 Created`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "증상·이상반응 기록을 저장했습니다.",
+  "data": {
+    "symptomLogId": 5001,
+    "profileId": 12,
+    "medicationId": 201,
+    "medicationName": "혈압약",
+    "intakeLogId": 1001,
+    "occurredAt": "2026-11-19T09:15:00+09:00",
+    "severity": "MILD",
+    "symptoms": ["속쓰림", "졸림"],
+    "memo": "식전 복용 후 30분 뒤 약한 속쓰림 발생",
+    "recordedByUserName": "홍길동",
+    "createdAt": "2026-11-19T09:20:00+09:00"
+  },
+  "timestamp": "2026-11-19T09:20:00+09:00"
+}
+```
+
+### 12.7 (Phase 10 신규) 복약 이상반응·증상 메모 목록 조회 (`GET /api/v1/profiles/{profileId}/symptoms`)
+- **권한**: `VIEWER` 이상
+- **Query Parameters**:
+  - `startDate` (`YYYY-MM-DD`, 선택), `endDate` (`YYYY-MM-DD`, 선택), `medicationId` (`Long`, 선택), `page` (기본 `0`), `size` (기본 `20`, 최대 `50`)
+- **정렬**: `occurredAt DESC, id DESC`
+- **Response (`200 OK`)**: `PageResponse<SymptomLogResponse>`
+
+### 12.8 (Phase 10 신규) 복약 이상반응·증상 메모 수정 (`PATCH /api/v1/profiles/{profileId}/symptoms/{symptomLogId}`)
+- **권한**: `EDITOR` 이상
+- **설명**: 전달된 필드(`occurredAt`, `severity`, `symptoms`, `memo`, `medicationId`, `intakeLogId`)를 부분 수정한다. 미존재/타 프로필 `404 SYMPTOM_LOG_NOT_FOUND`.
+- **Response (`200 OK`)**: `12.6`과 동일한 단건 응답 구조.
+
+### 12.9 (Phase 10 신규) 복약 이상반응·증상 메모 삭제 (`DELETE /api/v1/profiles/{profileId}/symptoms/{symptomLogId}`)
+- **권한**: `EDITOR` 이상
+- **설명**: 미존재/타 프로필 `404 SYMPTOM_LOG_NOT_FOUND`.
+- **Response (`200 OK`)**: `"data": null`

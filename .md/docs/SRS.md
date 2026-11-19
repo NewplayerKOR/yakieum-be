@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.5.0
+- **문서 버전**: v1.6.0
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -65,6 +65,9 @@ erDiagram
     INTAKE_SCHEDULES ||--o{ INTAKE_LOGS : "generates (1:N)"
     PROFILES ||--o{ INTAKE_LOGS : "logged_for (1:N)"
     MEDICATIONS ||--o{ INTAKE_LOGS : "records (1:N)"
+    MEDICATIONS ||--o{ PRN_INTAKE_LOGS : "prn_records (1:N)"
+    MEDICATIONS ||--o{ MEDICATION_REFILL_LOGS : "refills (1:N)"
+    PROFILES ||--o{ SYMPTOM_LOGS : "symptoms (1:N)"
     USERS ||--o{ INTAKE_LOGS : "checked_by (1:N, nullable)"
 
     USERS {
@@ -188,7 +191,52 @@ erDiagram
         numeric total_quantity
         numeric remaining_quantity
         varchar instructions_memo
+        boolean prn
+        int min_interval_hours
+        int max_daily_doses
+        date last_low_stock_alert_date
         boolean active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    PRN_INTAKE_LOGS {
+        bigint id PK
+        bigint profile_id FK
+        bigint medication_id FK
+        timestamptz taken_at
+        numeric dosage_amount
+        bigint checked_by_user_id FK
+        varchar note
+        boolean safety_override
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    MEDICATION_REFILL_LOGS {
+        bigint id PK
+        bigint profile_id FK
+        bigint medication_id FK
+        numeric added_quantity
+        numeric previous_remaining
+        numeric new_remaining
+        timestamptz refilled_at
+        bigint recorded_by_user_id FK
+        varchar memo
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    SYMPTOM_LOGS {
+        bigint id PK
+        bigint profile_id FK
+        bigint medication_id FK
+        bigint intake_log_id FK
+        bigint recorded_by_user_id FK
+        timestamptz occurred_at
+        varchar severity
+        jsonb symptoms_json
+        varchar memo
         timestamptz created_at
         timestamptz updated_at
     }
@@ -669,6 +717,25 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - 인증 사용자가 소유(`OWNER`)하거나 공유 수락(`ACCEPTED`)한 전체 프로필을 단일 요청으로 조회한다(`date` 파라미터 생략 시 사용자 `timezone` 기준 오늘).
    - 각 프로필별로 On-Demand 당일 `IntakeLog` 보정을 수행한 뒤 `totalCount`, `takenCount`, `pendingCount`, `snoozedCount`, `missedCount`, `skippedCount`, `adherenceRate`, `nextPendingTime`(당일 미완료 `PENDING`/`SNOOZED` 중 가장 이른 예정 시각, 없으면 `null`), `lowStockMedicationCount`(잔여 3회분 이하 활성 약물 수)를 집계하고, 최상위에 전체 합산(`totalProfiles`, `totalPendingCount`, `totalMissedCount`, `unreadNotificationCount`)을 함께 반환한다.
    - 프로필 정렬 순서는 본인(`SELF`) 소유 프로필 우선 → 기타 소유 프로필(`id` 오름차순) → 공유받은 프로필(`id` 오름차순)을 유지한다.
+
+### 5.12 실생활 복약 관리 심화 — PRN 필요시 복용·리필/소진 D-Day 예측·이상반응 메모 규칙 (Phase 10 확정)
+1. **Flyway `V3` 스키마 마이그레이션 및 회원탈퇴 연쇄 정리 불변식**:
+   - `prod` 프로파일(`ddl-auto: validate`) 무중단 호환을 위해 Phase 10 스키마 변경(`medications` 컬럼 4종 추가 + 신규 3개 테이블 `prn_intake_logs`, `medication_refill_logs`, `symptom_logs`)을 단일 마이그레이션 스크립트 `src/main/resources/db/migration/V3__phase10_prn_refill_symptom.sql`로 관리한다.
+   - 기존 `medications` `NOT NULL` 컬럼(`prn`)에는 `@ColumnDefault("false")`를 선언하고, 정기 복용 전용 `intake_logs`(`schedule_id NOT NULL`, `uk_intake_logs_schedule_date`)의 무결성은 변경하지 않는다.
+   - `UserService.withdrawMe()` 회원탈퇴 시 타인 프로필 이력 보존을 위해 `prn_intake_logs.checked_by_user_id`, `medication_refill_logs.recorded_by_user_id`, `symptom_logs.recorded_by_user_id`를 `NULL`로 일괄 해제하고, 소유 프로필 삭제 시 `symptom_logs` → `prn_intake_logs` → `medication_refill_logs` → `intake_logs` → `intake_schedules` → `medications` → `profile_shares` → `profiles` 순으로 연쇄 삭제한다.
+2. **필요시 복용(PRN) 기록 및 최소 간격·1일 최대 횟수 안전 가드 (`PrnIntakeLog`, F1)**:
+   - `Medication`에 `prn`(`BOOLEAN NOT NULL DEFAULT false`), `minIntervalHours`(`1`~`72`, nullable), `maxDailyDoses`(`1`~`24`, nullable)를 추가한다.
+   - `POST /api/v1/profiles/{profileId}/intake-logs/prn` 요청 시 대상 약물이 `prn == false`이면 `400 MEDICATION_NOT_PRN`을 반환한다.
+   - **안전 가드 판정**: 직전 PRN 복용(`takenAt`)으로부터 `minIntervalHours` 미경과 **또는** 사용자 `timezone` 기준 당일 PRN 복용 건수 `>= maxDailyDoses`인 상태에서 `force == false`(기본값)이면 `409 PRN_SAFETY_GUARD_TRIGGERED`로 차단한다. 사용자가 경고를 확인하고 `force == true`를 전달하면 `safetyOverride = true`로 저장한다.
+   - PRN 기록 시 `Medication.remainingQuantity`에서 실제 `dosageAmount`만큼 차감(최소 `0.00`)하고, 체크 본인 제외 소유자·보호자(`receiveMissedAlert == true`)에게 `AFTER_COMMIT` `CAREGIVER_TAKEN_ALERT`를 비동기 발송한다. `DELETE .../intake-logs/prn/{prnLogId}` 삭제 시 차감했던 `dosageAmount`를 `remainingQuantity`에 복원한다.
+3. **약물 리필(`MedicationRefillLog`) 및 소진 예정일(D-Day) 예측·`LOW_STOCK_ALERT` 알림 (F2)**:
+   - `MedicationResponse`에 `prn`, `minIntervalHours`, `maxDailyDoses`, `estimatedDailyConsumption`, `daysRemaining`, `estimatedDepletionDate` 필드를 하위 호환 추가한다.
+   - 활성(`active = true`) 정기 스케줄을 기준으로 1일 평균 복용 횟수(`TIME_SLOT`/`EXACT_TIME`: 지정 요일 수 ÷ `7.0`, 미지정 시 `1.0`; `INTERVAL_HOURS`: `24.0 / intervalHours`)를 산출해 `estimatedDailyConsumption = dosageAmount × dailyDoseCount`, `daysRemaining = floor(remainingQuantity / estimatedDailyConsumption)`, `estimatedDepletionDate = today(userZone) + daysRemaining`을 계산한다(활성 스케줄 없거나 `remainingQuantity == null`이면 `null`).
+   - `POST /api/v1/profiles/{profileId}/medications/{medicationId}/refill`은 `addedQuantity > 0`을 `remainingQuantity`에 가산(`updateTotalQuantity = true` 기본 시 `totalQuantity`도 함께 가산 또는 초기화)하고 `lastLowStockAlertDate = null`로 리셋한 뒤 `MedicationRefillLog`에 기록한다.
+   - 매일 `09:00 KST`(Redis 분산 락 기반) 일일 스케줄러는 `active = true`, `prn = false`, `remainingQuantity != null`, `lastLowStockAlertDate != today`인 약물 중 `(daysRemaining != null && daysRemaining <= 3)` 또는 `lowStockWarning == true` 대상을 선별해 소유자 및 `ACCEPTED` 보호자(`User.receiveLowStockAlert == true`)에게 `NotificationType.LOW_STOCK_ALERT` Web Push + 인앱 알림 이력을 `AFTER_COMMIT` 발송하고 `lastLowStockAlertDate = today`로 갱신한다.
+4. **복약 이상반응·증상 메모 (`SymptomLog`, F3)**:
+   - `symptom_logs` 테이블에 `profile_id`, 선택적 `medication_id`(소속 프로필 검증, 미존재 `404 MEDICATION_NOT_FOUND`), 선택적 `intake_log_id`(소속 프로필 검증, 미존재 `404 INTAKE_LOG_NOT_FOUND`), `recorded_by_user_id`, `occurred_at`, `severity`(`MILD` | `MODERATE` | `SEVERE`), `symptoms_json`(문자열 태그 배열, 최대 10개), `memo`(최대 1,000자)를 저장한다.
+   - `POST`/`GET`/`PATCH`/`DELETE /api/v1/profiles/{profileId}/symptoms` CRUD를 제공하며, `GET`은 `startDate`·`endDate`·`medicationId` 필터 및 최신순(`occurredAt DESC, id DESC`) 페이지네이션을 지원한다.
 
 ---
 
