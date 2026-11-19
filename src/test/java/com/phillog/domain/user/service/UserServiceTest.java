@@ -23,7 +23,7 @@ import com.phillog.domain.user.dto.UserUpdateRequest;
 import com.phillog.domain.user.dto.UserWithdrawRequest;
 import com.phillog.domain.user.entity.AuthProvider;
 import com.phillog.domain.user.entity.User;
-import com.phillog.domain.user.repository.RefreshTokenRepository;
+import com.phillog.domain.user.event.RefreshTokenRevokeEvent;
 import com.phillog.domain.user.repository.UserRepository;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
@@ -36,6 +36,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -70,7 +71,7 @@ class UserServiceTest {
 	private NotificationLogRepository notificationLogRepository;
 
 	@Mock
-	private RefreshTokenRepository refreshTokenRepository;
+	private ApplicationEventPublisher applicationEventPublisher;
 
 	@Mock
 	private PasswordEncoder passwordEncoder;
@@ -88,7 +89,7 @@ class UserServiceTest {
 				intakeLogRepository,
 				pushSubscriptionRepository,
 				notificationLogRepository,
-				refreshTokenRepository,
+				applicationEventPublisher,
 				passwordEncoder
 		);
 	}
@@ -173,7 +174,7 @@ class UserServiceTest {
 		);
 
 		assertThat(user.getPasswordHash()).isEqualTo("encoded-new-pw");
-		verify(refreshTokenRepository).deleteByUserId(1L);
+		verify(applicationEventPublisher).publishEvent(new RefreshTokenRevokeEvent(1L));
 	}
 
 	@Test
@@ -197,7 +198,7 @@ class UserServiceTest {
 				.extracting(ex -> ((BusinessException) ex).getErrorCode())
 				.isEqualTo(ErrorCode.USER_PASSWORD_CHANGE_NOT_ALLOWED);
 
-		verify(refreshTokenRepository, never()).deleteByUserId(any());
+		verify(applicationEventPublisher, never()).publishEvent(any());
 	}
 
 	@Test
@@ -223,7 +224,7 @@ class UserServiceTest {
 				.isEqualTo(ErrorCode.USER_PASSWORD_MISMATCH);
 
 		assertThat(user.getPasswordHash()).isEqualTo("encoded-old-pw");
-		verify(refreshTokenRepository, never()).deleteByUserId(any());
+		verify(applicationEventPublisher, never()).publishEvent(any());
 	}
 
 	@Test
@@ -267,7 +268,7 @@ class UserServiceTest {
 				pushSubscriptionRepository,
 				notificationLogRepository,
 				userRepository,
-				refreshTokenRepository
+				applicationEventPublisher
 		);
 
 		inOrder.verify(intakeLogRepository).clearCheckedByUserId(1L);
@@ -288,7 +289,7 @@ class UserServiceTest {
 		inOrder.verify(pushSubscriptionRepository).deleteByUserId(1L);
 		inOrder.verify(notificationLogRepository).deleteByRecipientUserId(1L);
 		inOrder.verify(userRepository).deleteById(1L);
-		inOrder.verify(refreshTokenRepository).deleteByUserId(1L);
+		inOrder.verify(applicationEventPublisher).publishEvent(new RefreshTokenRevokeEvent(1L));
 	}
 
 	@Test
@@ -310,7 +311,7 @@ class UserServiceTest {
 				.isEqualTo(ErrorCode.USER_PASSWORD_MISMATCH);
 
 		verify(userRepository, never()).deleteById(any());
-		verify(refreshTokenRepository, never()).deleteByUserId(any());
+		verify(applicationEventPublisher, never()).publishEvent(any());
 	}
 
 	@Test
@@ -334,6 +335,6 @@ class UserServiceTest {
 		verify(pushSubscriptionRepository).deleteByUserId(3L);
 		verify(notificationLogRepository).deleteByRecipientUserId(3L);
 		verify(userRepository).deleteById(3L);
-		verify(refreshTokenRepository).deleteByUserId(3L);
+		verify(applicationEventPublisher).publishEvent(new RefreshTokenRevokeEvent(3L));
 	}
 }

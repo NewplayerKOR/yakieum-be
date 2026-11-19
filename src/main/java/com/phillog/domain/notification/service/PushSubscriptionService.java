@@ -9,13 +9,18 @@ import com.phillog.domain.user.entity.User;
 import com.phillog.domain.user.repository.UserRepository;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
+import java.time.OffsetDateTime;
+import java.util.Collection;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * PWA Web Push 구독 등록 및 해제 서비스.
+ * PWA Web Push 구독 등록, 해제 및 만료(410 GONE) 구독 일괄 비활성화 서비스.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PushSubscriptionService {
@@ -56,5 +61,23 @@ public class PushSubscriptionService {
 	public void unregisterSubscription(Long userId, PushSubscriptionDeleteRequest request) {
 		pushSubscriptionRepository.findByUserIdAndEndpoint(userId, request.endpoint())
 				.ifPresent(PushSubscription::deactivate);
+	}
+
+	/**
+	 * 발송 결과 410 GONE으로 확인된 만료 구독 ID 목록을 독립 트랜잭션(REQUIRES_NEW) 벌크 UPDATE로 일괄 비활성화한다.
+	 */
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public int deactivateSubscriptionsByIds(Collection<Long> subscriptionIds) {
+		if (subscriptionIds == null || subscriptionIds.isEmpty()) {
+			return 0;
+		}
+		int updatedCount = pushSubscriptionRepository.deactivateByIdIn(
+				subscriptionIds,
+				OffsetDateTime.now()
+		);
+		if (updatedCount > 0) {
+			log.info("만료된 Push 구독 {}건을 일괄 비활성화했습니다.", updatedCount);
+		}
+		return updatedCount;
 	}
 }

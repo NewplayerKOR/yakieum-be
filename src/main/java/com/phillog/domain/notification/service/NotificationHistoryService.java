@@ -25,6 +25,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,9 +51,10 @@ public class NotificationHistoryService {
 	private final Clock notificationClock;
 
 	/**
-	 * 알림 수신 대상 사용자들의 인앱 알림 이력을 일괄 적재한다.
+	 * 알림 수신 대상 사용자들의 인앱 알림 이력을 독립 트랜잭션(REQUIRES_NEW)으로 일괄 적재한다.
+	 * AFTER_COMMIT 이벤트 리스너에서 호출되더라도 완료된 이전 트랜잭션에 참여하지 않고 안전하게 커밋된다.
 	 */
-	@Transactional
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public List<NotificationLog> recordNotifications(
 			Collection<User> recipients,
 			NotificationType notificationType,

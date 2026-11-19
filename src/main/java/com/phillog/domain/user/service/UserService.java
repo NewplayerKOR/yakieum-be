@@ -14,12 +14,13 @@ import com.phillog.domain.user.dto.UserUpdateRequest;
 import com.phillog.domain.user.dto.UserWithdrawRequest;
 import com.phillog.domain.user.entity.AuthProvider;
 import com.phillog.domain.user.entity.User;
-import com.phillog.domain.user.repository.RefreshTokenRepository;
+import com.phillog.domain.user.event.RefreshTokenRevokeEvent;
 import com.phillog.domain.user.repository.UserRepository;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,7 +41,7 @@ public class UserService {
 	private final IntakeLogRepository intakeLogRepository;
 	private final PushSubscriptionRepository pushSubscriptionRepository;
 	private final NotificationLogRepository notificationLogRepository;
-	private final RefreshTokenRepository refreshTokenRepository;
+	private final ApplicationEventPublisher applicationEventPublisher;
 	private final PasswordEncoder passwordEncoder;
 
 	/**
@@ -81,7 +82,7 @@ public class UserService {
 		}
 
 		user.updatePasswordHash(passwordEncoder.encode(request.newPassword()));
-		refreshTokenRepository.deleteByUserId(userId);
+		applicationEventPublisher.publishEvent(new RefreshTokenRevokeEvent(userId));
 	}
 
 	/**
@@ -121,7 +122,7 @@ public class UserService {
 		pushSubscriptionRepository.deleteByUserId(userId);
 		notificationLogRepository.deleteByRecipientUserId(userId);
 		userRepository.deleteById(userId);
-		refreshTokenRepository.deleteByUserId(userId);
+		applicationEventPublisher.publishEvent(new RefreshTokenRevokeEvent(userId));
 	}
 
 	private User findUserById(Long userId) {

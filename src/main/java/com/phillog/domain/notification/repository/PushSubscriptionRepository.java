@@ -1,10 +1,12 @@
 package com.phillog.domain.notification.repository;
 
 import com.phillog.domain.notification.entity.PushSubscription;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -30,4 +32,17 @@ public interface PushSubscriptionRepository extends JpaRepository<PushSubscripti
 			  AND u.pushEnabled = true
 			""")
 	List<PushSubscription> findActiveEnabledByUserIds(@Param("userIds") Collection<Long> userIds);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+			UPDATE PushSubscription ps
+			SET ps.active = false,
+			    ps.updatedAt = :updatedAt
+			WHERE ps.id IN :ids
+			  AND ps.active = true
+			""")
+	int deactivateByIdIn(
+			@Param("ids") Collection<Long> ids,
+			@Param("updatedAt") OffsetDateTime updatedAt
+	);
 }

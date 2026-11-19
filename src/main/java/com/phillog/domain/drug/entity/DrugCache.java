@@ -22,7 +22,11 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * 식품의약품안전처 'e약은요(의약품개요정보)' 공공데이터 로컬 캐시 엔티티.
+ * 식품의약품안전처 'e약은요(의약품개요정보)' 및 제품 허가정보 공공데이터 로컬 캐시 엔티티.
+ *
+ * <p>참고: PostgreSQL 운영/로컬 환경에서 {@code item_name} 부분 문자열 폴백 검색({@code LIKE '%keyword%'})을
+ * 인덱스로 가속하기 위해 {@code src/main/resources/db/postgres/drug_caches_pg_trgm_index.sql}의
+ * {@code pg_trgm} GIN 인덱스를 적용한다(향후 TASK-P09-QA-02 Flyway 마이그레이션으로 편입 예정).
  */
 @Getter
 @Entity

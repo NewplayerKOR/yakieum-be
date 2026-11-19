@@ -23,17 +23,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P09-DEV-04` 트랜잭션 커밋 후(`AFTER_COMMIT`) 외부 사이드이펙트 분리, 자정 배치 N+1 제거 및 DB 인덱스 최적화
-  - **Phase**: Phase 09 | **담당**: DEV | **우선순위**: P1
-  - **목표**: DB 롤백 시 Web Push 오발송 및 Redis 토큰 선삭제 불일치를 차단하고, 만료 구독 Self-Invocation 비활성화·자정 배치 N+1 쿼리·회원탈퇴/검색 폴백 인덱스를 최적화한다.
-  - **주요 구현 항목**:
-    1. `IntakeLogService`, `IntakeNotificationBatchService`, `UserService`의 비동기 Web Push 발송 및 Redis Refresh Token 삭제를 `ApplicationEventPublisher` + `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` 기반으로 전환.
-    2. `WebPushNotificationService.deactivateExpiredSubscriptions`의 내부 Self-Invocation `@Transactional` 무효화를 해소하고 `PushSubscriptionRepository` `@Modifying` 벌크 `UPDATE` 쿼리로 전환.
-    3. `IntakeNotificationBatchService.materializeDailyIntakeLogs` 루프 내 `existsByScheduleIdAndScheduledDate` N+1 호출을 대상 일자 `scheduleId` 단일 `SELECT` + 메모리 `Set` 필터링 및 `hibernate.jdbc.batch_size` 배치 저장으로 최적화.
-    4. `IntakeLog`(`intake_logs`)에 `checked_by_user_id` 인덱스(`idx_intake_logs_checked_by_user_id`)를 추가하고, `drug_caches.item_name` 폴백 검색용 PostgreSQL `pg_trgm` GIN 인덱스 적용 방안을 반영.
-  - **완료 기준 (DoD)**:
-    - 트랜잭션 롤백 시 Web Push 미발송·커밋 시 발송 검증, 만료 구독 벌크 `UPDATE` 검증, 자정 배치 쿼리 최적화 검증 테스트 추가 및 `./gradlew test check` 100% 통과.
-
 - [ ] `TASK-P09-DEV-05` 보안·인증 고도화 — 환경변수 기반 CORS 설정, 비밀번호 변경/로그아웃 Access Token 즉시 무효화 및 핵심 API Rate Limiting
   - **Phase**: Phase 09 | **담당**: DEV | **우선순위**: P2
   - **목표**: 운영 분리 배포 환경의 CORS·인증 세션 보안을 강화하고, 인증 및 외부 API 연동 의약품 검색 엔드포인트의 과도한 트래픽 남용을 차단한다.
@@ -84,6 +73,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P09-DEV-04` 트랜잭션 커밋 후(`AFTER_COMMIT`) 외부 사이드이펙트 분리, 자정 배치 N+1 제거 및 DB 인덱스 최적화 (완료일: 2026-11-19, GitHub Issue #29)
+  - 핵심 결과: `WebPushDispatchEvent`·`WebPushEventListener`, `RefreshTokenRevokeEvent`·`RefreshTokenEventListener`(`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`)를 도입하고 `IntakeLogService`·`IntakeNotificationBatchService`·`UserService`의 외부 Web Push 발송 및 Redis Refresh Token 폐기를 커밋 후 실행으로 전환함(`NotificationHistoryService.recordNotifications` `Propagation.REQUIRES_NEW` 적용). `WebPushNotificationService`의 만료 구독(`410 GONE`) 비활성화 Self-Invocation을 해소해 `PushSubscriptionService.deactivateSubscriptionsByIds`(`REQUIRES_NEW`) + `PushSubscriptionRepository.deactivateByIdIn`(`@Modifying` 벌크 `UPDATE`)으로 전환함. `IntakeNotificationBatchService.materializeDailyIntakeLogs`의 N+1 `existsBy` 호출을 `IntakeLogRepository.findExistingScheduleDateKeysByScheduledDateIn` 단일 배치 조회 + 메모리 `Set` 필터링 및 `hibernate.jdbc.batch_size: 50`으로 최적화하고, `IntakeLog`에 `idx_intake_logs_checked_by_user_id` 인덱스 추가 및 `drug_caches.item_name`용 PostgreSQL `pg_trgm` GIN 인덱스 SQL 스크립트(`src/main/resources/db/postgres/drug_caches_pg_trgm_index.sql`)를 반영함.
+  - 검증 범위: `Phase09AfterCommitAndBatchOptimizationIntegrationTest` 신설 및 기존 단위 테스트 4종(`IntakeLogServiceTest`, `IntakeNotificationBatchServiceTest`, `UserServiceTest`, `WebPushNotificationServiceTest`) 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 55개 테스트 클래스 / 263개 테스트 케이스 100% 통과(통과 263, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
+
 - [x] `TASK-P09-DEV-03` 의약품 동기화(`DrugService`) 트랜잭션 분리·책임 분해, SWR 동시성 제어 및 공용 `JsonMapper` 빈 통일 (완료일: 2026-11-19, GitHub Issue #27)
   - 핵심 결과: `DrugService`(1,397줄)를 `DrugSearchCacheService`(Redis 검색 캐시 + Spring 공용 `JsonMapper` 빈 주입), `DrugSyncOrchestrator`(Tier 1~3 외부 병렬 HTTP I/O·SWR 전담, 트랜잭션 없음), `DrugCachePersistenceService`(짧은 `@Transactional` 조회·Upsert 전담), 경량 파사드 `DrugService`(트랜잭션 없음)로 분해하고, `MedicationService.createMedication`/`checkDurSafety`에 `Propagation.NOT_SUPPORTED`를 적용해 외부 식약처 API 호출 중 `HikariCP` DB 커넥션 장기 점유를 해소함. `DrugConfig`(`drugSwrExecutor`, `@PreDestroy` 20초 Graceful Shutdown) + `DrugSwrProperties` + `Semaphore`(기본 상한 8, fail-fast shedding)로 SWR 가상 스레드 생명주기 및 동시성 제어를 전환함.
   - 검증 범위: `DrugSearchCacheServiceTest`, `DrugSyncOrchestratorTest`, `Phase09DrugTransactionSwrIntegrationTest` 신설 및 `DrugServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 54개 테스트 클래스 / 258개 테스트 케이스 100% 통과(통과 258, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
@@ -103,11 +97,6 @@
   - 핵심 결과: F1~F12 전체 확장 기능을 4개 Phase(`Phase 09: F6·F7·F8` → `Phase 10: F1·F2·F3` → `Phase 11: F4·F10·F12` → `Phase 12: F9·F11·F5`)로 분할한 마스터 로드맵을 `README.md`에 확정 반영하고, Phase 09 도메인·API 명세(`SRS.md`/`API_SPEC.md` v1.5.0: 48개 엔드포인트, 26개 `ErrorCode`), WBS 4건(`DEV-01~02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
   - 검증 범위: 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_09.md` 보관·`Recent Completions` 5건 제한 및 제품 소스 코드 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
-
-- [x] `TASK-P08-PM-02` Phase 08 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
-  - 핵심 결과: `TASK-P08-DEV-01~02` 및 `TASK-P08-QA-01` 완료 산출물과 명세-구현 정합성(42개 엔드포인트, 25개 표준 `ErrorCode`)을 검수하고, `README.md` Phase 08 로드맵·`FEATURES.md` 변경 이력 반영, 양방향 `API_SPEC.md`·`FRONTEND_HANDOFF.md`·`PROJECT_OVERVIEW.md` 구현 완료 상태 현행화 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료함.
-  - 검증 범위: `.\gradlew.bat test check --no-daemon` 전체 46개 클래스 / 227개 테스트 통과 재확인 및 관련 문서 10종 UTF-8·CJK 0건·링크·`API_SPEC.md` 정합성·`TASKS_PHASE_08.md` 원문 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 검증 완료.
-  - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
 
 ---
 
