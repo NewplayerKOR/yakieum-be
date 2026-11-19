@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v1.5.0 (Phase 09 알림 세부 설정·방해 금지 시간 · 인앱 알림 이력함 · 가족 전체 오늘 대시보드 포함)
+- **문서 버전**: v1.5.0 (Phase 09 알림 세부 설정·방해 금지 시간 · 인앱 알림 이력함 · 가족 전체 오늘 대시보드 및 보안·운영 고도화 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~08 전체 **42개 엔드포인트** 및 **25개 표준 `ErrorCode`**는 백엔드 구현 및 E2E QA 회귀 검증(`46개 클래스 / 227개 테스트 통과`)이 완료되어 서버에 반영된 상태다. **Phase 09 신규 사양(6개 엔드포인트: `GET`/`PATCH /api/v1/notifications/preferences`, `GET /api/v1/notifications`, `PATCH /api/v1/notifications/{notificationId}/read`, `PATCH /api/v1/notifications/read-all`, `GET /api/v1/dashboard/today` 및 신규 에러 코드 `NOTIFICATION_NOT_FOUND` 포함 총 48개 엔드포인트·26개 `ErrorCode`)은 `TASK-P09-PM-01`에서 확정된 계약 명세이며, `TASK-P09-DEV-01`~`DEV-02` 및 `TASK-P09-QA-01` 구현·검증 예정**이다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~09 전체 **48개 엔드포인트**, **26개 표준 `ErrorCode`** 및 Phase 09 신규·고도화 사양(알림 세부 설정·방해 금지 시간 `GET`/`PATCH /api/v1/notifications/preferences`, 인앱 알림 이력함 `GET /api/v1/notifications`·`PATCH .../read`·`read-all`, 가족 전체 오늘 대시보드 `GET /api/v1/dashboard/today`, 환경변수 기반 CORS·로그아웃/비밀번호 변경/회원탈퇴 Access Token 즉시 `401` 무효화·핵심 API `429` Rate Limiting·Flyway/Actuator/Docker/CI 품질 게이트 포함)은 백엔드 구현(`TASK-P09-DEV-01`~`DEV-05`) 및 독립 QA·인프라 검증(`TASK-P09-QA-01`~`QA-03`, 전체 60개 클래스 / 279개 테스트 통과, Checkstyle 0건, JaCoCo Line 91.93%)이 완료되어 서버에 반영된 상태다 (`TASK-P09-PM-02` 최종 검수 완료).
 
 ---
 
@@ -103,6 +103,11 @@
 | **복약기록** | `INTAKE_SNOOZE_LIMIT_EXCEEDED` | `400 Bad Request` | 다시 알림(Snooze) 최대 횟수(3회)를 초과했습니다. | `snoozeCount >= 3` 상태에서 추가 Snooze 요청 |
 | **복약기록** | `INTAKE_INVALID_STATUS_TRANSITION` | `400 Bad Request` | 현재 상태에서 요청한 상태로 변경할 수 없습니다. | 이미 `TAKEN`인 로그에 Snooze 요청 등 |
 | **알림** | `NOTIFICATION_NOT_FOUND` | `404 Not Found` | 알림 이력을 찾을 수 없습니다. | (Phase 09 신규) 미존재 또는 타인 소유의 `notificationId` 읽음 처리 시도 |
+
+> **보안 필터 응답 안내 (Phase 09 `DEV-05` 반영)**:
+> - **Access Token 즉시 무효화**: 로그아웃, 비밀번호 변경, 회원탈퇴 직후 기존에 발급된 Access Token으로 보호 API를 호출하면 만료 전이라도 즉시 `401 AUTH_UNAUTHORIZED`가 반환된다.
+> - **핵심 API Rate Limiting**: `POST /api/v1/auth/login`(IP별), `POST /api/v1/auth/signup`(IP별), `GET /api/v1/drugs/search`(인증 계정별) 요청이 허용 한도를 초과하면 필터 계층에서 HTTP `429 Too Many Requests`와 `Retry-After`·`X-RateLimit-*` 헤더 및 표준 `ApiResponse` JSON(`code: "COMMON_TOO_MANY_REQUESTS"`)을 반환한다.
+> - **CORS**: `CORS_ALLOWED_ORIGINS` 환경변수 기반으로 허용 오리진·`Access-Control-Allow-Credentials: true` 및 `OPTIONS` 프리플라이트를 지원한다.
 
 ---
 

@@ -31,13 +31,16 @@
 
 ### [PM]
 
-- [ ] `TASK-P09-PM-02` Phase 09 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
-  - **Phase**: Phase 09 | **담당**: PM | **우선순위**: P1
-  - **목표**: `TASK-P09-DEV-01`~`DEV-02`, `TASK-P09-QA-01` 완료 산출물과 명세-구현 정합성(48개 API, 26개 `ErrorCode`)을 최종 검수하고, `API_SPEC.md` 구현 완료 상태 현행화·`README.md`/`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*` 최종 동기화를 완료한다.
+(현재 대기 중인 작업 없음)
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P09-PM-02` Phase 09 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
+  - 핵심 결과: `TASK-P09-DEV-01`~`DEV-05` 및 `TASK-P09-QA-01`~`QA-03` 완료 산출물과 명세-구현 정합성(48개 API, 26개 표준 `ErrorCode`, CORS·Access Token 즉시 무효화·Rate Limiting·Flyway/Actuator/Docker/CI)을 최종 검수하고, `API_SPEC.md`·`FEATURES.md`·`README.md` 릴리스 반영 및 `front/.md/docs/*` 3종 최종 동기화를 완료함.
+  - 검증 범위: `.\gradlew.bat check --no-daemon` 전체 60개 클래스 / 279개 테스트 통과·Checkstyle 0건 재확인 및 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 정합성·`TASKS_PHASE_09.md` 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
 
 - [x] `TASK-P09-QA-03` 프로덕션 멀티스테이지 `Dockerfile` 구축 및 GitHub Actions CI 커버리지(JaCoCo)·정적 분석 고도화 (완료일: 2026-11-19)
   - 핵심 결과: JDK 25(`eclipse-temurin:25-jdk-noble`) 빌드 → JRE 25(`eclipse-temurin:25-jre-noble`) non-root(`app`) 실행·`HEALTHCHECK`(`/api/health`)·`MaxRAMPercentage=75.0`·`SIGTERM` Graceful Shutdown 기반 멀티스테이지 `Dockerfile` 및 `.dockerignore`를 구축함. `build.gradle.kts`에 JaCoCo(`0.8.14`, XML/HTML 리포트) 및 Checkstyle(`10.26.1`, `config/checkstyle/checkstyle.xml`)을 도입하고 미사용 import 8건 및 `DrugSyncOrchestratorTest` 비동기 레이스 컨디션을 정리했으며, `.github/workflows/ci.yml`에 `./gradlew clean check jacocoTestReport --no-daemon`, 리포트 아티팩트 업로드 및 `docker-build-verify` 잡을 반영함.
@@ -57,11 +60,6 @@
 - [x] `TASK-P09-DEV-05` 보안·인증 고도화 — 환경변수 기반 CORS 설정, 비밀번호 변경/로그아웃 Access Token 즉시 무효화 및 핵심 API Rate Limiting (완료일: 2026-11-19, GitHub Issue #31)
   - 핵심 결과: `CorsProperties`·`SecurityConfig`에 `CORS_ALLOWED_ORIGINS` 기반 `CorsConfigurationSource`(`allowCredentials = true`, 허용 메서드·헤더·노출 헤더, `OPTIONS /**` 허용)를 등록하고 `.env.example` 및 `application.yaml`을 갱신함. `JwtTokenProvider`에 단조 증가 밀리초 발급 클레임(`iat_ms`)을 추가하고, `TokenRevocationService`(`user:token-valid-after:{userId}`, Redis 장애 시 Fail-Open 기본·`TOKEN_REVOCATION_FAIL_OPEN` 전환 가능) 및 `JwtAuthenticationFilter` 검증을 연동해 로그아웃(`AuthService.logout`)·비밀번호 변경·회원탈퇴(`RefreshTokenEventListener` `AFTER_COMMIT`) 직후 구 Access Token을 즉시 `401` 차단하도록 구현함(`prod` 프로파일 Access Token 기본 만료 30분 단축). `RedisRateLimiter`·`RateLimitFilter`를 추가해 `/api/v1/auth/login`, `/api/v1/auth/signup`(IP별), `/api/v1/drugs/search`(인증 계정 `userId`별) 한도 초과 시 `429 Too Many Requests` + `Retry-After`·`X-RateLimit-*` 헤더 및 표준 `ApiResponse`를 반환하도록 완료함.
   - 검증 범위: `TokenRevocationServiceTest`, `RedisRateLimiterTest`, `Phase09SecurityHardeningIntegrationTest` 신설 및 `AuthServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 58개 테스트 클래스 / 272개 테스트 케이스 100% 통과(통과 272, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
-
-- [x] `TASK-P09-DEV-04` 트랜잭션 커밋 후(`AFTER_COMMIT`) 외부 사이드이펙트 분리, 자정 배치 N+1 제거 및 DB 인덱스 최적화 (완료일: 2026-11-19, GitHub Issue #29)
-  - 핵심 결과: `WebPushDispatchEvent`·`WebPushEventListener`, `RefreshTokenRevokeEvent`·`RefreshTokenEventListener`(`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`)를 도입하고 `IntakeLogService`·`IntakeNotificationBatchService`·`UserService`의 외부 Web Push 발송 및 Redis Refresh Token 폐기를 커밋 후 실행으로 전환함(`NotificationHistoryService.recordNotifications` `Propagation.REQUIRES_NEW` 적용). `WebPushNotificationService`의 만료 구독(`410 GONE`) 비활성화 Self-Invocation을 해소해 `PushSubscriptionService.deactivateSubscriptionsByIds`(`REQUIRES_NEW`) + `PushSubscriptionRepository.deactivateByIdIn`(`@Modifying` 벌크 `UPDATE`)으로 전환함. `IntakeNotificationBatchService.materializeDailyIntakeLogs`의 N+1 `existsBy` 호출을 `IntakeLogRepository.findExistingScheduleDateKeysByScheduledDateIn` 단일 배치 조회 + 메모리 `Set` 필터링 및 `hibernate.jdbc.batch_size: 50`으로 최적화하고, `IntakeLog`에 `idx_intake_logs_checked_by_user_id` 인덱스 추가 및 `drug_caches.item_name`용 PostgreSQL `pg_trgm` GIN 인덱스 SQL 스크립트(`src/main/resources/db/postgres/drug_caches_pg_trgm_index.sql`)를 반영함.
-  - 검증 범위: `Phase09AfterCommitAndBatchOptimizationIntegrationTest` 신설 및 기존 단위 테스트 4종(`IntakeLogServiceTest`, `IntakeNotificationBatchServiceTest`, `UserServiceTest`, `WebPushNotificationServiceTest`) 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 55개 테스트 클래스 / 263개 테스트 케이스 100% 통과(통과 263, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
 
 ---

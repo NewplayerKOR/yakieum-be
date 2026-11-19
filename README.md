@@ -90,8 +90,10 @@
   - `LOCAL` 계정 비밀번호 변경(`PATCH /api/v1/users/me/password`, 기존 Redis Refresh Token 폐기), 회원탈퇴(`DELETE /api/v1/users/me`, 옵션 A Hard Delete + 타인 프로필 `checkedByUser = NULL` 이력 보존 및 소유 데이터 연쇄 삭제) 및 25개 표준 `ErrorCode` 카탈로그 확장 (`TASK-P08-PM-01`, `TASK-P08-DEV-01`)
   - 다건 일괄 복약 상태 체크(`PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status`, 1~30건 원자적 트랜잭션 및 기 동일 상태 `alreadyUpdated = true` 멱등 건너뜀) 및 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT` 비동기 Web Push) 구현 (`TASK-P08-DEV-02`)
   - 통합 E2E 회귀 검증(`46개 테스트 클래스 / 227개 케이스`)·로컬 PostgreSQL 18/Redis 실서버 스모크 검증, `FEATURES.md` 및 프론트엔드 전달 문서(`BACKEND_RECOMMENDATIONS.md` 완료 전환 포함) 최종 동기화 (`TASK-P08-QA-01`, `TASK-P08-PM-02`)
-- **Phase 09: 가족 돌봄·알림 인프라 고도화 & 통합 대시보드 (진행 중 — 명세 확정)**
-  - 방해 금지 시간(Quiet Hours) 및 알림 유형별 세부 수신 설정(`GET`/`PATCH /api/v1/notifications/preferences`), 인앱 알림 이력함(`NotificationLog` 저장·조회·읽음·30일 정리 스케줄러·회원탈퇴 연동), 가족 전체 오늘 복약 통합 대시보드(`GET /api/v1/dashboard/today`) 구현 (`TASK-P09-PM-01` 완료, `TASK-P09-DEV-01`~`PM-02` 진행 예정)
+- **Phase 09: 가족 돌봄·알림 인프라 고도화, 통합 대시보드 및 프로덕션 운영·보안 기반 (완료)**
+  - 방해 금지 시간(Quiet Hours)·알림 유형별 세부 수신 설정(`GET`/`PATCH /api/v1/notifications/preferences`), 인앱 알림 이력함(`NotificationLog` 저장·조회·읽음·`03:00 KST` 30일 정리 스케줄러·회원탈퇴 연동), 가족 전체 오늘 복약 통합 대시보드(`GET /api/v1/dashboard/today`) 및 26개 표준 `ErrorCode` 확장 구현 (`TASK-P09-PM-01`, `TASK-P09-DEV-01`, `TASK-P09-DEV-02`)
+  - `DrugService` 4종 책임 분해·외부 API 트랜잭션 분리·SWR 동시성 제어, `AFTER_COMMIT` Web Push/Refresh Token 사이드이펙트 분리·자정 배치 N+1 제거·`pg_trgm` GIN 인덱스, 환경변수 CORS·Access Token 즉시 무효화·핵심 API `429` Rate Limiting 구현 (`TASK-P09-DEV-03` ~ `TASK-P09-DEV-05`)
+  - 통합 E2E 회귀(`60개 테스트 클래스 / 279개 케이스`), Flyway(`V1`~`V2`)·Actuator/Micrometer Prometheus 관측성, 멀티스테이지 `Dockerfile` 및 CI JaCoCo(`Line 91.93%`)·Checkstyle(0건) 품질 게이트 구축 및 릴리스 문서 최종 동기화 (`TASK-P09-QA-01` ~ `TASK-P09-QA-03`, `TASK-P09-PM-02`)
 - **Phase 10: 실생활 복약 관리 심화 — PRN·리필·이상반응 (계획)**
   - 필요시 복용(PRN) 기록 및 최소 간격/1일 최대 횟수 안전 가드(`PrnIntakeLog`), 약물 리필(`MedicationRefillLog`) 및 소진 예정일(D-Day) 예측·`LOW_STOCK_ALERT` 알림, 복약 이상반응·증상 메모(`SymptomLog`)
 - **Phase 11: 진료·약국 리포트, 행동 인사이트 & 데이터 내보내기 (계획)**

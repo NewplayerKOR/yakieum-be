@@ -182,3 +182,22 @@
     - Gradle 품질 게이트: `.\gradlew.bat clean check jacocoTestReport --no-daemon` -> `BUILD SUCCESSFUL in 45s`, Checkstyle Main/Test 위반 0건, 전체 60개 테스트 클래스 / 279개 테스트 케이스 100% 통과, JaCoCo 커버리지(`INSTRUCTION 92.81%`, `LINE 91.93%`, `BRANCH 73.63%`, `METHOD 94.42%`, `CLASS 99.54%`) 확인.
     - Docker 빌드·기동 검증: `docker build --tag phill-log-back:qa03-verify .` 성공, `prod` 프로파일 컨테이너 실행 시 `user=app`(non-root), `GET /api/health` `200 OK`, `GET /actuator/health` `UP (db=UP, redis=UP)` 확인 후 임시 컨테이너/이미지 정리 완료.
   - **미실행 사항**: 없음.
+
+
+- [x] `TASK-P09-PM-02` Phase 09 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
+  - **Phase**: Phase 09
+  - **담당**: PM
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19
+  - **목표**: `TASK-P09-DEV-01`~`DEV-05` 및 `TASK-P09-QA-01`~`QA-03` 완료 산출물과 명세-구현 정합성(48개 API, 26개 `ErrorCode`, 보안 필터·운영/CI 인프라)을 최종 검수하고, `API_SPEC.md` 구현 완료 상태 현행화·`README.md`/`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*` 최종 동기화를 완료한다.
+  - **완료 기준 (DoD)**:
+    - `NotificationController`, `DashboardController`, `ErrorCode` 구현이 `SRS.md`/`API_SPEC.md` v1.5.0 계약(48개 API, 26개 `ErrorCode`)과 100% 일치함을 확인한다.
+    - `.\gradlew.bat check --no-daemon` 전체 60개 테스트 클래스 / 279개 테스트 케이스 100% 통과 및 Checkstyle 0건을 재확인한다.
+    - `API_SPEC.md`, `FEATURES.md`, `README.md`, `TASKS.md`, `TASKS_PHASE_09.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md`가 최신 완료 상태로 동기화되고 UTF-8(No BOM)·CJK/치환문자 0건·링크·제품 소스 코드 무변경 기준을 통과한다.
+  - **실제 결과**:
+    - `NotificationController.java`, `DashboardController.java`, `ErrorCode.java`(26개) 대조 검수 완료 및 `.\gradlew.bat check --no-daemon` 전체 `60개 클래스 / 279개 테스트` 통과·Checkstyle 0건 재확인 완료.
+    - `API_SPEC.md` v1.5.0 구현 완료 상태 및 Phase 09 보안 필터 안내(CORS·Access Token 즉시 무효화·`429` Rate Limiting) 반영, `FEATURES.md`·`README.md` 릴리스 반영, `TASKS.md` Backlog 종료(`OPEN_BACKLOG = 0`) 및 `front/.md/docs/*` 3종 최종 동기화 완료.
+  - **검증 범위 및 증거**:
+    - Gradle 품질 게이트 재검증: `.\gradlew.bat check --no-daemon` -> `BUILD SUCCESSFUL`, JUnit XML `CLASSES=60 TESTS=279 FAILURES=0 ERRORS=0 SKIPPED=0`.
+    - 문서 무결성 검증: 수정 문서 전체 `BOM_FAIL=0`, `CJK=0`, `BROKEN=0`, 양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치, `TASKS.md` `RECENT=5`, `OPEN_BACKLOG=0`, 제품 소스 코드 무변경 확인.
+  - **미실행 사항**: 없음.
