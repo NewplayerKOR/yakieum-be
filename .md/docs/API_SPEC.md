@@ -2,11 +2,11 @@
 
 - **문서 버전**: v1.6.0 (Phase 10 PRN 필요시 복용 · 약물 리필/소진 D-Day 예측 · 복약 이상반응·증상 메모 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~09 전체 **48개 엔드포인트** 및 **26개 표준 `ErrorCode`**는 백엔드 구현 및 독립 QA·인프라 검증(`60개 클래스 / 279개 테스트 통과`, Checkstyle 0건, JaCoCo Line 91.93%)이 완료되어 서버에 반영된 상태다. **Phase 10 신규 사양(9개 엔드포인트: PRN 필요시 복용 3개, 약물 리필 2개, 복약 이상반응·증상 메모 4개 및 신규 에러 코드 4종 포함 총 57개 엔드포인트·30개 `ErrorCode`)은 `TASK-P10-PM-01`에서 사전 확정된 계약 명세이며, `TASK-P10-DEV-01`~`DEV-03` 및 `TASK-P10-QA-01` 구현·검증 예정**이다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~10 전체 **57개 엔드포인트**, **30개 표준 `ErrorCode`** 및 Phase 10 신규 사양(필요시 복용 PRN·안전 가드 `409`/`force=true`, 약물 리필·활성 스케줄 기반 소진 예정일 D-Day 예측·`09:00 KST` `LOW_STOCK_ALERT`, 복약 이상반응·증상 메모 `SymptomLog` CRUD, 회원탈퇴 Phase 10 FK 연쇄 정리 및 Flyway `V3__phase10_prn_refill_symptom.sql` 마이그레이션 포함)은 백엔드 구현(`TASK-P10-DEV-01`~`DEV-03`) 및 독립 QA·실 PostgreSQL 18 Flyway `V3` 검증(`TASK-P10-QA-01`, 전체 66개 클래스 / 299개 테스트 통과, Checkstyle 0건, JaCoCo Line 92.15%)이 완료되어 서버에 반영된 상태다 (`TASK-P10-PM-02` 최종 검수 완료).
 
 ---
 

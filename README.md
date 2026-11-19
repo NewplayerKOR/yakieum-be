@@ -94,8 +94,10 @@
   - 방해 금지 시간(Quiet Hours)·알림 유형별 세부 수신 설정(`GET`/`PATCH /api/v1/notifications/preferences`), 인앱 알림 이력함(`NotificationLog` 저장·조회·읽음·`03:00 KST` 30일 정리 스케줄러·회원탈퇴 연동), 가족 전체 오늘 복약 통합 대시보드(`GET /api/v1/dashboard/today`) 및 26개 표준 `ErrorCode` 확장 구현 (`TASK-P09-PM-01`, `TASK-P09-DEV-01`, `TASK-P09-DEV-02`)
   - `DrugService` 4종 책임 분해·외부 API 트랜잭션 분리·SWR 동시성 제어, `AFTER_COMMIT` Web Push/Refresh Token 사이드이펙트 분리·자정 배치 N+1 제거·`pg_trgm` GIN 인덱스, 환경변수 CORS·Access Token 즉시 무효화·핵심 API `429` Rate Limiting 구현 (`TASK-P09-DEV-03` ~ `TASK-P09-DEV-05`)
   - 통합 E2E 회귀(`60개 테스트 클래스 / 279개 케이스`), Flyway(`V1`~`V2`)·Actuator/Micrometer Prometheus 관측성, 멀티스테이지 `Dockerfile` 및 CI JaCoCo(`Line 91.93%`)·Checkstyle(0건) 품질 게이트 구축 및 릴리스 문서 최종 동기화 (`TASK-P09-QA-01` ~ `TASK-P09-QA-03`, `TASK-P09-PM-02`)
-- **Phase 10: 실생활 복약 관리 심화 — PRN·리필·이상반응 (진행 중 — 명세 확정)**
-  - Flyway `V3__phase10_prn_refill_symptom.sql`, 필요시 복용(PRN) 기록 및 최소 간격/1일 최대 횟수 안전 가드(`PrnIntakeLog`), 약물 리필(`MedicationRefillLog`) 및 소진 예정일(D-Day) 예측·`LOW_STOCK_ALERT` 알림, 복약 이상반응·증상 메모(`SymptomLog`) 및 회원탈퇴 FK 연쇄 정리 (`TASK-P10-PM-01` 완료, `TASK-P10-DEV-01`~`PM-02` 진행 예정)
+- **Phase 10: 실생활 복약 관리 심화 — PRN·리필·이상반응 (완료)**
+  - Flyway `V3__phase10_prn_refill_symptom.sql`, `Medication` PRN/소진예측 필드 및 30개 표준 `ErrorCode` 확장, 필요시 복용(`PrnIntakeLog` CRUD·최소 간격/1일 최대 횟수 안전 가드 `409`/`force=true`·수량 차감/복원·`CAREGIVER_TAKEN_ALERT`) 구현 (`TASK-P10-PM-01`, `TASK-P10-DEV-01`)
+  - 약물 재처방·리필(`MedicationRefillLog`), 활성 스케줄 기반 소진 예정일(D-Day) 예측(`MedicationDepletionCalculator`)·`09:00 KST` `LOW_STOCK_ALERT` 스케줄러, 복약 이상반응·증상 메모(`SymptomLog` CRUD·JSONB) 및 `UserService.withdrawMe()` Phase 10 FK 연쇄 정리 구현 (`TASK-P10-DEV-02`, `TASK-P10-DEV-03`)
+  - 통합 E2E 회귀(`66개 테스트 클래스 / 299개 케이스`, Checkstyle 0건, JaCoCo Line `92.15%`)·로컬 PostgreSQL 18 Flyway `V3` `prod`(`ddl-auto: validate`) 실서버 라이브 스모크 검증 및 릴리스 문서 최종 동기화 (`TASK-P10-QA-01`, `TASK-P10-PM-02`)
 - **Phase 11: 진료·약국 리포트, 행동 인사이트 & 데이터 내보내기 (계획)**
   - 병원·약국 제출용 복약 요약 리포트(`GET .../reports/medical-summary`), 복약 스트릭·취약 시간대 패턴 분석, 복약 이력 CSV/JSON 백업 내보내기
 - **Phase 12: 외부 연동 & 계정 복구 확장 (계획)**

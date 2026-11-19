@@ -27,22 +27,25 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P10-QA-01` Phase 10 PRN·리필/소진 D-Day·이상반응 메모·회원탈퇴 FK 및 Flyway `V3` 통합 E2E QA 검증
-  - **Phase**: Phase 10 | **담당**: QA / DevOps | **우선순위**: P1
-  - **목표**: `TASK-P10-DEV-01`~`DEV-03` 구현물을 `SRS.md`/`API_SPEC.md` v1.6.0 계약과 대조하고 전체 회귀 및 실 PostgreSQL 18 Flyway `V3`(`prod` `ddl-auto: validate`)를 검증한다.
-  - **주요 검증 항목**:
-    1. PRN 안전 가드(`minIntervalHours`·`maxDailyDoses` `409`/`force=true`), 리필·D-Day 예측·`LOW_STOCK_ALERT` 중복 방지 및 인앱 알림 연동, 이상반응 CRUD·RBAC, 회원탈퇴 FK 정리 E2E 테스트 신설 및 `./gradlew clean check jacocoTestReport --no-daemon` 100% 통과.
-    2. 로컬 PostgreSQL 18 신규 DB(`V1`~`V3`) 및 기존 `phillog` DB(`V3` 증분 적용) 모두 `prod` `ddl-auto: validate` 기동·라이브 스모크 검증 후 `FEATURES.md` 갱신.
+(현재 대기 중인 QA / DevOps 작업 없음)
 
 ### [PM]
 
-- [ ] `TASK-P10-PM-02` Phase 10 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
-  - **Phase**: Phase 10 | **담당**: PM | **우선순위**: P1
-  - **목표**: `TASK-P10-DEV-01`~`DEV-03`, `TASK-P10-QA-01` 완료 산출물과 명세-구현 정합성(57개 API, 30개 `ErrorCode`)을 최종 검수하고, `API_SPEC.md` 구현 완료 상태 현행화·`README.md`/`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*` 최종 동기화를 완료한다.
+(현재 대기 중인 작업 없음)
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P10-PM-02` Phase 10 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
+  - 핵심 결과: `TASK-P10-DEV-01`~`DEV-03` 및 `TASK-P10-QA-01` 완료 산출물과 명세-구현 정합성(57개 API, 30개 표준 `ErrorCode`, Flyway `V3`, PRN 안전 가드·리필/소진 D-Day·이상반응 메모·회원탈퇴 FK 정리)을 최종 검수하고, `API_SPEC.md`·`FEATURES.md`·`README.md` 릴리스 반영 및 `front/.md/docs/*` 3종 최종 동기화를 완료함.
+  - 검증 범위: `.\gradlew.bat check --no-daemon` 전체 66개 클래스 / 299개 테스트 통과·Checkstyle 0건 재확인 및 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 정합성·`TASKS_PHASE_10.md` 6건 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
+
+- [x] `TASK-P10-QA-01` Phase 10 PRN·리필/소진 D-Day·이상반응 메모·회원탈퇴 FK 및 Flyway `V3` 통합 E2E QA 검증 (완료일: 2026-11-19)
+  - 핵심 결과: 독립 QA E2E 테스트 `Phase10QaEndToEndVerificationTest`(3개 교차 도메인 시나리오: PRN 경계·`America/New_York` 타임존·수량 하한·인앱 알림함, 리필 `null` 초기화/`updateTotalQuantity=false`·혼합 스케줄 D-Day·PRN 배치 제외·`LOW_STOCK_ALERT` 재발송·대시보드 연동, 이상반응 태그 정규화/10개 초과 차단·`size=50` 클램핑·보호자 탈퇴 후 피보호자 Phase 10 조회 API NPE 무결성)를 신설하고, `FEATURES.md`에 Phase 10 기능을 반영함(`src/main/java` 무변경).
+  - 검증 범위: `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 66개 클래스 / 299개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `92.15%`), 로컬 PostgreSQL 18 신규 DB(`1:SQL:true, 2:SQL:true, 3:SQL:true`) 및 기존 `phillog` DB(`1:BASELINE:true, 2:SQL:true, 3:SQL:true`) `prod` `ddl-auto: validate` 기동·실 API 라이브 스모크 검증 완료.
+  - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
 
 - [x] `TASK-P10-DEV-03` `F3` 복약 이상반응·증상 메모(`SymptomLog` CRUD) 및 회원탈퇴 Phase 10 FK 연쇄 정리 구현 (완료일: 2026-11-19)
   - 핵심 결과: `SymptomSeverity`(`MILD`/`MODERATE`/`SEVERE`), `SymptomLog`(`@JdbcTypeCode(SqlTypes.JSON)` `symptoms_json`), `SymptomLogRepository`·`SymptomLogService`·`SymptomLogController`(`POST`/`GET`/`PATCH`/`DELETE /api/v1/profiles/{profileId}/symptoms`, 기간·약물 필터·페이징, `medicationId`/`intakeLogId` 소속 프로필 검증 `404`, `VIEWER` 쓰기 `403`)를 구현하고, `UserService.withdrawMe()`에 Phase 10 3개 테이블 타인 프로필 작성자 FK `NULL` 해제 및 소유 프로필 역순 삭제를 반영함.
@@ -58,16 +61,6 @@
   - 핵심 결과: `V3__phase10_prn_refill_symptom.sql` 단일 마이그레이션, `ErrorCode` 4종 추가(총 30종), `Medication` PRN/알림 필드 4종 및 DTO 하위 호환 확장, `PrnIntakeLog` CRUD(`POST`/`GET`/`DELETE /api/v1/profiles/{profileId}/intake-logs/prn`, 비-PRN `400`, 최소 간격·1일 최대 횟수 안전 가드 `409`/`force=true`, 수량 차감/복원, `AFTER_COMMIT` `CAREGIVER_TAKEN_ALERT`)를 구현함.
   - 검증 범위: `PrnIntakeLogServiceTest`, `GlobalExceptionHandlerTest`(30종), `Phase10PrnRefillSymptomIntegrationTest` 및 `.\gradlew.bat clean check --no-daemon` 전체 65개 클래스 / 296개 테스트 100% 통과(Checkstyle 0건, UTF-8 무결성 확인).
   - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
-
-- [x] `TASK-P10-PM-01` Phase 10(`F1` PRN · `F2` 리필/소진 D-Day · `F3` 이상반응 메모) `SRS.md`/`API_SPEC.md` v1.6.0 개정, WBS 할당 및 프론트엔드 문서 동기화 (완료일: 2026-11-19)
-  - 핵심 결과: Phase 09 최종 검수본을 `main`/`origin/main`(`e8564f5`)에 최신 동기화하고, Phase 10 실생활 복약 관리 심화(PRN 필요시 복용·안전 가드, 약물 리필·소진 D-Day 예측·`LOW_STOCK_ALERT`, 복약 이상반응·증상 메모, Flyway `V3`, 회원탈퇴 FK 정리)를 `SRS.md`/`API_SPEC.md` v1.6.0(57개 API, 30개 `ErrorCode`)에 확정 반영한 뒤 WBS 5건(`DEV-01~03`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
-  - 검증 범위: 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_10.md` 보관·`Recent Completions` 5건 제한 및 제품 소스 코드 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
-
-- [x] `TASK-P09-PM-02` Phase 09 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
-  - 핵심 결과: `TASK-P09-DEV-01`~`DEV-05` 및 `TASK-P09-QA-01`~`QA-03` 완료 산출물과 명세-구현 정합성(48개 API, 26개 표준 `ErrorCode`, CORS·Access Token 즉시 무효화·Rate Limiting·Flyway/Actuator/Docker/CI)을 최종 검수하고, `API_SPEC.md`·`FEATURES.md`·`README.md` 릴리스 반영 및 `front/.md/docs/*` 3종 최종 동기화를 완료함.
-  - 검증 범위: `.\gradlew.bat check --no-daemon` 전체 60개 클래스 / 279개 테스트 통과·Checkstyle 0건 재확인 및 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 정합성·`TASKS_PHASE_09.md` 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
 
 ---
 
