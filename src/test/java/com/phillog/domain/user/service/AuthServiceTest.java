@@ -29,6 +29,7 @@ import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
 import com.phillog.global.security.JwtProperties;
 import com.phillog.global.security.JwtTokenProvider;
+import com.phillog.global.security.TokenRevocationService;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
@@ -62,6 +63,9 @@ class AuthServiceTest {
 	private RefreshTokenRepository refreshTokenRepository;
 
 	@Mock
+	private TokenRevocationService tokenRevocationService;
+
+	@Mock
 	private OAuth2Client kakaoOAuth2Client;
 
 	@Mock
@@ -85,6 +89,7 @@ class AuthServiceTest {
 				userRepository,
 				profileRepository,
 				refreshTokenRepository,
+				tokenRevocationService,
 				passwordEncoder,
 				jwtTokenProvider,
 				jwtProperties,
@@ -336,10 +341,11 @@ class AuthServiceTest {
 	}
 
 	@Test
-	@DisplayName("로그아웃 시 Redis에서 해당 회원의 Refresh Token을 즉시 삭제한다")
+	@DisplayName("로그아웃 시 Redis에서 해당 회원의 Refresh Token을 즉시 삭제하고 기존 Access Token을 무효화한다")
 	void logoutDeletesRefreshToken() {
 		authService.logout(1L);
 
 		verify(refreshTokenRepository).deleteByUserId(1L);
+		verify(tokenRevocationService).revokeAccessTokensBeforeNow(1L);
 	}
 }

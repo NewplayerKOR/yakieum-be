@@ -78,6 +78,13 @@ public class ApiResponse<T> {
 	}
 
 	/**
+	 * 코드 문자열과 메시지를 직접 지정해 실패 응답을 생성한다 (예: Rate Limiting 429 응답).
+	 */
+	public static ApiResponse<Void> error(String code, String message) {
+		return new ApiResponse<>(false, code, message, null, null);
+	}
+
+	/**
 	 * 표준 ErrorCode와 필드 검증 오류 목록을 포함한 실패 응답을 생성한다.
 	 */
 	public static ApiResponse<Void> error(ErrorCode errorCode, List<FieldErrorDetail> errors) {

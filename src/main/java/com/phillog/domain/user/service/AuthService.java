@@ -19,6 +19,7 @@ import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
 import com.phillog.global.security.JwtProperties;
 import com.phillog.global.security.JwtTokenProvider;
+import com.phillog.global.security.TokenRevocationService;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -39,6 +40,7 @@ public class AuthService {
 	private final UserRepository userRepository;
 	private final ProfileRepository profileRepository;
 	private final RefreshTokenRepository refreshTokenRepository;
+	private final TokenRevocationService tokenRevocationService;
 	private final PasswordEncoder passwordEncoder;
 	private final JwtTokenProvider jwtTokenProvider;
 	private final JwtProperties jwtProperties;
@@ -201,10 +203,11 @@ public class AuthService {
 	}
 
 	/**
-	 * 로그아웃 시 Redis에 저장된 회원의 Refresh Token을 즉시 삭제한다.
+	 * 로그아웃 시 Redis에 저장된 회원의 Refresh Token을 즉시 삭제하고 기존 Access Token도 즉시 무효화한다.
 	 */
 	public void logout(Long userId) {
 		refreshTokenRepository.deleteByUserId(userId);
+		tokenRevocationService.revokeAccessTokensBeforeNow(userId);
 	}
 
 	private Long findOrCreateDefaultSelfProfileId(User user) {

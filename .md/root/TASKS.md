@@ -23,15 +23,7 @@
 
 ### [DEV]
 
-- [ ] `TASK-P09-DEV-05` 보안·인증 고도화 — 환경변수 기반 CORS 설정, 비밀번호 변경/로그아웃 Access Token 즉시 무효화 및 핵심 API Rate Limiting
-  - **Phase**: Phase 09 | **담당**: DEV | **우선순위**: P2
-  - **목표**: 운영 분리 배포 환경의 CORS·인증 세션 보안을 강화하고, 인증 및 외부 API 연동 의약품 검색 엔드포인트의 과도한 트래픽 남용을 차단한다.
-  - **주요 구현 항목**:
-    1. `SecurityConfig`에 `CORS_ALLOWED_ORIGINS` 환경변수 기반 `CorsConfigurationSource` 등록(`allowCredentials = true`, 허용 메서드·헤더 명시) 및 `.env.example` 갱신.
-    2. Access Token 만료 시간 단축 검토 및 Redis 기반 `user:token-valid-after:{userId}` 타임스탬프(또는 단기 블랙리스트) 검증을 `JwtAuthenticationFilter`에 추가해 비밀번호 변경·로그아웃·탈퇴 직후 기존 Access Token 즉시 차단(Redis 장애 시 정책 명시).
-    3. `/api/v1/auth/login`, `/api/v1/auth/signup`, `/api/v1/drugs/search` 대상 Redis 기반 IP/계정별 Rate Limiting(`429 Too Many Requests`) 적용.
-  - **완료 기준 (DoD)**:
-    - CORS 프리플라이트(`OPTIONS`)·`Access-Control-Allow-Credentials` 검증, 비밀번호 변경·로그아웃 직후 구 Access Token `401` 차단 검증, Rate Limit 초과 `429` 응답 테스트 작성 및 `./gradlew test check` 100% 통과.
+(현재 대기 중인 DEV 작업 없음)
 
 ### [QA / DevOps]
 
@@ -73,6 +65,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P09-DEV-05` 보안·인증 고도화 — 환경변수 기반 CORS 설정, 비밀번호 변경/로그아웃 Access Token 즉시 무효화 및 핵심 API Rate Limiting (완료일: 2026-11-19, GitHub Issue #31)
+  - 핵심 결과: `CorsProperties`·`SecurityConfig`에 `CORS_ALLOWED_ORIGINS` 기반 `CorsConfigurationSource`(`allowCredentials = true`, 허용 메서드·헤더·노출 헤더, `OPTIONS /**` 허용)를 등록하고 `.env.example` 및 `application.yaml`을 갱신함. `JwtTokenProvider`에 단조 증가 밀리초 발급 클레임(`iat_ms`)을 추가하고, `TokenRevocationService`(`user:token-valid-after:{userId}`, Redis 장애 시 Fail-Open 기본·`TOKEN_REVOCATION_FAIL_OPEN` 전환 가능) 및 `JwtAuthenticationFilter` 검증을 연동해 로그아웃(`AuthService.logout`)·비밀번호 변경·회원탈퇴(`RefreshTokenEventListener` `AFTER_COMMIT`) 직후 구 Access Token을 즉시 `401` 차단하도록 구현함(`prod` 프로파일 Access Token 기본 만료 30분 단축). `RedisRateLimiter`·`RateLimitFilter`를 추가해 `/api/v1/auth/login`, `/api/v1/auth/signup`(IP별), `/api/v1/drugs/search`(인증 계정 `userId`별) 한도 초과 시 `429 Too Many Requests` + `Retry-After`·`X-RateLimit-*` 헤더 및 표준 `ApiResponse`를 반환하도록 완료함.
+  - 검증 범위: `TokenRevocationServiceTest`, `RedisRateLimiterTest`, `Phase09SecurityHardeningIntegrationTest` 신설 및 `AuthServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 58개 테스트 클래스 / 272개 테스트 케이스 100% 통과(통과 272, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
+
 - [x] `TASK-P09-DEV-04` 트랜잭션 커밋 후(`AFTER_COMMIT`) 외부 사이드이펙트 분리, 자정 배치 N+1 제거 및 DB 인덱스 최적화 (완료일: 2026-11-19, GitHub Issue #29)
   - 핵심 결과: `WebPushDispatchEvent`·`WebPushEventListener`, `RefreshTokenRevokeEvent`·`RefreshTokenEventListener`(`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`)를 도입하고 `IntakeLogService`·`IntakeNotificationBatchService`·`UserService`의 외부 Web Push 발송 및 Redis Refresh Token 폐기를 커밋 후 실행으로 전환함(`NotificationHistoryService.recordNotifications` `Propagation.REQUIRES_NEW` 적용). `WebPushNotificationService`의 만료 구독(`410 GONE`) 비활성화 Self-Invocation을 해소해 `PushSubscriptionService.deactivateSubscriptionsByIds`(`REQUIRES_NEW`) + `PushSubscriptionRepository.deactivateByIdIn`(`@Modifying` 벌크 `UPDATE`)으로 전환함. `IntakeNotificationBatchService.materializeDailyIntakeLogs`의 N+1 `existsBy` 호출을 `IntakeLogRepository.findExistingScheduleDateKeysByScheduledDateIn` 단일 배치 조회 + 메모리 `Set` 필터링 및 `hibernate.jdbc.batch_size: 50`으로 최적화하고, `IntakeLog`에 `idx_intake_logs_checked_by_user_id` 인덱스 추가 및 `drug_caches.item_name`용 PostgreSQL `pg_trgm` GIN 인덱스 SQL 스크립트(`src/main/resources/db/postgres/drug_caches_pg_trgm_index.sql`)를 반영함.
   - 검증 범위: `Phase09AfterCommitAndBatchOptimizationIntegrationTest` 신설 및 기존 단위 테스트 4종(`IntakeLogServiceTest`, `IntakeNotificationBatchServiceTest`, `UserServiceTest`, `WebPushNotificationServiceTest`) 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 55개 테스트 클래스 / 263개 테스트 케이스 100% 통과(통과 263, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
@@ -91,11 +88,6 @@
 - [x] `TASK-P09-DEV-01` 알림 세부 수신 설정·방해 금지 시간(`F8`) 및 인앱 알림 이력함(`F6`: `NotificationLog` 저장·조회·읽음·30일 정리 스케줄러·회원탈퇴 연동) 구현 (완료일: 2026-11-19, GitHub Issue #23)
   - 핵심 결과: `ErrorCode.NOTIFICATION_NOT_FOUND`(총 26개)를 추가하고, `User` 엔티티에 `@ColumnDefault` 기반 방해 금지 시간·4종 알림 유형 토글 필드와 `GET`/`PATCH /api/v1/notifications/preferences`를 구현함. `NotificationLog`(`notification_logs`)·`NotificationType`·`NotificationLogRepository`·`NotificationPreferenceService`·`NotificationHistoryService` 및 `GET /api/v1/notifications`, `PATCH .../read`(타인/미존재 `404`, 기 읽음 멱등 `200`), `PATCH .../read-all`을 구현하고, `WebPushNotificationService` 유형 토글 차단·`User.timezone` 기반 방해 금지 시간(자정 경계/주간) Web Push 억제 + 인앱 이력 적재, `03:00 KST` 30일 정리 스케줄러 및 `UserService.withdrawMe()` 연쇄 삭제 연동을 완료함.
   - 검증 범위: `NotificationPreferenceAndHistoryServiceTest`, `Phase09NotificationPreferenceHistoryIntegrationTest` 신설 및 기존 단위·슬라이스·통합 테스트 보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 48개 테스트 클래스 / 241개 테스트 케이스 100% 통과(통과 241, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
-
-- [x] `TASK-P09-PM-01` Phase 09~12 확장 마스터 로드맵 확정, Phase 09 `SRS.md`/`API_SPEC.md` v1.5.0 개정, WBS 할당 및 프론트엔드 문서 동기화 (완료일: 2026-11-19)
-  - 핵심 결과: F1~F12 전체 확장 기능을 4개 Phase(`Phase 09: F6·F7·F8` → `Phase 10: F1·F2·F3` → `Phase 11: F4·F10·F12` → `Phase 12: F9·F11·F5`)로 분할한 마스터 로드맵을 `README.md`에 확정 반영하고, Phase 09 도메인·API 명세(`SRS.md`/`API_SPEC.md` v1.5.0: 48개 엔드포인트, 26개 `ErrorCode`), WBS 4건(`DEV-01~02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
-  - 검증 범위: 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_09.md` 보관·`Recent Completions` 5건 제한 및 제품 소스 코드 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
 
 ---

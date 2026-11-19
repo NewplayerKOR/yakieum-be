@@ -7,6 +7,7 @@ import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.crypto.SecretKey;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -20,12 +21,14 @@ public class JwtTokenProvider {
 
 	public static final String CLAIM_EMAIL = "email";
 	public static final String CLAIM_TOKEN_TYPE = "type";
+	public static final String CLAIM_ISSUED_AT_MS = "iat_ms";
 	public static final String TOKEN_TYPE_ACCESS = "ACCESS";
 	public static final String TOKEN_TYPE_REFRESH = "REFRESH";
 
 	private final SecretKey secretKey;
 	private final long accessExpirationMs;
 	private final long refreshExpirationMs;
+	private final AtomicLong lastTimestampMillis = new AtomicLong(0L);
 
 	public JwtTokenProvider(JwtProperties jwtProperties) {
 		this.secretKey = Keys.hmacShaKeyFor(jwtProperties.secret().getBytes(StandardCharsets.UTF_8));
@@ -34,16 +37,25 @@ public class JwtTokenProvider {
 	}
 
 	/**
+	 * 동일 밀리초 내 연속 발급·무효화·재발급 경합을 방지하기 위한 단조 증가 epoch millis 타임스탬프를 반환한다.
+	 */
+	public long nextTokenTimestampMillis() {
+		return lastTimestampMillis.updateAndGet(prev -> Math.max(System.currentTimeMillis(), prev + 1L));
+	}
+
+	/**
 	 * 회원 식별자와 이메일 정보를 포함한 Access Token을 발급한다.
 	 */
 	public String createAccessToken(Long userId, String email) {
-		Date now = new Date();
-		Date expiration = new Date(now.getTime() + accessExpirationMs);
+		long issuedAtMs = nextTokenTimestampMillis();
+		Date now = new Date(issuedAtMs);
+		Date expiration = new Date(issuedAtMs + accessExpirationMs);
 
 		return Jwts.builder()
 				.subject(String.valueOf(userId))
 				.claim(CLAIM_EMAIL, email)
 				.claim(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS)
+				.claim(CLAIM_ISSUED_AT_MS, issuedAtMs)
 				.issuedAt(now)
 				.expiration(expiration)
 				.signWith(secretKey)
@@ -97,6 +109,19 @@ public class JwtTokenProvider {
 	public Long getUserId(String token) {
 		Claims claims = parseClaims(token);
 		return Long.parseLong(claims.getSubject());
+	}
+
+	/**
+	 * 유효한 토큰의 발급 시각(epoch millis)을 반환한다(iat_ms 커스텀 클레임 우선, 미존재 시 표준 iat 폴백).
+	 */
+	public long getIssuedAtEpochMillis(String token) {
+		Claims claims = parseClaims(token);
+		Number iatMs = claims.get(CLAIM_ISSUED_AT_MS, Number.class);
+		if (iatMs != null) {
+			return iatMs.longValue();
+		}
+		Date issuedAt = claims.getIssuedAt();
+		return issuedAt != null ? issuedAt.getTime() : 0L;
 	}
 
 	/**

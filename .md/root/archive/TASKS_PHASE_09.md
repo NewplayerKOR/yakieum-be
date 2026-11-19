@@ -100,3 +100,21 @@
     - `Phase09AfterCommitAndBatchOptimizationIntegrationTest` 신설 및 `IntakeLogServiceTest`, `IntakeNotificationBatchServiceTest`, `UserServiceTest`, `WebPushNotificationServiceTest` 갱신.
     - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 55개 테스트 클래스 / 263개 테스트 케이스 100% 통과(통과 263, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 전체 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
   - **미실행 사항**: 없음 (`drug_caches_pg_trgm_index.sql` 실 PostgreSQL 18 적용 및 Flyway 편입은 `TASK-P09-QA-01`/`QA-02`에서 연계 수행).
+
+
+- [x] `TASK-P09-DEV-05` 보안·인증 고도화 — 환경변수 기반 CORS 설정, 비밀번호 변경/로그아웃 Access Token 즉시 무효화 및 핵심 API Rate Limiting
+  - **Phase**: Phase 09
+  - **담당**: DEV
+  - **우선순위**: P2
+  - **완료일**: 2026-11-19 (GitHub Issue #31)
+  - **목표**: 운영 분리 배포 환경의 CORS·인증 세션 보안을 강화하고, 인증 및 외부 API 연동 의약품 검색 엔드포인트의 과도한 트래픽 남용을 차단한다.
+  - **완료 기준 (DoD)**:
+    - CORS 프리플라이트(`OPTIONS`)·`Access-Control-Allow-Credentials` 검증, 비밀번호 변경·로그아웃 직후 구 Access Token `401` 차단 검증, Rate Limit 초과 `429` 응답 테스트 작성 및 `./gradlew test check` 100% 통과.
+  - **실제 결과**:
+    - `CorsProperties` 및 `SecurityConfig`에 `CORS_ALLOWED_ORIGINS` 환경변수 기반 `CorsConfigurationSource`(`allowCredentials = true`, 허용 메서드·헤더·노출 헤더 명시, `OPTIONS /**` `permitAll`)를 등록하고 `application.yaml`·`.env.example`을 갱신함.
+    - `JwtTokenProvider`에 단조 증가 밀리초 발급 클레임(`iat_ms`) 및 `getIssuedAtEpochMillis`를 추가하고, `TokenRevocationProperties`·`TokenRevocationService`(`user:token-valid-after:{userId}`, Access Token TTL 보관, Redis 장애 시 Fail-Open 기본·`TOKEN_REVOCATION_FAIL_OPEN` 전환 가능)를 신설하여 `JwtAuthenticationFilter`, `AuthService.logout`, `RefreshTokenEventListener`(`AFTER_COMMIT`: 비밀번호 변경·회원탈퇴)와 연동함. `prod` 프로파일 기본 Access Token 만료 시간을 30분(`1800000`ms)으로 단축함.
+    - `RateLimitProperties`, `RedisRateLimiter`(고정 윈도우 `INCR`+`EXPIRE`, Fail-Open), `RateLimitFilter` 및 `ApiResponse.error(String, String)`을 구현하여 `POST /api/v1/auth/login`(IP별), `POST /api/v1/auth/signup`(IP별), `GET /api/v1/drugs/search`(인증 계정 `userId`별) 한도 초과 시 HTTP `429 Too Many Requests` + `Retry-After`·`X-RateLimit-*` 헤더 및 표준 JSON(`code: COMMON_TOO_MANY_REQUESTS`, 기존 `ErrorCode` 26종 계약 보존)을 반환하도록 완료함.
+  - **검증 범위 및 증거**:
+    - `TokenRevocationServiceTest`, `RedisRateLimiterTest`, `Phase09SecurityHardeningIntegrationTest` 신설 및 `AuthServiceTest` 갱신.
+    - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 58개 테스트 클래스 / 272개 테스트 케이스 100% 통과(통과 272, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 전체 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
+  - **미실행 사항**: 없음.
