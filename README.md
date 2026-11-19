@@ -90,6 +90,14 @@
   - `LOCAL` 계정 비밀번호 변경(`PATCH /api/v1/users/me/password`, 기존 Redis Refresh Token 폐기), 회원탈퇴(`DELETE /api/v1/users/me`, 옵션 A Hard Delete + 타인 프로필 `checkedByUser = NULL` 이력 보존 및 소유 데이터 연쇄 삭제) 및 25개 표준 `ErrorCode` 카탈로그 확장 (`TASK-P08-PM-01`, `TASK-P08-DEV-01`)
   - 다건 일괄 복약 상태 체크(`PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status`, 1~30건 원자적 트랜잭션 및 기 동일 상태 `alreadyUpdated = true` 멱등 건너뜀) 및 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT` 비동기 Web Push) 구현 (`TASK-P08-DEV-02`)
   - 통합 E2E 회귀 검증(`46개 테스트 클래스 / 227개 케이스`)·로컬 PostgreSQL 18/Redis 실서버 스모크 검증, `FEATURES.md` 및 프론트엔드 전달 문서(`BACKEND_RECOMMENDATIONS.md` 완료 전환 포함) 최종 동기화 (`TASK-P08-QA-01`, `TASK-P08-PM-02`)
+- **Phase 09: 가족 돌봄·알림 인프라 고도화 & 통합 대시보드 (진행 중 — 명세 확정)**
+  - 방해 금지 시간(Quiet Hours) 및 알림 유형별 세부 수신 설정(`GET`/`PATCH /api/v1/notifications/preferences`), 인앱 알림 이력함(`NotificationLog` 저장·조회·읽음·30일 정리 스케줄러·회원탈퇴 연동), 가족 전체 오늘 복약 통합 대시보드(`GET /api/v1/dashboard/today`) 구현 (`TASK-P09-PM-01` 완료, `TASK-P09-DEV-01`~`PM-02` 진행 예정)
+- **Phase 10: 실생활 복약 관리 심화 — PRN·리필·이상반응 (계획)**
+  - 필요시 복용(PRN) 기록 및 최소 간격/1일 최대 횟수 안전 가드(`PrnIntakeLog`), 약물 리필(`MedicationRefillLog`) 및 소진 예정일(D-Day) 예측·`LOW_STOCK_ALERT` 알림, 복약 이상반응·증상 메모(`SymptomLog`)
+- **Phase 11: 진료·약국 리포트, 행동 인사이트 & 데이터 내보내기 (계획)**
+  - 병원·약국 제출용 복약 요약 리포트(`GET .../reports/medical-summary`), 복약 스트릭·취약 시간대 패턴 분석, 복약 이력 CSV/JSON 백업 내보내기
+- **Phase 12: 외부 연동 & 계정 복구 확장 (계획)**
+  - 식약처 낱알 식별(모양·색상·각인) 검색, 이메일 기반 비밀번호 찾기/재설정(`Mock`/`SMTP` 어댑터), 처방전·약봉투 OCR 초안 생성(`Mock`/Vision 어댑터)
 
 ---
 

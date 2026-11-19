@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v1.4.0 (Phase 08 회원탈퇴·비밀번호 변경 · 일괄 복약 체크 · 대리 복약 완료 알림 포함)
+- **문서 버전**: v1.5.0 (Phase 09 알림 세부 설정·방해 금지 시간 · 인앱 알림 이력함 · 가족 전체 오늘 대시보드 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~08 전체 **42개 엔드포인트**, **25개 표준 `ErrorCode`** 및 고도화 사양(회원탈퇴 `DELETE /api/v1/users/me` 옵션 A, 비밀번호 변경 `PATCH /api/v1/users/me/password`, 일괄 복약 체크 `PATCH .../intake-logs/batch-status`, 가족 대리 복약 완료 알림 `CAREGIVER_TAKEN_ALERT`, 식약처 3단계 선택적 조회 Tier 1~3·DUR 8종 병렬화·SWR, Graceful Shutdown·오프라인 복약 체크 큐 재전송 호환 포함)은 백엔드 구현(`TASK-P08-DEV-01`~`DEV-02`) 및 E2E QA 회귀 검증(`TASK-P08-QA-01`, 전체 46개 클래스 / 227개 테스트 통과)이 완료되어 서버에 반영된 상태다 (`TASK-P08-PM-02` 최종 검수 완료).
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~08 전체 **42개 엔드포인트** 및 **25개 표준 `ErrorCode`**는 백엔드 구현 및 E2E QA 회귀 검증(`46개 클래스 / 227개 테스트 통과`)이 완료되어 서버에 반영된 상태다. **Phase 09 신규 사양(6개 엔드포인트: `GET`/`PATCH /api/v1/notifications/preferences`, `GET /api/v1/notifications`, `PATCH /api/v1/notifications/{notificationId}/read`, `PATCH /api/v1/notifications/read-all`, `GET /api/v1/dashboard/today` 및 신규 에러 코드 `NOTIFICATION_NOT_FOUND` 포함 총 48개 엔드포인트·26개 `ErrorCode`)은 `TASK-P09-PM-01`에서 확정된 계약 명세이며, `TASK-P09-DEV-01`~`DEV-02` 및 `TASK-P09-QA-01` 구현·검증 예정**이다.
 
 ---
 
@@ -102,6 +102,7 @@
 | **복약기록** | `INTAKE_LOG_NOT_FOUND` | `404 Not Found` | 복약 기록을 찾을 수 없습니다. | 해당 프로필 내 `logId` 미존재 |
 | **복약기록** | `INTAKE_SNOOZE_LIMIT_EXCEEDED` | `400 Bad Request` | 다시 알림(Snooze) 최대 횟수(3회)를 초과했습니다. | `snoozeCount >= 3` 상태에서 추가 Snooze 요청 |
 | **복약기록** | `INTAKE_INVALID_STATUS_TRANSITION` | `400 Bad Request` | 현재 상태에서 요청한 상태로 변경할 수 없습니다. | 이미 `TAKEN`인 로그에 Snooze 요청 등 |
+| **알림** | `NOTIFICATION_NOT_FOUND` | `404 Not Found` | 알림 이력을 찾을 수 없습니다. | (Phase 09 신규) 미존재 또는 타인 소유의 `notificationId` 읽음 처리 시도 |
 
 ---
 
@@ -151,6 +152,12 @@
 | **Statistics** | `GET` | `/api/v1/profiles/{profileId}/statistics/adherence` | `VIEWER` 이상 | 기간별 전체 및 약물별 복약 순응도 통계 리포트 (`groupName` 포함) |
 | **Notification** | `POST` | `/api/v1/notifications/subscriptions` | Authenticated | PWA Web Push 구독 정보 등록 |
 | **Notification** | `DELETE` | `/api/v1/notifications/subscriptions` | Authenticated | PWA Web Push 구독 해제 |
+| **Notification** | `GET` | `/api/v1/notifications/preferences` | Authenticated | (Phase 09 신규) 알림 세부 수신 설정 및 방해 금지 시간 조회 |
+| **Notification** | `PATCH` | `/api/v1/notifications/preferences` | Authenticated | (Phase 09 신규) 알림 세부 수신 설정 및 방해 금지 시간 수정 |
+| **Notification** | `GET` | `/api/v1/notifications` | Authenticated | (Phase 09 신규) 인앱 알림 이력함 조회 (`unreadCount` 포함) |
+| **Notification** | `PATCH` | `/api/v1/notifications/{notificationId}/read` | Authenticated | (Phase 09 신규) 인앱 알림 단건 읽음 처리 |
+| **Notification** | `PATCH` | `/api/v1/notifications/read-all` | Authenticated | (Phase 09 신규) 인앱 알림 전체 일괄 읽음 처리 |
+| **Dashboard** | `GET` | `/api/v1/dashboard/today` | Authenticated | (Phase 09 신규) 소유·공유 전체 프로필 오늘 복약 대시보드 통합 조회 |
 
 > **권한 표기 기준**:
 > - `OWNER`: `Profile.ownerUser` 본인
@@ -1276,3 +1283,192 @@
   - 일괄(`count >= 2`): `"어머니님의 [코싹정 외 2건] 복약을 홍길동님이 완료 기록했습니다."` (`tag`: `intake-taken-group-{repLogId}`)
 - **`WebPushPayload.data`**:
   - `type`: `"CAREGIVER_TAKEN_ALERT"`, `profileId`, `intakeLogId`(대표 로그 ID), `intakeLogIds`, `count`, `groupName`(공통 그룹명 또는 `null`), `checkedByUserName`
+
+### 10.5 (Phase 09 신규) 알림 세부 수신 설정 및 방해 금지 시간 조회 (`GET /api/v1/notifications/preferences`)
+- **권한**: Authenticated
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "알림 설정을 조회했습니다.",
+  "data": {
+    "pushEnabled": true,
+    "quietHoursEnabled": true,
+    "quietStartTime": "22:00:00",
+    "quietEndTime": "07:00:00",
+    "receiveIntakeReminder": true,
+    "receiveMissedAlert": true,
+    "receiveCaregiverTakenAlert": true,
+    "receiveLowStockAlert": true,
+    "timezone": "Asia/Seoul"
+  },
+  "timestamp": "2026-11-19T12:00:00+09:00"
+}
+```
+
+### 10.6 (Phase 09 신규) 알림 세부 수신 설정 및 방해 금지 시간 수정 (`PATCH /api/v1/notifications/preferences`)
+- **권한**: Authenticated
+- **설명**: 전달된 필드만 부분 수정한다.
+- **Request Body** (모든 필드 선택적):
+```json
+{
+  "pushEnabled": true,
+  "quietHoursEnabled": true,
+  "quietStartTime": "22:00",
+  "quietEndTime": "07:00",
+  "receiveIntakeReminder": true,
+  "receiveMissedAlert": true,
+  "receiveCaregiverTakenAlert": false,
+  "receiveLowStockAlert": true
+}
+```
+- **검증 및 동작 규칙**:
+  - 최종 상태 기준 `quietHoursEnabled == true`인데 `quietStartTime` 또는 `quietEndTime`이 `null`이거나 두 시각이 동일하면 `400 COMMON_INVALID_INPUT`을 반환한다.
+  - 방해 금지 시간은 수신자의 `User.timezone` 기준 현재 시각으로 평가하며, 자정 경계 구간(예: `22:00`~`07:00`)과 주간 구간(예: `13:00`~`15:00`) 모두 지원한다.
+  - 방해 금지 시간대에는 단말 Web Push 발송만 억제되며, 활성화된 알림 유형 이벤트는 인앱 알림 이력함(`notification_logs`)에 정상 기록된다.
+- **Response (`200 OK`)**: `10.5`와 동일한 응답 구조.
+
+### 10.7 (Phase 09 신규) 인앱 알림 이력함 조회 (`GET /api/v1/notifications`)
+- **권한**: Authenticated
+- **Query Parameters**:
+  - `unreadOnly` (boolean, 선택, 기본값 `false`): `true` 시 미읽음 항목만 필터링
+  - `page` (int, 선택, 기본값 `0`), `size` (int, 선택, 기본값 `20`, 최대 `50`)
+- **정렬**: `createdAt DESC, id DESC` (최신순)
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "알림 이력을 조회했습니다.",
+  "data": {
+    "unreadCount": 3,
+    "notifications": {
+      "content": [
+        {
+          "notificationId": 9001,
+          "profileId": 12,
+          "notificationType": "CAREGIVER_TAKEN_ALERT",
+          "title": "가족 복약 완료 알림",
+          "body": "어머니님의 [비염약 · 코싹정] 복약을 홍길동님이 완료 기록했습니다.",
+          "url": "/profiles/12/intake-logs",
+          "payload": {
+            "type": "CAREGIVER_TAKEN_ALERT",
+            "profileId": 12,
+            "intakeLogId": 1001,
+            "intakeLogIds": [1001],
+            "count": 1,
+            "groupName": "비염약",
+            "checkedByUserName": "홍길동"
+          },
+          "read": false,
+          "readAt": null,
+          "createdAt": "2026-11-19T08:35:00+09:00"
+        }
+      ],
+      "page": 0,
+      "size": 20,
+      "totalElements": 14,
+      "totalPages": 1,
+      "hasNext": false
+    }
+  },
+  "timestamp": "2026-11-19T12:00:00+09:00"
+}
+```
+- **보관 주기**: 생성 후 30일이 경과한 알림 이력은 매일 `03:00 KST` 정리 스케줄러가 자동 삭제한다.
+
+### 10.8 (Phase 09 신규) 인앱 알림 단건 읽음 처리 (`PATCH /api/v1/notifications/{notificationId}/read`)
+- **권한**: Authenticated (본인 수신 알림만 허용)
+- **동작 규칙**:
+  - 대상 `notificationId`가 미존재하거나 타인 소유이면 `404 NOTIFICATION_NOT_FOUND`를 반환한다.
+  - 이미 읽음(`read == true`) 상태인 경우 기존 `readAt`을 유지하며 멱등하게 `200 OK`를 반환한다.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "알림을 읽음 처리했습니다.",
+  "data": {
+    "notificationId": 9001,
+    "read": true,
+    "readAt": "2026-11-19T12:00:00+09:00"
+  },
+  "timestamp": "2026-11-19T12:00:00+09:00"
+}
+```
+
+### 10.9 (Phase 09 신규) 인앱 알림 전체 일괄 읽음 처리 (`PATCH /api/v1/notifications/read-all`)
+- **권한**: Authenticated
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "미읽음 알림을 모두 읽음 처리했습니다.",
+  "data": {
+    "updatedCount": 3
+  },
+  "timestamp": "2026-11-19T12:00:00+09:00"
+}
+```
+
+---
+
+## 11. Dashboard API (`com.phillog.domain.intake`)
+
+### 11.1 (Phase 09 신규) 가족 전체 오늘 복약 대시보드 통합 조회 (`GET /api/v1/dashboard/today`)
+- **권한**: Authenticated
+- **Query Parameters**:
+  - `date` (`YYYY-MM-DD`, 선택): 생략 시 인증 사용자의 `User.timezone` 기준 오늘 날짜
+- **동작 규칙**:
+  - 사용자가 소유(`OWNER`)하거나 공유 수락(`ACCEPTED`)한 전체 프로필을 한 번에 집계한다(본인 `SELF` 소유 프로필 우선 → 기타 소유 프로필 `id` 오름차순 → 공유 프로필 `id` 오름차순).
+  - 각 프로필별 당일 `IntakeLog`를 On-Demand 보정 생성한 뒤 복약 상태별 건수, 달성률(`adherenceRate`), 가장 이른 미완료 예정 시각(`nextPendingTime`), 잔여 3회분 이하 활성 약물 수(`lowStockMedicationCount`)를 반환한다.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "가족 전체 오늘 복약 대시보드를 조회했습니다.",
+  "data": {
+    "date": "2026-11-19",
+    "totalProfiles": 2,
+    "totalPendingCount": 3,
+    "totalMissedCount": 1,
+    "unreadNotificationCount": 2,
+    "profiles": [
+      {
+        "profileId": 10,
+        "profileName": "홍길동",
+        "relationship": "SELF",
+        "accessRole": "OWNER",
+        "totalCount": 3,
+        "takenCount": 2,
+        "pendingCount": 1,
+        "snoozedCount": 0,
+        "missedCount": 0,
+        "skippedCount": 0,
+        "adherenceRate": 66.7,
+        "nextPendingTime": "2026-11-19T19:30:00+09:00",
+        "lowStockMedicationCount": 0
+      },
+      {
+        "profileId": 12,
+        "profileName": "어머니",
+        "relationship": "PARENT",
+        "accessRole": "CAREGIVER_EDITOR",
+        "totalCount": 4,
+        "takenCount": 1,
+        "pendingCount": 2,
+        "snoozedCount": 0,
+        "missedCount": 1,
+        "skippedCount": 0,
+        "adherenceRate": 25.0,
+        "nextPendingTime": "2026-11-19T13:00:00+09:00",
+        "lowStockMedicationCount": 1
+      }
+    ]
+  },
+  "timestamp": "2026-11-19T12:00:00+09:00"
+}
+```

@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.4.0
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-18)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`
+- **문서 버전**: v1.5.0
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -55,6 +55,7 @@ com.phillog
 erDiagram
     USERS ||--o{ PROFILES : "owns (1:N)"
     USERS ||--o{ PROFILE_SHARES : "shared_with (1:N)"
+    USERS ||--o{ NOTIFICATION_LOGS : "receives (1:N)"
     PROFILES ||--o{ PROFILE_SHARES : "delegates (1:N)"
     PROFILES ||--o{ MEDICATIONS : "has (1:N)"
     DRUG_CACHES ||--o{ MEDICATIONS : "references (1:N, nullable)"
@@ -74,7 +75,28 @@ erDiagram
         varchar auth_provider
         varchar provider_id
         boolean push_enabled
+        boolean quiet_hours_enabled
+        time quiet_start_time
+        time quiet_end_time
+        boolean receive_intake_reminder
+        boolean receive_missed_alert
+        boolean receive_caregiver_taken_alert
+        boolean receive_low_stock_alert
         varchar timezone
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    NOTIFICATION_LOGS {
+        bigint id PK
+        bigint recipient_user_id FK
+        bigint profile_id
+        varchar notification_type
+        varchar title
+        varchar body
+        text payload_json
+        boolean is_read
+        timestamptz read_at
         timestamptz created_at
         timestamptz updated_at
     }
@@ -623,6 +645,30 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
 4. **가족 대리 복약 완료 실시간 알림 (`CAREGIVER_TAKEN_ALERT`)**:
    - 단건(`PATCH .../status`) 또는 일괄(`PATCH .../batch-status`) 복약 체크 결과 `TAKEN`으로 **실제 신규 전환된 로그가 1건 이상** 존재하면, 해당 프로필의 소유자 및 `ACCEPTED` 상태 공유 보호자 중 **`receiveMissedAlert == true`인 수신자(단, 체크를 직접 수행한 본인 `checker` 제외)**에게 비동기 Web Push(`WebPushNotificationService`)를 발송한다.
    - 단건 완료 시 `"[<그룹명 · >약품명]"`, 2건 이상 일괄 완료 시 `"[<대표 약품명> 외 <N-1>건]"` 문구와 체크 수행자 이름(`checkedByUserName`)을 포함하며, `data.type = "CAREGIVER_TAKEN_ALERT"` 및 `intakeLogId`/`intakeLogIds`/`count`/`groupName`/`checkedByUserName`을 전달해 다중 보호자 간 이중 투약을 방지한다.
+
+---
+
+### 5.11 가족 돌봄·알림 인프라 고도화 및 통합 대시보드 규칙 (Phase 09 확정)
+1. **방해 금지 시간(Quiet Hours) 및 알림 유형별 세부 수신 설정 (`User` 확장, F8)**:
+   - 기존 `users` 테이블에 `@ColumnDefault`를 포함한 아래 컬럼을 무중단(`ddl-auto: update` 호환) 추가한다:
+     - `quiet_hours_enabled` (`BOOLEAN NOT NULL DEFAULT false`), `quiet_start_time` (`TIME`, nullable), `quiet_end_time` (`TIME`, nullable)
+     - `receive_intake_reminder` (`BOOLEAN NOT NULL DEFAULT true`) — 정시/Snooze 복약 알림
+     - `receive_missed_alert` (`BOOLEAN NOT NULL DEFAULT true`) — 전역 미복용 알림 마스터 스위치 (기존 `ProfileShare.receiveMissedAlert`와 AND 조건으로 적용)
+     - `receive_caregiver_taken_alert` (`BOOLEAN NOT NULL DEFAULT true`) — 가족 대리 복약 완료 알림
+     - `receive_low_stock_alert` (`BOOLEAN NOT NULL DEFAULT true`) — Phase 10 소진 임박 알림 선반영
+   - `PATCH /api/v1/notifications/preferences`에서 `quietHoursEnabled = true` 요청 시 최종 상태에 `quietStartTime` 또는 `quietEndTime`이 비어 있거나 두 시각이 동일하면 `400 COMMON_INVALID_INPUT`을 반환한다.
+   - 자정 경계 구간(예: `22:00`~`07:00`, `start > end`)과 주간 구간(예: `13:00`~`15:00`, `start < end`) 모두 수신자의 `User.timezone` 기준 현재 시각(`LocalTime`)으로 정확히 판정한다(`start <= now < end` 또는 `now >= start || now < end`).
+   - `WebPushNotificationService` 발송 직전 `user.pushEnabled == true`, 해당 알림 유형 토글 `true`, 비방해금지 시간대를 모두 만족할 때만 Web Push를 전송한다.
+2. **인앱 알림 이력함 (`NotificationLog`, F6)**:
+   - `notification_logs` 테이블에 수신자(`recipient_user_id` FK → `users`), 대상 프로필 식별자(`profile_id`, nullable), 알림 유형(`INTAKE_REMINDER`, `INTAKE_SNOOZE_REMINDER`, `CAREGIVER_MISSED_ALERT`, `CAREGIVER_TAKEN_ALERT`, `LOW_STOCK_ALERT`), `title`, `body`, `payload_json`(딥링크 및 메타데이터), `is_read`, `read_at`을 기록한다.
+   - **방해 금지 시간 기록 보존 정책**: 방해 금지 시간대여서 단말 Web Push 발송이 억제된 경우라도, `user.pushEnabled == true` 및 해당 알림 유형 토글 `true` 조건을 만족하는 이벤트는 인앱 알림 이력함(`notification_logs`)에 저장하여 사용자가 앱 접속 시 누락 없이 확인할 수 있도록 한다. (단, 유형 토글이 명시적으로 `false`인 알림은 Web Push와 인앱 알림 모두 발송·적재하지 않는다.)
+   - `GET /api/v1/notifications?unreadOnly=false&page=0&size=20`는 본인 수신 이력 최신순(`createdAt DESC, id DESC`) 페이지네이션과 함께 전체 미읽음 건수(`unreadCount`)를 반환한다.
+   - `PATCH /api/v1/notifications/{notificationId}/read`는 본인 소유 이력만 읽음 처리(타인/미존재 `404 NOTIFICATION_NOT_FOUND`, 기 읽음 멱등 `200`)하며, `PATCH /api/v1/notifications/read-all`은 본인 미읽음 전체를 일괄 읽음 처리하고 `updatedCount`를 반환한다.
+   - **자동 정리 및 회원탈퇴 연동**: 매일 `03:00 KST`(Redis 분산 락 기반) 30일 경과 `notification_logs`를 일괄 삭제하고, `UserService.withdraw()` 회원탈퇴 시 탈퇴 회원의 `notification_logs`를 물리 삭제 대상에 포함한다.
+3. **가족 전체 오늘 복약 대시보드 통합 조회 (`GET /api/v1/dashboard/today`, F7)**:
+   - 인증 사용자가 소유(`OWNER`)하거나 공유 수락(`ACCEPTED`)한 전체 프로필을 단일 요청으로 조회한다(`date` 파라미터 생략 시 사용자 `timezone` 기준 오늘).
+   - 각 프로필별로 On-Demand 당일 `IntakeLog` 보정을 수행한 뒤 `totalCount`, `takenCount`, `pendingCount`, `snoozedCount`, `missedCount`, `skippedCount`, `adherenceRate`, `nextPendingTime`(당일 미완료 `PENDING`/`SNOOZED` 중 가장 이른 예정 시각, 없으면 `null`), `lowStockMedicationCount`(잔여 3회분 이하 활성 약물 수)를 집계하고, 최상위에 전체 합산(`totalProfiles`, `totalPendingCount`, `totalMissedCount`, `unreadNotificationCount`)을 함께 반환한다.
+   - 프로필 정렬 순서는 본인(`SELF`) 소유 프로필 우선 → 기타 소유 프로필(`id` 오름차순) → 공유받은 프로필(`id` 오름차순)을 유지한다.
 
 ---
 
