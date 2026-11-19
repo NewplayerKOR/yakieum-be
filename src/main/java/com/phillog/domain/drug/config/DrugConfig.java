@@ -1,5 +1,6 @@
 package com.phillog.domain.drug.config;
 
+import com.phillog.domain.drug.client.MfdsPillIdentificationProperties;
 import jakarta.annotation.PreDestroy;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -17,7 +18,7 @@ import org.springframework.context.annotation.Configuration;
 @Slf4j
 @Configuration
 @RequiredArgsConstructor
-@EnableConfigurationProperties(DrugSwrProperties.class)
+@EnableConfigurationProperties({DrugSwrProperties.class, MfdsPillIdentificationProperties.class})
 public class DrugConfig {
 
 	private final DrugSwrProperties drugSwrProperties;

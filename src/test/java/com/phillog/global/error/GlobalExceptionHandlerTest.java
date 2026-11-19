@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * GlobalExceptionHandler 및 ErrorCode 단위 테스트.
@@ -36,9 +37,9 @@ class GlobalExceptionHandlerTest {
 	}
 
 	@Test
-	@DisplayName("ErrorCode 카탈로그에 API_SPEC.md 기준 30개 표준 에러 코드가 모두 정의되어 있다")
-	void errorCodeCatalogContainsAll30Codes() {
-		assertThat(ErrorCode.values()).hasSize(30);
+	@DisplayName("ErrorCode 카탈로그에 API_SPEC.md 기준 33개 표준 에러 코드가 모두 정의되어 있다")
+	void errorCodeCatalogContainsAll33Codes() {
+		assertThat(ErrorCode.values()).hasSize(33);
 	}
 
 	@Test
@@ -82,6 +83,16 @@ class GlobalExceptionHandlerTest {
 	}
 
 	@Test
+	@DisplayName("업로드 파일 크기 초과 시 400 Bad Request와 OCR_INVALID_IMAGE 코드를 반환한다")
+	void handleMaxUploadSizeExceeded() throws Exception {
+		mockMvc.perform(get("/test/upload-limit"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.success").value(false))
+				.andExpect(jsonPath("$.code").value(ErrorCode.OCR_INVALID_IMAGE.getCode()))
+				.andExpect(jsonPath("$.message").value(ErrorCode.OCR_INVALID_IMAGE.getMessage()));
+	}
+
+	@Test
 	@DisplayName("예상하지 못한 런타임 예외 발생 시 500 Internal Server Error를 반환한다")
 	void handleInternalError() throws Exception {
 		mockMvc.perform(get("/test/runtime-error"))
@@ -102,6 +113,11 @@ class GlobalExceptionHandlerTest {
 		@PostMapping("/test/validation")
 		public ApiResponse<Void> validateInput(@Valid @RequestBody SampleRequest request) {
 			return ApiResponse.ok();
+		}
+
+		@GetMapping("/test/upload-limit")
+		public ApiResponse<Void> throwUploadLimitError() {
+			throw new MaxUploadSizeExceededException(10L * 1024L * 1024L);
 		}
 
 		@GetMapping("/test/runtime-error")

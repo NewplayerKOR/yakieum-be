@@ -3,6 +3,8 @@ package com.phillog.global.config;
 import com.phillog.domain.drug.client.MfdsDurProperties;
 import com.phillog.domain.drug.client.MfdsEasyDrugProperties;
 import com.phillog.domain.drug.client.MfdsPermitProperties;
+import com.phillog.domain.medication.config.PrescriptionOcrProperties;
+import com.phillog.domain.user.config.PasswordResetProperties;
 import com.phillog.global.security.ActuatorSecurityProperties;
 import com.phillog.global.security.CorsProperties;
 import com.phillog.global.security.JwtAccessDeniedHandler;
@@ -51,7 +53,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 		ActuatorSecurityProperties.class,
 		MfdsEasyDrugProperties.class,
 		MfdsPermitProperties.class,
-		MfdsDurProperties.class
+		MfdsDurProperties.class,
+		PasswordResetProperties.class,
+		PrescriptionOcrProperties.class
 })
 @RequiredArgsConstructor
 public class SecurityConfig {
@@ -103,7 +107,9 @@ public class SecurityConfig {
 								"/api/v1/auth/signup",
 								"/api/v1/auth/login",
 								"/api/v1/auth/refresh",
-								"/api/v1/auth/oauth2/*"
+								"/api/v1/auth/oauth2/*",
+								"/api/v1/auth/password-reset/request",
+								"/api/v1/auth/password-reset/confirm"
 						).permitAll()
 						.anyRequest().authenticated()
 				)

@@ -10,6 +10,10 @@ spring:
       enabled: true
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 15MB
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:phillog}
     driver-class-name: org.postgresql.Driver
@@ -99,6 +103,13 @@ mfds:
     connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:3500}
     cache-ttl-hours: ${MFDS_DUR_CACHE_TTL_HOURS:168}
+  pill-identification:
+    enabled: ${MFDS_PILL_ID_ENABLED:false}
+    base-url: ${MFDS_PILL_ID_API_BASE_URL:https://apis.data.go.kr/1471000/MdcinGrnIdntfcInfoService01}
+    service-key: ${MFDS_PILL_ID_API_SERVICE_KEY:${MFDS_API_SERVICE_KEY:${MFDS_API_ServiceKey:local-mfds-service-key}}}
+    connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:3500}
+    cache-ttl-hours: ${MFDS_PILL_ID_CACHE_TTL_HOURS:6}
 
 web-push:
   vapid:
@@ -127,6 +138,20 @@ phillog:
     signup-window-seconds: ${RATE_LIMIT_SIGNUP_WINDOW_SECONDS:60}
     drug-search-max-requests: ${RATE_LIMIT_DRUG_SEARCH_MAX_REQUESTS:30}
     drug-search-window-seconds: ${RATE_LIMIT_DRUG_SEARCH_WINDOW_SECONDS:60}
+    password-reset-max-requests: ${RATE_LIMIT_PASSWORD_RESET_MAX_REQUESTS:5}
+    password-reset-window-seconds: ${RATE_LIMIT_PASSWORD_RESET_WINDOW_SECONDS:60}
+  password-reset:
+    mail-enabled: ${PASSWORD_RESET_MAIL_ENABLED:false}
+    token-ttl-minutes: ${PASSWORD_RESET_TOKEN_TTL_MINUTES:15}
+    reset-url-base: ${PASSWORD_RESET_URL_BASE:http://localhost:3000/auth/password-reset}
+    mail-from: ${PASSWORD_RESET_MAIL_FROM:no-reply@phillog.com}
+  ocr:
+    enabled: ${OCR_ENABLED:false}
+    provider-name: ${OCR_PROVIDER_NAME:EXTERNAL_VISION}
+    endpoint-url: ${OCR_ENDPOINT_URL:}
+    api-key: ${OCR_API_KEY:}
+    connect-timeout-ms: ${OCR_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${OCR_READ_TIMEOUT_MS:10000}
   drug:
     swr:
       max-concurrency: ${DRUG_SWR_MAX_CONCURRENCY:8}

@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * 필로그(phill-log) 전체 도메인의 표준 에러 코드 카탈로그.
- * API_SPEC.md 1.3절에 정의된 30개 표준 에러 코드를 관리한다.
+ * API_SPEC.md 1.3절에 정의된 33개 표준 에러 코드를 관리한다.
  */
 @Getter
 @RequiredArgsConstructor
@@ -26,6 +26,11 @@ public enum ErrorCode {
 	USER_NOT_FOUND(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다."),
 	USER_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "USER_PASSWORD_MISMATCH", "현재 비밀번호가 일치하지 않습니다."),
 	USER_PASSWORD_CHANGE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "USER_PASSWORD_CHANGE_NOT_ALLOWED", "소셜 로그인 계정은 비밀번호를 변경할 수 없습니다."),
+	AUTH_PASSWORD_RESET_TOKEN_INVALID(
+			HttpStatus.BAD_REQUEST,
+			"AUTH_PASSWORD_RESET_TOKEN_INVALID",
+			"비밀번호 재설정 토큰이 유효하지 않거나 만료되었습니다."
+	),
 
 	// 프로필/공유 (Profile & Share)
 	PROFILE_NOT_FOUND(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "프로필을 찾을 수 없습니다."),
@@ -58,7 +63,19 @@ public enum ErrorCode {
 	NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "알림 이력을 찾을 수 없습니다."),
 
 	// 이상반응 (SymptomLog)
-	SYMPTOM_LOG_NOT_FOUND(HttpStatus.NOT_FOUND, "SYMPTOM_LOG_NOT_FOUND", "증상·이상반응 기록을 찾을 수 없습니다.");
+	SYMPTOM_LOG_NOT_FOUND(HttpStatus.NOT_FOUND, "SYMPTOM_LOG_NOT_FOUND", "증상·이상반응 기록을 찾을 수 없습니다."),
+
+	// OCR (Prescription OCR)
+	OCR_INVALID_IMAGE(
+			HttpStatus.BAD_REQUEST,
+			"OCR_INVALID_IMAGE",
+			"지원하지 않는 이미지 형식이거나 파일 크기가 제한(10MB)을 초과했습니다."
+	),
+	OCR_EXTERNAL_API_ERROR(
+			HttpStatus.BAD_GATEWAY,
+			"OCR_EXTERNAL_API_ERROR",
+			"외부 처방전 OCR 분석 서버 연동에 실패했습니다."
+	);
 
 	private final HttpStatus status;
 	private final String code;
