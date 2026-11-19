@@ -23,11 +23,13 @@ public class IntakeReminderScheduler {
 	public static final String LOCK_DAILY_MATERIALIZE = "lock:scheduler:daily-materialize";
 	public static final String LOCK_INTAKE_REMINDER = "lock:scheduler:intake-reminder";
 	public static final String LOCK_NOTIFICATION_LOG_CLEANUP = "lock:scheduler:notification-log-cleanup";
+	public static final String LOCK_LOW_STOCK_ALERT = "lock:scheduler:low-stock-alert";
 
 	private static final ZoneId KST_ZONE = ZoneId.of("Asia/Seoul");
 	private static final Duration DAILY_LOCK_TTL = Duration.ofMinutes(5);
 	private static final Duration REMINDER_LOCK_TTL = Duration.ofSeconds(50);
 	private static final Duration CLEANUP_LOCK_TTL = Duration.ofMinutes(5);
+	private static final Duration LOW_STOCK_LOCK_TTL = Duration.ofMinutes(5);
 
 	private final SchedulerLockManager schedulerLockManager;
 	private final IntakeNotificationBatchService batchService;
@@ -70,6 +72,18 @@ public class IntakeReminderScheduler {
 				LOCK_NOTIFICATION_LOG_CLEANUP,
 				CLEANUP_LOCK_TTL,
 				() -> notificationHistoryService.cleanupExpiredNotifications(OffsetDateTime.now(KST_ZONE))
+		);
+	}
+
+	/**
+	 * 매일 09:00 KST에 소진 임박 정기 약물(daysRemaining <= 3 또는 lowStockWarning)을 점검해 LOW_STOCK_ALERT를 발송한다.
+	 */
+	@Scheduled(cron = "0 0 9 * * *", zone = "Asia/Seoul")
+	public void runLowStockAlerts() {
+		schedulerLockManager.executeWithLock(
+				LOCK_LOW_STOCK_ALERT,
+				LOW_STOCK_LOCK_TTL,
+				() -> batchService.processLowStockAlerts(OffsetDateTime.now(KST_ZONE))
 		);
 	}
 }

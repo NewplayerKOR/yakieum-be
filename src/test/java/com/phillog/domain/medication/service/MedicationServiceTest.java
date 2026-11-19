@@ -77,6 +77,9 @@ class MedicationServiceTest {
 	@Spy
 	private DrugSafetyWarningEvaluator drugSafetyWarningEvaluator = new DrugSafetyWarningEvaluator();
 
+	@Spy
+	private MedicationDepletionCalculator depletionCalculator = new MedicationDepletionCalculator();
+
 	@InjectMocks
 	private MedicationService medicationService;
 

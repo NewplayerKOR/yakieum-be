@@ -4,7 +4,13 @@ import com.phillog.domain.intake.entity.IntakeLog;
 import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.intake.repository.IntakeLogRepository.ScheduleDateKey;
+import com.phillog.domain.medication.dto.MedicationResponse;
+import com.phillog.domain.medication.entity.Medication;
+import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.medication.service.MedicationDepletionCalculator;
+import com.phillog.domain.medication.service.MedicationDepletionCalculator.DepletionEstimate;
 import com.phillog.domain.notification.dto.WebPushPayload;
+import com.phillog.domain.notification.entity.NotificationType;
 import com.phillog.domain.notification.event.WebPushDispatchEvent;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.entity.ProfileShare;
@@ -45,13 +51,16 @@ public class IntakeNotificationBatchService {
 
 	private static final ZoneId DEFAULT_ZONE_ID = ZoneId.of("Asia/Seoul");
 	private static final int ON_TIME_LOOKBACK_MINUTES = 15;
+	private static final int LOW_STOCK_DAYS_THRESHOLD = 3;
 	private static final Comparator<IntakeLog> LOG_ID_ASC =
 			Comparator.comparing(IntakeLog::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
 	private final IntakeScheduleRepository intakeScheduleRepository;
 	private final IntakeLogRepository intakeLogRepository;
+	private final MedicationRepository medicationRepository;
 	private final ProfileShareRepository profileShareRepository;
 	private final ScheduleTimeCalculator scheduleTimeCalculator;
+	private final MedicationDepletionCalculator medicationDepletionCalculator;
 	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
@@ -322,6 +331,138 @@ public class IntakeNotificationBatchService {
 			data.put("snoozeCount", snoozeCount);
 		}
 		return Collections.unmodifiableMap(data);
+	}
+
+	/**
+	 * 매일 09:00 KST 소진 임박(daysRemaining <= 3 또는 lowStockWarning == true) 정기 약물을 탐지해
+	 * 소유자 및 ACCEPTED 보호자(receiveLowStockAlert == true)에게 LOW_STOCK_ALERT Web Push + 인앱 알림을 발송한다 (SRS.md 5.12.3절).
+	 */
+	@Transactional
+	public int processLowStockAlerts(OffsetDateTime now) {
+		List<Medication> candidates = medicationRepository
+				.findAllActiveRegularWithProfileAndOwnerAndRemainingQuantity();
+		if (candidates.isEmpty()) {
+			return 0;
+		}
+
+		List<Long> medicationIds = candidates.stream()
+				.map(Medication::getId)
+				.filter(id -> id != null)
+				.toList();
+		List<Long> profileIds = candidates.stream()
+				.map(med -> med.getProfile().getId())
+				.filter(id -> id != null)
+				.distinct()
+				.toList();
+
+		Map<Long, List<IntakeSchedule>> activeSchedulesByMedId = new HashMap<>();
+		for (IntakeSchedule schedule : intakeScheduleRepository.findByMedicationIdInAndActiveTrue(medicationIds)) {
+			if (schedule != null && schedule.getMedication() != null && schedule.getMedication().getId() != null) {
+				activeSchedulesByMedId
+						.computeIfAbsent(schedule.getMedication().getId(), k -> new ArrayList<>())
+						.add(schedule);
+			}
+		}
+
+		Map<Long, List<ProfileShare>> acceptedSharesByProfileId = new HashMap<>();
+		for (ProfileShare share : profileShareRepository.findAcceptedSharesWithUserByProfileIdIn(profileIds)) {
+			if (share != null && share.getProfile() != null && share.getProfile().getId() != null) {
+				acceptedSharesByProfileId
+						.computeIfAbsent(share.getProfile().getId(), k -> new ArrayList<>())
+						.add(share);
+			}
+		}
+
+		int alertCount = 0;
+		for (Medication medication : candidates) {
+			Profile profile = medication.getProfile();
+			ZoneId zoneId = resolveZoneId(profile);
+			LocalDate today = now.atZoneSameInstant(zoneId).toLocalDate();
+
+			if (today.equals(medication.getLastLowStockAlertDate())) {
+				continue;
+			}
+
+			List<IntakeSchedule> activeSchedules = activeSchedulesByMedId
+					.getOrDefault(medication.getId(), List.of());
+			DepletionEstimate estimate = medicationDepletionCalculator.estimate(medication, activeSchedules, today);
+			boolean lowStockByQuantity = MedicationResponse.isLowStock(
+					medication.getRemainingQuantity(),
+					medication.getDosageAmount()
+			);
+			boolean lowStockByDays = estimate.daysRemaining() != null
+					&& estimate.daysRemaining() <= LOW_STOCK_DAYS_THRESHOLD;
+
+			if (!lowStockByDays && !lowStockByQuantity) {
+				continue;
+			}
+
+			Set<Long> targetUserIds = new LinkedHashSet<>();
+			if (profile.getOwnerUser() != null && profile.getOwnerUser().getId() != null) {
+				targetUserIds.add(profile.getOwnerUser().getId());
+			}
+			for (ProfileShare share : acceptedSharesByProfileId.getOrDefault(profile.getId(), List.of())) {
+				if (share.getSharedUser() != null && share.getSharedUser().getId() != null) {
+					targetUserIds.add(share.getSharedUser().getId());
+				}
+			}
+
+			medication.markLowStockAlertSent(today);
+			if (targetUserIds.isEmpty()) {
+				continue;
+			}
+
+			String body = buildLowStockAlertBody(profile, medication, estimate);
+			String url = "/profiles/" + profile.getId() + "/medications/" + medication.getId();
+			String tag = "low-stock-alert-" + medication.getId() + "-" + today;
+
+			Map<String, Object> data = new LinkedHashMap<>();
+			data.put("type", NotificationType.LOW_STOCK_ALERT.name());
+			data.put("profileId", profile.getId());
+			data.put("medicationId", medication.getId());
+			data.put("remainingQuantity", medication.getRemainingQuantity());
+			if (estimate.daysRemaining() != null) {
+				data.put("daysRemaining", estimate.daysRemaining());
+			}
+			if (estimate.estimatedDepletionDate() != null) {
+				data.put("estimatedDepletionDate", estimate.estimatedDepletionDate().toString());
+			}
+
+			WebPushPayload payload = new WebPushPayload(
+					"약물 소진 임박 알림",
+					body,
+					url,
+					tag,
+					Collections.unmodifiableMap(data)
+			);
+			applicationEventPublisher.publishEvent(WebPushDispatchEvent.forUsers(targetUserIds, payload, now));
+			alertCount++;
+		}
+
+		if (alertCount > 0) {
+			log.info("소진 임박 알림(LOW_STOCK_ALERT) {}건을 발송 큐에 적재했습니다.", alertCount);
+		}
+		return alertCount;
+	}
+
+	private String buildLowStockAlertBody(
+			Profile profile,
+			Medication medication,
+			DepletionEstimate estimate
+	) {
+		if (estimate.daysRemaining() != null) {
+			return String.format(
+					"%s님의 [%s] 잔여 수량이 약 %d일분 남았습니다. 재처방·리필을 준비해 주세요.",
+					profile.getName(),
+					medication.getDisplayName(),
+					estimate.daysRemaining()
+			);
+		}
+		return String.format(
+				"%s님의 [%s] 잔여 수량이 부족합니다. 재처방·리필을 준비해 주세요.",
+				profile.getName(),
+				medication.getDisplayName()
+		);
 	}
 
 	private String normalizeGroupName(String groupName) {

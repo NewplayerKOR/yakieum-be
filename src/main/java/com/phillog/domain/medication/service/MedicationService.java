@@ -15,13 +15,18 @@ import com.phillog.domain.medication.dto.MedicationResponse;
 import com.phillog.domain.medication.dto.MedicationUpdateRequest;
 import com.phillog.domain.medication.entity.Medication;
 import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.medication.service.MedicationDepletionCalculator.DepletionEstimate;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.service.ProfileAccessValidator;
 import com.phillog.domain.schedule.entity.IntakeSchedule;
 import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class MedicationService {
 
+	private static final ZoneId DEFAULT_ZONE_ID = ZoneId.of("Asia/Seoul");
 	private static final int MAX_DUR_CHECK_ITEMS = 20;
 	private static final String DUR_CHECK_WARNING_NOTICE =
 			"금기·주의가 감지된 의약품은 임의로 복용하거나 중단하지 말고, 처방·복용 전 반드시 담당 의사 또는 약사와 상담하세요.";
@@ -49,6 +55,7 @@ public class MedicationService {
 	private final ProfileAccessValidator profileAccessValidator;
 	private final DrugService drugService;
 	private final DrugSafetyWarningEvaluator drugSafetyWarningEvaluator;
+	private final MedicationDepletionCalculator depletionCalculator;
 
 	/**
 	 * 특정 프로필에 복용 약물(공공데이터 연동 약품 또는 수기 입력 약물/영양제)을 등록한다 (POST /api/v1/profiles/{profileId}/medications).
@@ -77,6 +84,9 @@ public class MedicationService {
 				.totalQuantity(request.totalQuantity())
 				.remainingQuantity(request.remainingQuantity())
 				.instructionsMemo(normalizeNullableText(request.instructionsMemo()))
+				.prn(request.prn())
+				.minIntervalHours(request.minIntervalHours())
+				.maxDailyDoses(request.maxDailyDoses())
 				.active(true)
 				.build();
 
@@ -121,12 +131,25 @@ public class MedicationService {
 		durLookupTargets.addAll(activePeersPool);
 		Map<String, DrugDurCache> durCacheMap = loadDurCacheMapForMedications(durLookupTargets);
 
+		Map<Long, List<IntakeSchedule>> activeSchedulesByMedicationId = loadActiveSchedulesByMedicationId(targetMedications);
+		LocalDate today = LocalDate.now(resolveZoneId(profile));
+
 		List<Medication> finalActivePeersPool = activePeersPool;
 		return targetMedications.stream()
-				.map(medication -> MedicationResponse.of(
-						medication,
-						evaluateSingleWithPeers(medication, profile, finalActivePeersPool, durCacheMap)
-				))
+				.map(medication -> {
+					DepletionEstimate estimate = estimateDepletion(
+							medication,
+							activeSchedulesByMedicationId.getOrDefault(medication.getId(), List.of()),
+							today
+					);
+					return MedicationResponse.of(
+							medication,
+							evaluateSingleWithPeers(medication, profile, finalActivePeersPool, durCacheMap),
+							estimate.estimatedDailyConsumption(),
+							estimate.daysRemaining(),
+							estimate.estimatedDepletionDate()
+					);
+				})
 				.toList();
 	}
 
@@ -156,7 +179,18 @@ public class MedicationService {
 		Medication medication = findMedicationOrThrow(medicationId, profileId);
 
 		List<DrugWarningResponse> warnings = evaluateMedicationWarnings(medication, profile);
-		return MedicationResponse.of(medication, warnings);
+		DepletionEstimate estimate = estimateDepletion(
+				medication,
+				safeList(intakeScheduleRepository.findByMedicationIdAndActiveTrue(medicationId)),
+				LocalDate.now(resolveZoneId(profile))
+		);
+		return MedicationResponse.of(
+				medication,
+				warnings,
+				estimate.estimatedDailyConsumption(),
+				estimate.daysRemaining(),
+				estimate.estimatedDepletionDate()
+		);
 	}
 
 	/**
@@ -190,13 +224,29 @@ public class MedicationService {
 				request.active()
 		);
 		medication.patchGroupName(request.groupName());
+		medication.updatePrnSettings(
+				request.prn(),
+				request.minIntervalHours(),
+				request.maxDailyDoses()
+		);
 
 		if (Boolean.FALSE.equals(request.active())) {
 			deactivateLinkedSchedules(medicationId);
 		}
 
 		List<DrugWarningResponse> warnings = evaluateMedicationWarnings(medication, profile);
-		return MedicationResponse.of(medication, warnings);
+		DepletionEstimate estimate = estimateDepletion(
+				medication,
+				safeList(intakeScheduleRepository.findByMedicationIdAndActiveTrue(medicationId)),
+				LocalDate.now(resolveZoneId(profile))
+		);
+		return MedicationResponse.of(
+				medication,
+				warnings,
+				estimate.estimatedDailyConsumption(),
+				estimate.daysRemaining(),
+				estimate.estimatedDepletionDate()
+		);
 	}
 
 	/**
@@ -484,6 +534,53 @@ public class MedicationService {
 			return "[" + sourceItemName + "]과 동시 점검 약물 " + raw.substring("동시 점검 약물 ".length());
 		}
 		return "[" + sourceItemName + "] - " + raw;
+	}
+
+	private Map<Long, List<IntakeSchedule>> loadActiveSchedulesByMedicationId(List<Medication> medications) {
+		List<Long> medicationIds = medications.stream()
+				.map(Medication::getId)
+				.filter(Objects::nonNull)
+				.distinct()
+				.toList();
+		if (medicationIds.isEmpty()) {
+			return Map.of();
+		}
+		List<IntakeSchedule> activeSchedules = safeList(
+				intakeScheduleRepository.findByMedicationIdInAndActiveTrue(medicationIds)
+		);
+		Map<Long, List<IntakeSchedule>> grouped = new HashMap<>();
+		for (IntakeSchedule schedule : activeSchedules) {
+			if (schedule != null && schedule.getMedication() != null && schedule.getMedication().getId() != null) {
+				grouped.computeIfAbsent(schedule.getMedication().getId(), key -> new ArrayList<>())
+						.add(schedule);
+			}
+		}
+		return grouped;
+	}
+
+	private DepletionEstimate estimateDepletion(
+			Medication medication,
+			List<IntakeSchedule> activeSchedules,
+			LocalDate today
+	) {
+		if (depletionCalculator == null) {
+			return DepletionEstimate.empty();
+		}
+		return depletionCalculator.estimate(medication, activeSchedules, today);
+	}
+
+	private ZoneId resolveZoneId(Profile profile) {
+		if (profile != null
+				&& profile.getOwnerUser() != null
+				&& profile.getOwnerUser().getTimezone() != null
+				&& !profile.getOwnerUser().getTimezone().isBlank()) {
+			try {
+				return ZoneId.of(profile.getOwnerUser().getTimezone().trim());
+			} catch (DateTimeException ignored) {
+				return DEFAULT_ZONE_ID;
+			}
+		}
+		return DEFAULT_ZONE_ID;
 	}
 
 	private Medication findMedicationOrThrow(Long medicationId, Long profileId) {

@@ -83,4 +83,16 @@ public interface MedicationRepository extends JpaRepository<Medication, Long> {
 			GROUP BY m.profile.id
 			""")
 	List<Object[]> countLowStockActiveMedicationsByProfileIds(@Param("profileIds") Collection<Long> profileIds);
+
+	@Query("""
+			SELECT m
+			FROM Medication m
+			JOIN FETCH m.profile p
+			JOIN FETCH p.ownerUser u
+			WHERE m.active = true
+			  AND m.prn = false
+			  AND m.remainingQuantity IS NOT NULL
+			ORDER BY p.id ASC, m.id ASC
+			""")
+	List<Medication> findAllActiveRegularWithProfileAndOwnerAndRemainingQuantity();
 }

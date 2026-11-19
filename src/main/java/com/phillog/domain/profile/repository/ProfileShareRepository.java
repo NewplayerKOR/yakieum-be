@@ -2,6 +2,7 @@ package com.phillog.domain.profile.repository;
 
 import com.phillog.domain.profile.entity.ProfileShare;
 import com.phillog.domain.profile.entity.ShareStatus;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -86,4 +87,13 @@ public interface ProfileShareRepository extends JpaRepository<ProfileShare, Long
 			  AND ps.receiveMissedAlert = true
 			""")
 	List<ProfileShare> findAcceptedAlertTargetsByProfileId(@Param("profileId") Long profileId);
+
+	@Query("""
+			SELECT ps
+			FROM ProfileShare ps
+			JOIN FETCH ps.sharedUser u
+			WHERE ps.profile.id IN :profileIds
+			  AND ps.status = com.phillog.domain.profile.entity.ShareStatus.ACCEPTED
+			""")
+	List<ProfileShare> findAcceptedSharesWithUserByProfileIdIn(@Param("profileIds") Collection<Long> profileIds);
 }

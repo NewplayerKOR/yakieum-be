@@ -36,9 +36,9 @@ class GlobalExceptionHandlerTest {
 	}
 
 	@Test
-	@DisplayName("ErrorCode 카탈로그에 API_SPEC.md 기준 26개 표준 에러 코드가 모두 정의되어 있다")
-	void errorCodeCatalogContainsAll26Codes() {
-		assertThat(ErrorCode.values()).hasSize(26);
+	@DisplayName("ErrorCode 카탈로그에 API_SPEC.md 기준 30개 표준 에러 코드가 모두 정의되어 있다")
+	void errorCodeCatalogContainsAll30Codes() {
+		assertThat(ErrorCode.values()).hasSize(30);
 	}
 
 	@Test

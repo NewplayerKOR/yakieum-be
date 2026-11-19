@@ -14,6 +14,8 @@ import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.intake.repository.IntakeLogRepository.ScheduleDateKey;
 import com.phillog.domain.medication.entity.DosageUnit;
 import com.phillog.domain.medication.entity.Medication;
+import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.medication.service.MedicationDepletionCalculator;
 import com.phillog.domain.notification.dto.WebPushPayload;
 import com.phillog.domain.notification.event.WebPushDispatchEvent;
 import com.phillog.domain.profile.entity.Profile;
@@ -50,8 +52,10 @@ class IntakeNotificationBatchServiceTest {
 
 	private IntakeScheduleRepository intakeScheduleRepository;
 	private IntakeLogRepository intakeLogRepository;
+	private MedicationRepository medicationRepository;
 	private ProfileShareRepository profileShareRepository;
 	private ScheduleTimeCalculator scheduleTimeCalculator;
+	private MedicationDepletionCalculator medicationDepletionCalculator;
 	private ApplicationEventPublisher applicationEventPublisher;
 	private IntakeNotificationBatchService batchService;
 
@@ -59,14 +63,18 @@ class IntakeNotificationBatchServiceTest {
 	void setUp() {
 		intakeScheduleRepository = mock(IntakeScheduleRepository.class);
 		intakeLogRepository = mock(IntakeLogRepository.class);
+		medicationRepository = mock(MedicationRepository.class);
 		profileShareRepository = mock(ProfileShareRepository.class);
 		scheduleTimeCalculator = new ScheduleTimeCalculator();
+		medicationDepletionCalculator = new MedicationDepletionCalculator();
 		applicationEventPublisher = mock(ApplicationEventPublisher.class);
 		batchService = new IntakeNotificationBatchService(
 				intakeScheduleRepository,
 				intakeLogRepository,
+				medicationRepository,
 				profileShareRepository,
 				scheduleTimeCalculator,
+				medicationDepletionCalculator,
 				applicationEventPublisher
 		);
 	}
