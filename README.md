@@ -86,6 +86,10 @@
   - `JdkClientHttpRequestFactory`(HTTP/2 Keep-Alive 커넥션 풀, `connect 2000ms / read 3500ms`) 전환, `MfdsDurClient` 8종 Virtual Threads 완전 병렬화·`numOfRows` 차등 경량화(`100` vs `10`) 및 부분 폴백 구현 (`TASK-P07-PM-01`, `TASK-P07-DEV-01`)
   - 의약품 3단계 선택적 조회(Tier 1 검색 요약·이미지 선캐싱 → Tier 2 `dur-check`/등록 경량·다건 병렬화 → Tier 3 상세 본문 지연 로드) 및 만료 캐시 Stale-While-Revalidate(SWR) 구현 (`TASK-P07-DEV-02`)
   - Graceful Shutdown(`20s`), Redis 단기 타임아웃(`500ms/1000ms`) 가드, 오프라인 복약 체크 큐(`Option 2-B`) 재전송 호환 검증, 통합 E2E(`45개 테스트 클래스 / 212개 케이스`)·실서버 스모크 검증 및 문서 최종 동기화 (`TASK-P07-DEV-03`, `TASK-P07-QA-01`, `TASK-P07-PM-02`)
+- **Phase 08: 계정 라이프사이클 완성 · 일괄 복약 체크 · 가족 대리 복약 완료 실시간 알림 (완료)**
+  - `LOCAL` 계정 비밀번호 변경(`PATCH /api/v1/users/me/password`, 기존 Redis Refresh Token 폐기), 회원탈퇴(`DELETE /api/v1/users/me`, 옵션 A Hard Delete + 타인 프로필 `checkedByUser = NULL` 이력 보존 및 소유 데이터 연쇄 삭제) 및 25개 표준 `ErrorCode` 카탈로그 확장 (`TASK-P08-PM-01`, `TASK-P08-DEV-01`)
+  - 다건 일괄 복약 상태 체크(`PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status`, 1~30건 원자적 트랜잭션 및 기 동일 상태 `alreadyUpdated = true` 멱등 건너뜀) 및 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT` 비동기 Web Push) 구현 (`TASK-P08-DEV-02`)
+  - 통합 E2E 회귀 검증(`46개 테스트 클래스 / 227개 케이스`)·로컬 PostgreSQL 18/Redis 실서버 스모크 검증, `FEATURES.md` 및 프론트엔드 전달 문서(`BACKEND_RECOMMENDATIONS.md` 완료 전환 포함) 최종 동기화 (`TASK-P08-QA-01`, `TASK-P08-PM-02`)
 
 ---
 

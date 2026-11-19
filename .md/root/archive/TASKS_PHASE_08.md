@@ -76,3 +76,23 @@
   - 검증 결과:
     - `.\gradlew.bat clean test check --no-daemon` 실행 결과 전체 **46개 테스트 클래스 / 227개 테스트 케이스 100% 통과**(통과 227, 실패 0, 오류 0, 건너뜀 0).
     - `src/main/java` 프로덕션 코드 변경 0건 및 로컬 PostgreSQL·Redis 연동 실서버 스모크 검증 통과 확인 완료.
+
+---
+
+- [x] `TASK-P08-PM-02` Phase 08 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
+  - 완료일: 2026-11-19
+  - 담당: PM | 우선순위: P1 | Phase: 08 | 선행 조건: `TASK-P08-QA-01`
+  - 목표: `TASK-P08-DEV-01~02` 및 `TASK-P08-QA-01` 완료 산출물 검수 후 명세-구현 일치 점검, `FEATURES.md`·`README.md` 릴리스 반영, `front/.md/docs/*` 최종 구현 완료 상태 갱신 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료한다.
+  - 완료 기준 (DoD):
+    - `TASKS_PHASE_08.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
+    - `FEATURES.md`·`README.md` 및 `front/.md/docs/*` 4종(실존 파일·링크·UTF-8·CJK) 최종 무결성 검증 완료
+  - 작업 상세 결과:
+    - **산출물 및 명세-구현 정합성 검수**: `qa/task-p08-qa-01` 리비전(`18b193a`) 기준 `UserController`·`UserService`(`PATCH /api/v1/users/me/password`, `DELETE /api/v1/users/me` 옵션 A Hard Delete + 타인 프로필 `checkedByUser = NULL` 해제 및 소유 데이터 연쇄 삭제, Redis/쿠키 만료), `IntakeLogController`·`IntakeLogService`(`PATCH .../intake-logs/batch-status` 1~30건 원자적 일괄 체크·중복 ID 제거·`alreadyUpdated = true` 멱등 건너뜀 및 `CAREGIVER_TAKEN_ALERT` 비동기 발송), `ErrorCode`(25개 표준 에러 카탈로그)가 `SRS.md` v1.4.0 및 `API_SPEC.md` v1.4.0과 100% 일치함을 확인하고, `.\gradlew.bat test check --no-daemon` 전체 46개 테스트 클래스 / 227개 테스트 케이스 통과를 재확인함.
+    - **릴리스·명세·프론트엔드 문서 최종 동기화**:
+      - `back/README.md` 5절 로드맵에 Phase 08 완료 항목 추가 및 `back/.md/root/FEATURES.md` 2026-11-19 변경 이력에 `TASK-P08-PM-02` 반영.
+      - `back/.md/docs/API_SPEC.md` 및 `front/.md/docs/API_SPEC.md`의 구현 상태 안내를 Phase 01~08 전체 42개 엔드포인트·25개 `ErrorCode` 구현·QA 검증 완료(`46개 클래스 / 227개 테스트`) 상태로 현행화(양방향 참조 치환 3줄 외 100% 일치).
+      - `front/.md/docs/FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md` 구현 상태를 Phase 01~08 완료(`42개 API`, `25개 ErrorCode`, `46개 클래스 / 227개 테스트`)로 갱신하고, `BACKEND_RECOMMENDATIONS.md` 4절을 `완료 (Resolved — Phase 08 백엔드 구현 및 E2E QA 검증 완료)`로 전환함.
+      - `TASKS_PHASE_08.md` 원문 보관(총 5건) 및 `TASKS.md` `Recent Completions` 5건 제한 준수(`TASK-P07-PM-02` 회전 아웃).
+  - 검증 결과:
+    - `.\gradlew.bat test check --no-daemon` 및 JUnit XML 집계 결과 전체 46개 테스트 클래스 / 227개 테스트 케이스 통과(통과 227, 실패 0, 오류 0, 건너뜀 0) 확인.
+    - 문서 무결성 검증 결과 관련 문서 10종 UTF-8(No BOM)·CJK/치환문자 0건·깨진 링크 0건, 양방향 `API_SPEC.md` 참조 3줄 외 100% 일치, `Recent Completions` 5건·`TASKS_PHASE_08.md` 5건 보관 및 제품 소스 코드 무변경 확인 완료.

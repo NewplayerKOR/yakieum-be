@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
 - **문서 버전**: v1.4.0 (Phase 08 회원탈퇴·비밀번호 변경 · 일괄 복약 체크 · 대리 복약 완료 알림 포함)
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-18)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: Phase 01~07 전체 **39개 엔드포인트** 및 성능·가용성 고도화 사양은 백엔드 구현 및 E2E QA 회귀 검증(`TASK-P07-QA-01`, 전체 45개 클래스 / 212개 테스트 통과)이 완료되어 서버에 반영된 상태다. v1.4.0에서 추가된 **Phase 08 사양**(회원탈퇴 `DELETE /api/v1/users/me`, 비밀번호 변경 `PATCH /api/v1/users/me/password`, 일괄 복약 체크 `PATCH .../intake-logs/batch-status`, 가족 대리 복약 완료 알림 `CAREGIVER_TAKEN_ALERT`)은 총 **42개 엔드포인트** 기준 사전 계약이 확정되어 `TASK-P08-DEV-01`~`DEV-02`에서 구현된다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~08 전체 **42개 엔드포인트**, **25개 표준 `ErrorCode`** 및 고도화 사양(회원탈퇴 `DELETE /api/v1/users/me` 옵션 A, 비밀번호 변경 `PATCH /api/v1/users/me/password`, 일괄 복약 체크 `PATCH .../intake-logs/batch-status`, 가족 대리 복약 완료 알림 `CAREGIVER_TAKEN_ALERT`, 식약처 3단계 선택적 조회 Tier 1~3·DUR 8종 병렬화·SWR, Graceful Shutdown·오프라인 복약 체크 큐 재전송 호환 포함)은 백엔드 구현(`TASK-P08-DEV-01`~`DEV-02`) 및 E2E QA 회귀 검증(`TASK-P08-QA-01`, 전체 46개 클래스 / 227개 테스트 통과)이 완료되어 서버에 반영된 상태다 (`TASK-P08-PM-02` 최종 검수 완료).
 
 ---
 

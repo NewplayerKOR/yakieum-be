@@ -31,16 +31,16 @@
 
 ### [PM]
 
-- [ ] `TASK-P08-PM-02` Phase 08 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
-  - 우선순위: P1 | Phase: 08 | 담당: PM | 선행 조건: `TASK-P08-QA-01`
-  - 목표: `TASK-P08-DEV-01~02` 및 `TASK-P08-QA-01` 완료 산출물 검수 후 명세-구현 일치 점검, `FEATURES.md`·`README.md` 릴리스 반영, `front/.md/docs/*` 최종 구현 완료 상태 갱신 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료한다.
-  - 완료 기준 (DoD):
-    - `TASKS_PHASE_08.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
-    - `FEATURES.md`·`README.md` 및 `front/.md/docs/*` 4종(실존 파일·링크·UTF-8·CJK) 최종 무결성 검증 완료
+(현재 대기 중인 작업 없음)
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P08-PM-02` Phase 08 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
+  - 핵심 결과: `TASK-P08-DEV-01~02` 및 `TASK-P08-QA-01` 완료 산출물과 명세-구현 정합성(42개 엔드포인트, 25개 표준 `ErrorCode`)을 검수하고, `README.md` Phase 08 로드맵·`FEATURES.md` 변경 이력 반영, 양방향 `API_SPEC.md`·`FRONTEND_HANDOFF.md`·`PROJECT_OVERVIEW.md` 구현 완료 상태 현행화 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료함.
+  - 검증 범위: `.\gradlew.bat test check --no-daemon` 전체 46개 클래스 / 227개 테스트 통과 재확인 및 관련 문서 10종 UTF-8·CJK 0건·링크·`API_SPEC.md` 정합성·`TASKS_PHASE_08.md` 원문 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 검증 완료.
+  - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
 
 - [x] `TASK-P08-QA-01` Phase 08 회원탈퇴(옵션 A)·비밀번호 변경·일괄 복약 체크(`batch-status`) 및 `CAREGIVER_TAKEN_ALERT` 통합 E2E QA 검증 (완료일: 2026-11-19)
   - 핵심 결과: `Phase08AccountLifecycleBatchIntakeAlertIntegrationTest`를 신설하여 `LOCAL` 비밀번호 변경(기존 Refresh 세션 폐기·재로그인), 회원탈퇴(옵션 A Hard Delete + 양방향 FK 정리·타인 프로필 `checkedByUser = NULL` 복약 이력 보존·소유 프로필 하위 연쇄 삭제·동일 이메일/소셜 식별자 재가입), 일괄 복약 상태 체크(`PATCH .../intake-logs/batch-status` 1~30건 경계·중복 ID 제거·혼합 상태 `alreadyUpdated = true` 멱등 건너뜀·수량 차감/복원·타 프로필/미존재 `404` 전체 롤백·RBAC), 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT` 본인·수신거부·미수락·회수 제외 필터링 및 공통/이종/미분류 페이로드·무전이 미발송)을 E2E로 검증하고 `FEATURES.md` 기능 카탈로그·변경 이력을 갱신함.
@@ -61,11 +61,6 @@
   - 핵심 결과: 미구현 기본 계정 기능(회원탈퇴 옵션 A Hard Delete + FK 정리, `LOCAL` 비밀번호 변경)과 주제 중심 확장(일괄 복약 체크 `batch-status`, `CAREGIVER_TAKEN_ALERT` 대리 복약 완료 알림)을 `SRS.md` v1.4.0 및 `API_SPEC.md` v1.4.0(42개 엔드포인트, 25개 `ErrorCode`)에 확정 반영하고, Phase 08 WBS(`DEV-01~02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 4종 동기화를 완료함.
   - 검증 범위: 관련 문서 UTF-8(No BOM)·CJK/치환문자 0건·링크 실존 검증, 양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치, `TASKS_PHASE_08.md` 보관 및 `Recent Completions` 5건 제한 준수, 제품 소스 코드 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
-
-- [x] `TASK-P07-PM-02` Phase 07 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-15)
-  - 핵심 결과: `TASK-P07-DEV-01~03` 및 `TASK-P07-QA-01` 완료 산출물과 명세-구현 정합성을 검수하고, `README.md` Phase 07 로드맵·`FEATURES.md` 변경 이력 반영, 양방향 `API_SPEC.md`·`FRONTEND_HANDOFF.md`·`PROJECT_OVERVIEW.md` 구현 완료 상태 현행화 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료함.
-  - 검증 범위: `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 클래스 / 212개 테스트 통과 재확인 및 관련 문서 10종 UTF-8·CJK 0건·링크·`API_SPEC.md` 정합성·`TASKS_PHASE_07.md` 원문 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 검증 완료.
-  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
 
 ---
 

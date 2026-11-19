@@ -37,6 +37,7 @@
 
 ### 2026-11-19
 
+- `TASK-P08-PM-02`: Phase 08 계정 라이프사이클 완성(회원탈퇴 옵션 A·비밀번호 변경), 일괄 복약 상태 체크(`batch-status`) 및 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT`) 완료 산출물 검수, 42개 API 명세·`README.md` 릴리스 반영 및 프론트엔드 전달 문서(`front/.md/docs/*`, `BACKEND_RECOMMENDATIONS.md` 4절 `완료(Resolved)` 전환 포함) 최종 동기화 완료.
 - `TASK-P08-QA-01`: Phase 08 `LOCAL` 비밀번호 변경(기존 세션 무효화), 회원탈퇴(옵션 A Hard Delete + 양방향 FK 정리·타인 프로필 `checkedByUser = NULL` 이력 보존·동일 이메일/소셜 계정 재가입), 일괄 복약 상태 체크(`PATCH .../intake-logs/batch-status` 1~30건 경계·중복 ID 제거·기 동일 상태 `alreadyUpdated = true` 멱등 건너뜀·수량 정합성·타 프로필/미존재 `404` 전체 롤백·RBAC) 및 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT` 수신자 정밀 필터링·단건/묶음 페이로드) 통합 E2E 회귀 검증(`46개 클래스 / 227개 테스트`) 완료.
 - `TASK-P08-DEV-02`: 다건 일괄 복약 상태 체크(`PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status`, `1`~`30`건 원자적 트랜잭션 및 멱등 건너뜀) 및 단건·일괄 `TAKEN` 신규 전이 시 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT` 비동기 Web Push) 구현 완료.
 - `TASK-P08-DEV-01`: 회원탈퇴(`DELETE /api/v1/users/me`, 옵션 A Hard Delete + 타인 프로필 `IntakeLog.checkedByUser = NULL` 해제 및 소유 데이터 연쇄 삭제), `LOCAL` 비밀번호 변경(`PATCH /api/v1/users/me/password`, `BCrypt` 해시 갱신 및 Redis Refresh Token 폐기) 및 25개 표준 `ErrorCode` 카탈로그 확장 구현 완료.
