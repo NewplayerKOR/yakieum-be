@@ -7,28 +7,22 @@ import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
 import java.util.Base64;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 외부 Vision/OCR API 활성화({@code phillog.ocr.enabled=true}) 시 메모리 이미지를 전송해 약품 초안을 추출하는 어댑터.
+ * 범용 외부 Vision/OCR 게이트웨이({@code phillog.ocr.provider=custom}) 어댑터.
  */
-@Component
-@ConditionalOnProperty(prefix = "phillog.ocr", name = "enabled", havingValue = "true")
 public class ExternalVisionOcrClient implements PrescriptionOcrClient {
 
 	private final PrescriptionOcrProperties properties;
 	private final RestClient restClient;
 	private final JsonMapper jsonMapper;
 
-	@Autowired
 	public ExternalVisionOcrClient(
 			PrescriptionOcrProperties properties,
 			JsonMapper jsonMapper
