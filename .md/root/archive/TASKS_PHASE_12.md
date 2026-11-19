@@ -72,3 +72,39 @@
   - **검증 범위 및 증거**:
     - `MedicationOcrServiceTest`, `Phase12ExternalIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 74개 클래스 / 334개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `90.38%`, UTF-8 무결성 확인).
   - **미실행 사항**: 없음 (실서버 라이브 스모크는 `TASK-P12-QA-01`에서 수행).
+
+- [x] `TASK-P12-QA-01` Phase 12 낱알식별·이메일 비밀번호 재설정·처방전 OCR 초안 통합 E2E QA 검증
+  - **Phase**: Phase 12
+  - **담당**: QA / DevOps
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19
+  - **목표**: `TASK-P12-DEV-01`~`DEV-03` 구현물을 `SRS.md`/`API_SPEC.md` v1.8.0 계약과 대조하고 독립 E2E 통합 테스트·전체 회귀·실서버 스모크 검증 완료 후 `FEATURES.md`를 갱신한다.
+  - **완료 기준 (DoD)**:
+    - `Phase12QaEndToEndVerificationTest` 신설: `F9` 낱알식별 경계·캐시·`502`, `F11` 계정 열거 방지·1회용 재사용 차단·구 Access Token 즉시 `401`·Rate Limit `429`, `F5` 이미지 MIME/용량 검증·DUR 자동 점검·RBAC 검증.
+    - `./gradlew clean check jacocoTestReport bootJar --no-daemon` 100% 통과(Checkstyle 0건) 및 로컬 PostgreSQL 18 + Redis `prod` 프로파일 실 API 스모크 검증 후 `FEATURES.md` 갱신.
+  - **실제 결과**:
+    - `src/test/java/com/phillog/domain/phase12/Phase12QaEndToEndVerificationTest.java` 신설(3개 교차 E2E 시나리오: `QA-E2E-1` `F9` 미인증 `401`·공백/페이지 경계 `400`·`size=50` 페이징·Redis 정규화 키 캐시 Hit·외부 장애 `502`, `QA-E2E-2` `F11` 이메일 형식 `400`·미가입/소셜 계정 열거 방지 `200`·짧은 비밀번호 토큰 미소비·1회용 토큰 재사용 `400`·구 Access Token 즉시 `401`·구 비밀번호 로그인 `401`/신규 `200`·IP Rate Limit `429` 헤더, `QA-E2E-3` `F5` MIME 3종 및 파라미터 포함 JPEG·빈 파일/PDF/`10MB+1B` `400 OCR_INVALID_IMAGE`·기존 약물 병용금기 DUR `DANGER` 자동 충돌·외부 `502 OCR_EXTERNAL_API_ERROR`·`OWNER`/`EDITOR`/`VIEWER`/`PENDING`/제3자 RBAC).
+    - `.md/root/FEATURES.md` 기능 카탈로그(`ErrorCode` 33종 갱신, `F9`·`F11`·`F5` 3행 신설) 및 Changelog 갱신, `TASKS.md`·`TASKS_PHASE_12.md` 완료 반영.
+  - **검증 범위 및 증거**:
+    - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` `BUILD SUCCESSFUL`: 전체 `75개 클래스 / 337개 테스트` 100% 통과(failures=0, errors=0, skipped=0), Checkstyle `0건`, JaCoCo `INSTRUCTION 91.28%` / `LINE 90.32%` / `BRANCH 70.77%` / `METHOD 92.41%` / `CLASS 98.22%`.
+    - 로컬 PostgreSQL 18.7 + Redis 7 `prod` 프로파일(`ddl-auto: validate`, `phill-log-back-0.0.1-SNAPSHOT.jar`, 포트 `18084`) 실 API 라이브 스모크 100% 통과: `/actuator/health` `UP`, `F9` 조건 누락 `400`·정상 `200`·실제 Redis `drug:identify:*` 저장 확인, `F11` 미가입/임시 계정 `200`·실제 Redis `auth:password-reset:*` 소비 `200`·재사용 `400`·구 Access Token `401`·새 비밀번호 로그인 `200`, `F5` PNG 멀티파트 `200`(`MOCK`, `items=1`, `durChecked=1`)·비허용 `text/plain` `400 OCR_INVALID_IMAGE`, 임시 회원 탈퇴 완료(PostgreSQL 잔여 임시 유저 `0`건).
+    - `src/main/` 제품 소스 코드 무변경(`git diff --name-only src/main/` 0건) 및 수정 파일 전체 UTF-8(No BOM)·CJK/치환문자 0건 확인.
+  - **미실행 사항**: 없음.
+
+- [x] `TASK-P12-PM-02` Phase 12 최종 검수(F1~F12 마스터 로드맵 완결), `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
+  - **Phase**: Phase 12
+  - **담당**: PM
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19
+  - **목표**: `TASK-P12-DEV-01`~`DEV-03`, `TASK-P12-QA-01` 완료 산출물과 명세-구현 정합성(64개 API, 33개 `ErrorCode`)을 최종 검수하고, `API_SPEC.md`·`README.md`·`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*` 최종 동기화로 F1~F12 전체 확장 로드맵을 마감한다.
+  - **완료 기준 (DoD)**:
+    - Phase 12 신규 컨트롤러 3종(`PillIdentificationController`, `PasswordResetController`, `MedicationOcrController`), 응답 DTO 및 `ErrorCode` 33종이 `SRS.md`/`API_SPEC.md` v1.8.0 계약과 100% 일치함을 검수하고 `.\gradlew.bat check --no-daemon` 전수 통과(`75개 클래스 / 337개 테스트`, Checkstyle 0건)를 재확인한다.
+    - `API_SPEC.md`, `README.md`, `FEATURES.md`, `TASKS.md`, `archive/TASKS_PHASE_12.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md`를 최종 구현 완료 상태(64개 API, 33개 `ErrorCode`, `OPEN_BACKLOG=0`, `RECENT=5`)로 동기화한다.
+    - 모든 수정 문서의 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 정합성 및 `src/main/java` 무변경을 확인한다.
+  - **실제 결과**:
+    - Phase 12 구현 컨트롤러·DTO·`ErrorCode`(33종) 명세 대조 및 `.\gradlew.bat check --no-daemon` 재실행 완료(`75개 클래스 / 337개 테스트 통과`, failures=0, errors=0, skipped=0, Checkstyle 0건).
+    - `back/.md/docs/API_SPEC.md`, `back/README.md`, `back/.md/root/{FEATURES,TASKS}.md`, `back/.md/root/archive/TASKS_PHASE_12.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md` 8개 문서 최종 릴리스 반영 완료(`OPEN_BACKLOG=0`, `RECENT=5`, F1~F12 마스터 로드맵 전 단계 완료).
+  - **검증 범위 및 증거**:
+    - `.\gradlew.bat check --no-daemon` `BUILD SUCCESSFUL` (`CLASSES=75 TESTS=337 FAILURES=0 ERRORS=0 SKIPPED=0`).
+    - 자동 검증 스크립트로 수정 문서 8종 UTF-8(No BOM)·CJK/U+FFFD 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS.md` `OPEN_BACKLOG=0`/`RECENT=5`·`src/main/` 무변경 확인 완료.
+  - **미실행 사항**: 없음.

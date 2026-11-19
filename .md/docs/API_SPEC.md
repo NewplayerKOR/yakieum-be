@@ -2,11 +2,11 @@
 
 - **문서 버전**: v1.8.0 (Phase 12 식약처 낱알 식별 검색 · 이메일 비밀번호 찾기/재설정 · 처방전·약봉투 OCR 초안 생성 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~11 전체 **60개 엔드포인트** 및 **30개 표준 `ErrorCode`**는 백엔드 구현 및 독립 QA·실서버 스모크 검증(`70개 클래스 / 315개 테스트 통과`, Checkstyle 0건, JaCoCo Line 92.18%)이 완료되어 서버에 반영된 상태다. **Phase 12 신규 사양(4개 엔드포인트: `GET /api/v1/drugs/identify`, `POST /api/v1/auth/password-reset/request`, `POST /api/v1/auth/password-reset/confirm`, `POST /api/v1/profiles/{profileId}/medications/ocr-draft` 및 신규 에러 코드 3종 포함 총 64개 엔드포인트·33개 `ErrorCode`)은 `TASK-P12-PM-01`에서 사전 확정된 계약 명세이며, `TASK-P12-DEV-01`~`DEV-03` 및 `TASK-P12-QA-01` 구현·검증 예정**이다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~12 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵 전 기능 포함)는 백엔드 구현 및 독립 QA·실서버(`prod`, `ddl-auto: validate`) 스모크 검증(`75개 클래스 / 337개 테스트 통과`, Checkstyle 0건, JaCoCo Line 90.32%)이 완료되어 서버에 반영된 상태다.
 
 ---
 

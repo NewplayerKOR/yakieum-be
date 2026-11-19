@@ -101,8 +101,9 @@
 - **Phase 11: 진료·약국 리포트, 행동 인사이트 & 데이터 내보내기 (완료)**
   - 병원·약국 제출용 통합 복약 요약 리포트(`GET .../reports/medical-summary`, 활성 약물·교차 DUR 중복 제거·정기 순응도·PRN 요약·최근 이상반응 최대 50건), 복약 스트릭·시간대별 취약 패턴 인사이트(`GET .../statistics/insights`) 및 복약 이력 CSV/JSON 백업 내보내기(`GET .../intake-logs/export`, UTF-8 BOM·CSV Injection 6종 방어·RFC 4180)를 DB 스키마 변경 없이 구현 (`TASK-P11-PM-01`, `TASK-P11-DEV-01`, `TASK-P11-DEV-02`)
   - 통합 E2E 회귀(`70개 테스트 클래스 / 315개 케이스`, Checkstyle 0건, JaCoCo Line `92.18%`)·로컬 PostgreSQL 18/Redis `prod` 실서버 스모크 검증 및 릴리스 문서 최종 동기화 (`TASK-P11-QA-01`, `TASK-P11-PM-02`)
-- **Phase 12: 외부 연동 & 계정 복구 확장 (진행 중 — 명세 확정)**
-  - 식약처 낱알 식별 검색(`GET /api/v1/drugs/identify`, `Mock`/실 OpenAPI 어댑터 + Redis 6h 캐시), 이메일 기반 비밀번호 찾기/재설정(`POST /api/v1/auth/password-reset/request`·`confirm`, Redis 15분 1회용 토큰·계정 열거 방지·`Mock`/`SMTP` 어댑터·IP Rate Limit·기존 세션 즉시 무효화), 처방전·약봉투 OCR 초안 생성(`POST /api/v1/profiles/{profileId}/medications/ocr-draft`, 10MB·MIME 검증·메모리 무저장·`Mock`/Vision 어댑터 + 식약처 매칭·DUR 자동 점검) 구현 (`TASK-P12-PM-01` 완료, `TASK-P12-DEV-01`~`PM-02` 진행 예정)
+- **Phase 12: 외부 연동 & 계정 복구 확장 (완료)**
+  - 식약처 낱알 식별 검색(`GET /api/v1/drugs/identify`, `Mock`/실 OpenAPI 어댑터 + Redis 6h Fail-Open 캐시), 이메일 기반 비밀번호 찾기/재설정(`POST /api/v1/auth/password-reset/request`·`confirm`, Redis 15분 1회용 토큰·계정 열거 방지·`Mock`/`SMTP` 어댑터·IP Rate Limit `429`·기존 세션 즉시 `401` 무효화), 처방전·약봉투 OCR 초안 생성(`POST /api/v1/profiles/{profileId}/medications/ocr-draft`, 10MB·MIME 검증·디스크/DB 무저장 메모리 분석·`Mock`/Vision 어댑터 + 식약처 매칭·DUR 자동 점검) 및 33개 표준 `ErrorCode` 확장을 DB 스키마 변경 없이 구현 (`TASK-P12-PM-01`, `TASK-P12-DEV-01` ~ `TASK-P12-DEV-03`)
+  - 통합 E2E 회귀(`75개 테스트 클래스 / 337개 케이스`, Checkstyle 0건, JaCoCo Line `90.32%`)·로컬 PostgreSQL 18/Redis 7 `prod`(`ddl-auto: validate`) 실서버 스모크 검증 및 F1~F12 마스터 로드맵 릴리스 문서 최종 동기화 (`TASK-P12-QA-01`, `TASK-P12-PM-02`)
 
 ---
 
