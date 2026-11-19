@@ -13,6 +13,8 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 /**
  * 컨트롤러 전역에서 발생하는 예외를 포착하여 표준 ApiResponse 포맷으로 반환하는 핸들러.
@@ -58,6 +60,7 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler({
 			HttpMessageNotReadableException.class,
 			MissingServletRequestParameterException.class,
+			MissingServletRequestPartException.class,
 			MethodArgumentTypeMismatchException.class
 	})
 	public ResponseEntity<ApiResponse<Void>> handleBadRequestException(Exception ex) {
@@ -65,6 +68,17 @@ public class GlobalExceptionHandler {
 		return ResponseEntity
 				.status(ErrorCode.COMMON_INVALID_INPUT.getStatus())
 				.body(ApiResponse.error(ErrorCode.COMMON_INVALID_INPUT));
+	}
+
+	/**
+	 * 업로드 파일 크기 초과 예외를 OCR_INVALID_IMAGE 표준 에러로 처리한다.
+	 */
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	public ResponseEntity<ApiResponse<Void>> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex) {
+		log.warn("Upload file size exceeded: {}", ex.getMessage());
+		return ResponseEntity
+				.status(ErrorCode.OCR_INVALID_IMAGE.getStatus())
+				.body(ApiResponse.error(ErrorCode.OCR_INVALID_IMAGE));
 	}
 
 	/**
