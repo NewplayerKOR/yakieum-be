@@ -1,6 +1,7 @@
 package com.phillog.domain.medication.repository;
 
 import com.phillog.domain.medication.entity.Medication;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -70,4 +71,16 @@ public interface MedicationRepository extends JpaRepository<Medication, Long> {
 			ORDER BY m.groupName ASC
 			""")
 	List<String> findDistinctGroupNamesByProfileId(@Param("profileId") Long profileId);
+
+	@Query("""
+			SELECT m.profile.id, COUNT(m)
+			FROM Medication m
+			WHERE m.profile.id IN :profileIds
+			  AND m.active = true
+			  AND m.remainingQuantity IS NOT NULL
+			  AND m.dosageAmount IS NOT NULL
+			  AND m.remainingQuantity <= (m.dosageAmount * 3)
+			GROUP BY m.profile.id
+			""")
+	List<Object[]> countLowStockActiveMedicationsByProfileIds(@Param("profileIds") Collection<Long> profileIds);
 }

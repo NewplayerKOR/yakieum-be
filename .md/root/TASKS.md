@@ -23,16 +23,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P09-DEV-02` 가족 전체 오늘 복약 대시보드 통합 API(`F7`: `GET /api/v1/dashboard/today`) 구현
-  - **Phase**: Phase 09 | **담당**: DEV | **우선순위**: P1
-  - **목표**: `SRS.md` v1.5.0(`5.11` 3절) 및 `API_SPEC.md` v1.5.0(`11.1`) 계약에 따라 인증 사용자의 소유·공유 전체 프로필 오늘 복약 현황을 단일 API로 집계 반환한다.
-  - **주요 구현 항목**:
-    1. `GET /api/v1/dashboard/today?date=YYYY-MM-DD` (`date` 생략 시 `User.timezone` 기준 오늘) 컨트롤러·서비스·응답 DTO 구현.
-    2. 소유(`OWNER`) 및 공유 수락(`ACCEPTED`) 프로필 일괄 조회(정렬: 본인 `SELF` 소유 우선 → 기타 소유 `id` 오름차순 → 공유 `id` 오름차순), 프로필별 On-Demand 당일 `IntakeLog` 보정, 상태별 건수·`adherenceRate`·`nextPendingTime`·`lowStockMedicationCount` 집계 및 최상위 합산(`totalProfiles`, `totalPendingCount`, `totalMissedCount`, `unreadNotificationCount`) 반환.
-    3. `PENDING`/`REVOKED` 공유 프로필 제외 및 N+1 쿼리 최소화.
-  - **완료 기준 (DoD)**:
-    - 소유+공유 다중 프로필 대시보드 집계, 정렬 순서, On-Demand 보정, 미수락/회수 프로필 제외, `unreadNotificationCount` 정합성 테스트 작성 및 `./gradlew test check` 100% 통과.
-
 - [ ] `TASK-P09-DEV-03` 의약품 동기화(`DrugService`) 트랜잭션 분리·책임 분해, SWR 동시성 제어 및 공용 `JsonMapper` 빈 통일
   - **Phase**: Phase 09 | **담당**: DEV | **우선순위**: P1
   - **목표**: `DrugService`(1,397줄)의 외부 식약처 OpenAPI 호출 구간과 DB 트랜잭션을 분리해 `HikariCP` 커넥션 장기 점유를 해소하고, SWR 백그라운드 가상 스레드의 생명주기·동시성 제어 및 서비스 구조 분리를 완료한다.
@@ -105,6 +95,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P09-DEV-02` 가족 전체 오늘 복약 대시보드 통합 API(`F7`: `GET /api/v1/dashboard/today`) 구현 (완료일: 2026-11-19, GitHub Issue #25)
+  - 핵심 결과: `DashboardController`, `DashboardService`, `DashboardTodayResponse`, `DashboardProfileSummaryResponse` 및 N+1 방지 일괄 조회 쿼리(`IntakeLogRepository`, `IntakeScheduleRepository`, `MedicationRepository`)를 구현함. 소유(`OWNER`)·공유 수락(`ACCEPTED`) 전체 프로필 정렬(`SELF` 소유 우선 → 기타 소유 `id` 오름차순 → 공유 `profile.id` 오름차순), `PENDING`/`REVOKED` 제외, 일괄 On-Demand 당일 `IntakeLog` 보정, 프로필별 상태 건수·`adherenceRate`·`nextPendingTime`·`lowStockMedicationCount`(잔여 3회분 이하 활성 약물) 및 최상위 합산(`totalProfiles`, `totalPendingCount`, `totalMissedCount`, `unreadNotificationCount`)을 단일 요청으로 집계 반환하도록 완료함.
+  - 검증 범위: `DashboardServiceTest`, `DashboardControllerTest`, `Phase09DashboardIntegrationTest` 신설 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 51개 테스트 클래스 / 249개 테스트 케이스 100% 통과(통과 249, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
+
 - [x] `TASK-P09-DEV-01` 알림 세부 수신 설정·방해 금지 시간(`F8`) 및 인앱 알림 이력함(`F6`: `NotificationLog` 저장·조회·읽음·30일 정리 스케줄러·회원탈퇴 연동) 구현 (완료일: 2026-11-19, GitHub Issue #23)
   - 핵심 결과: `ErrorCode.NOTIFICATION_NOT_FOUND`(총 26개)를 추가하고, `User` 엔티티에 `@ColumnDefault` 기반 방해 금지 시간·4종 알림 유형 토글 필드와 `GET`/`PATCH /api/v1/notifications/preferences`를 구현함. `NotificationLog`(`notification_logs`)·`NotificationType`·`NotificationLogRepository`·`NotificationPreferenceService`·`NotificationHistoryService` 및 `GET /api/v1/notifications`, `PATCH .../read`(타인/미존재 `404`, 기 읽음 멱등 `200`), `PATCH .../read-all`을 구현하고, `WebPushNotificationService` 유형 토글 차단·`User.timezone` 기반 방해 금지 시간(자정 경계/주간) Web Push 억제 + 인앱 이력 적재, `03:00 KST` 30일 정리 스케줄러 및 `UserService.withdrawMe()` 연쇄 삭제 연동을 완료함.
   - 검증 범위: `NotificationPreferenceAndHistoryServiceTest`, `Phase09NotificationPreferenceHistoryIntegrationTest` 신설 및 기존 단위·슬라이스·통합 테스트 보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 48개 테스트 클래스 / 241개 테스트 케이스 100% 통과(통과 241, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
@@ -123,11 +118,6 @@
 - [x] `TASK-P08-QA-01` Phase 08 회원탈퇴(옵션 A)·비밀번호 변경·일괄 복약 체크(`batch-status`) 및 `CAREGIVER_TAKEN_ALERT` 통합 E2E QA 검증 (완료일: 2026-11-19)
   - 핵심 결과: `Phase08AccountLifecycleBatchIntakeAlertIntegrationTest`를 신설하여 `LOCAL` 비밀번호 변경(기존 Refresh 세션 폐기·재로그인), 회원탈퇴(옵션 A Hard Delete + 양방향 FK 정리·타인 프로필 `checkedByUser = NULL` 복약 이력 보존·소유 프로필 하위 연쇄 삭제·동일 이메일/소셜 식별자 재가입), 일괄 복약 상태 체크(`PATCH .../intake-logs/batch-status` 1~30건 경계·중복 ID 제거·혼합 상태 `alreadyUpdated = true` 멱등 건너뜀·수량 차감/복원·타 프로필/미존재 `404` 전체 롤백·RBAC), 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT` 본인·수신거부·미수락·회수 제외 필터링 및 공통/이종/미분류 페이로드·무전이 미발송)을 E2E로 검증하고 `FEATURES.md` 기능 카탈로그·변경 이력을 갱신함.
   - 검증 범위: `.\gradlew.bat clean test check --no-daemon` 전체 46개 테스트 클래스 / 227개 테스트 케이스 100% 통과(통과 227, 실패 0, 오류 0, 건너뜀 0) 및 로컬 PostgreSQL 18·Redis 연동 실서버(`--server.port=18080`) 스모크 검증 완료.
-  - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
-
-- [x] `TASK-P08-DEV-02` 일괄 복약 상태 체크(`PATCH .../intake-logs/batch-status`) 및 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT`) 구현 (완료일: 2026-11-19, GitHub Issue #21)
-  - 핵심 결과: `IntakeBatchStatusUpdateRequest`·`IntakeBatchStatusItemResponse`·`IntakeBatchStatusUpdateResponse`, `IntakeLogRepository.findAllWithDetailsByIdInAndProfileId`, `IntakeLogService.batchUpdateIntakeStatus` 및 `IntakeLogController.batchUpdateIntakeStatus`를 구현함. `1`~`30`건 `logIds` 중복 제거, 미존재/타 프로필 포함 시 `404 INTAKE_LOG_NOT_FOUND` 전체 롤백, 기 동일 상태 항목 멱등 건너뜀(`alreadyUpdated = true`, 수량 불변)을 보장하고, 단건·일괄 `TAKEN` 신규 전이 시 체크 본인을 제외한 소유자 및 `ACCEPTED`(`receiveMissedAlert = true`) 보호자에게 `CAREGIVER_TAKEN_ALERT` Web Push를 비동기 발송하도록 구현함.
-  - 검증 범위: `IntakeLogServiceTest`, `IntakeLogControllerTest`, `Phase06GroupBundleBatchIntegrationTest`, `NotificationSchedulerStatisticsIntegrationTest` 추가·보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 테스트 클래스 224개 케이스 100% 통과(통과 224, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
 
 ---
