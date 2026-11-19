@@ -7,16 +7,12 @@ import com.phillog.domain.schedule.entity.TimeSlot;
 import java.math.BigDecimal;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 
 /**
  * 로컬·테스트 및 외부 Vision API 미설정 환경에서 처방전 OCR 추출을 대체하는 기본 Mock 어댑터.
  * 업로드된 이미지 바이트는 디스크·DB에 저장하지 않고 즉시 폐기한다.
  */
 @Slf4j
-@Component
-@ConditionalOnProperty(prefix = "phillog.ocr", name = "enabled", havingValue = "false", matchIfMissing = true)
 public class MockPrescriptionOcrClient implements PrescriptionOcrClient {
 
 	private static final String PROVIDER_MOCK = "MOCK";

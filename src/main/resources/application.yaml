@@ -146,12 +146,17 @@ phillog:
     reset-url-base: ${PASSWORD_RESET_URL_BASE:http://localhost:3000/auth/password-reset}
     mail-from: ${PASSWORD_RESET_MAIL_FROM:no-reply@phillog.com}
   ocr:
+    provider: ${OCR_PROVIDER:}
     enabled: ${OCR_ENABLED:false}
     provider-name: ${OCR_PROVIDER_NAME:EXTERNAL_VISION}
     endpoint-url: ${OCR_ENDPOINT_URL:}
     api-key: ${OCR_API_KEY:}
-    connect-timeout-ms: ${OCR_CONNECT_TIMEOUT_MS:3000}
-    read-timeout-ms: ${OCR_READ_TIMEOUT_MS:10000}
+    connect-timeout-ms: ${OCR_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${OCR_READ_TIMEOUT_MS:20000}
+    gemini-base-url: ${OCR_GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
+    gemini-model: ${OCR_GEMINI_MODEL:gemini-2.5-flash}
+    openai-base-url: ${OCR_OPENAI_BASE_URL:https://api.openai.com/v1}
+    openai-model: ${OCR_OPENAI_MODEL:gpt-4o-mini}
   drug:
     swr:
       max-concurrency: ${DRUG_SWR_MAX_CONCURRENCY:8}

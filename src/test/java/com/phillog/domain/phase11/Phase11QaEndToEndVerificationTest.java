@@ -177,8 +177,8 @@ class Phase11QaEndToEndVerificationTest {
 				.active(true)
 				.build());
 
-		// 최근 30일 내 이상반응 55건 적재 -> 응답은 최신순 최대 50건으로 절삭되어야 함
-		OffsetDateTime baseOccurred = OffsetDateTime.now(KST).minusMinutes(5);
+		// 당일 내 이상반응 55건 적재(자정 직후 실행 시에도 days=1 구간에 포함되도록 당일 12:00 기준 역산) -> 응답은 최신순 최대 50건으로 절삭되어야 함
+		OffsetDateTime baseOccurred = LocalDate.now(KST).atTime(12, 0).atZone(KST).toOffsetDateTime();
 		for (int i = 0; i < 55; i++) {
 			symptomLogRepository.save(SymptomLog.builder()
 					.profile(profile)
