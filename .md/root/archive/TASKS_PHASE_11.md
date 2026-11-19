@@ -61,3 +61,20 @@
     - `.\gradlew.bat clean check jacocoTestReport --no-daemon`: 전체 69개 클래스 / 312개 테스트 100% 통과(`Failures=0, Errors=0, Skipped=0`), `:checkstyleMain`/`:checkstyleTest` 0건, JaCoCo Line Coverage `92.16%`.
     - 수정·신규 파일 전체 UTF-8(No BOM)·치환문자(`U+FFFD`) 0건·CJK 0건 검증 완료.
   - **미실행 사항**: 없음 (독립 QA·실서버 스모크 검증은 `TASK-P11-QA-01`에서 수행).
+
+- [x] `TASK-P11-QA-01` Phase 11 진료 요약 리포트·스트릭/취약 시간대 인사이트·CSV/JSON 백업 내보내기 통합 E2E QA 검증
+  - **Phase**: Phase 11
+  - **담당**: QA / DevOps
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19
+  - **목표**: `TASK-P11-DEV-01`~`DEV-02` 구현물을 `SRS.md`/`API_SPEC.md` v1.7.0 계약과 대조하고 독립 E2E 통합 테스트·전체 회귀·실서버 스모크 검증을 완료한 뒤 `FEATURES.md`를 갱신한다.
+  - **완료 기준 (DoD)**:
+    - `Phase11QaEndToEndVerificationTest` 신설: 진료 리포트 교차 집계(활성 약물·DUR·PRN·이상반응·`days` 경계), 스트릭/취약 시간대(비-KST 타임존·오늘 미완료/완료 경계), CSV/JSON Export(UTF-8 BOM 바이트 검증·CSV Injection 페이로드 방어·`includePrn`·`366`일 경계·RBAC) 검증.
+    - `./gradlew clean check jacocoTestReport --no-daemon` 100% 통과(Checkstyle 0건) 및 로컬 PostgreSQL 18 + Redis `prod` 프로파일 실 API 스모크 검증 후 `FEATURES.md` 갱신.
+  - **실제 결과**:
+    - `src/test/java/com/phillog/domain/phase11/Phase11QaEndToEndVerificationTest.java` 신설(3건의 교차 도메인 E2E 시나리오: `F4` `days=0`/`1`/`365` 경계·비활성 약물 제외·이상반응 55건 적재 시 최신순 50건 상한 절삭·무경고 면책 고지·`PENDING` 공유자 `403`; `F10` `America/New_York` 타임존 기본 30일·빈 프로필·오늘 100% 달성 포함 3일 스트릭·동률 `50.0%` 시 `missedCount` 높은 `BEDTIME` 우선·`OTHER` 슬롯·역전/366일 초과 `400`; `F12` `bom=false` BOM 미포함 바이트·수식 주입 6종(`=`,`+`,`-`,`@`,`\t`,`\r`)+RFC 4180 쌍따옴표/줄바꿈 복합 이스케이프·`366`일 통과/`367`일 `400`·대문자 `format=JSON`·미지원 `xml` `400`·`checkedByUser=null` NPE 무결성).
+    - `src/main/` 제품 코드 변경 `0`건으로 명세-구현 정합성 통과 확인 및 `.md/root/FEATURES.md` Phase 11 기능 카탈로그·Changelog 현행화 완료.
+  - **검증 범위 및 증거**:
+    - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon`: `BUILD SUCCESSFUL in 48s`, JUnit XML `classes=70 tests=315 failures=0 errors=0 skipped=0`, Checkstyle `0`건, JaCoCo `INSTRUCTION 93.08%` / `LINE 92.18%` / `BRANCH 72.7%` / `METHOD 93.98%` / `CLASS 99.61%`.
+    - 로컬 PostgreSQL 18.7 + Redis 7 `prod` 프로파일(`ddl-auto: validate`) 실서버 스모크: `/actuator/health` `UP`, 임시 회원 가입 후 정기 복약(`note="=SUM(A1:A2)"`)·PRN(`note="두통, 식후"`)·이상반응 등록 → `F4` 진료 요약 리포트(`meds=2, taken=1, prn=1, symptoms=1`) → `F10` 인사이트(`streak=1, weakest=MORNING`) → `F12` CSV(UTF-8 BOM `0xEF 0xBB 0xBF` + `'=SUM(A1:A2)` + `"두통, 식후"`) & JSON(`includePrn=false`, `totalCount=1`) → 임시 회원 탈퇴 완료(잔존 임시 회원 `0`건).
+  - **미실행 사항**: 없음.

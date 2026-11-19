@@ -23,12 +23,7 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P11-QA-01` Phase 11 진료 요약 리포트·스트릭/취약 시간대 인사이트·CSV/JSON 백업 내보내기 통합 E2E QA 검증
-  - **Phase**: Phase 11 | **담당**: QA / DevOps | **우선순위**: P1
-  - **목표**: `TASK-P11-DEV-01`~`DEV-02` 구현물을 `SRS.md`/`API_SPEC.md` v1.7.0 계약과 대조하고 독립 E2E 통합 테스트·전체 회귀·실서버 스모크 검증을 완료한 뒤 `FEATURES.md`를 갱신한다.
-  - **주요 검증 항목**:
-    1. `Phase11QaEndToEndVerificationTest` 신설: 진료 리포트 교차 집계(활성 약물·DUR·PRN·이상반응·`days` 경계), 스트릭/취약 시간대(비-KST 타임존·오늘 미완료 경계), CSV/JSON Export(UTF-8 BOM 바이트 검증·CSV Injection 페이로드 방어·`includePrn`·`366`일 경계·RBAC) 검증.
-    2. `./gradlew clean check jacocoTestReport --no-daemon` 100% 통과(Checkstyle 0건) 및 로컬 PostgreSQL 18 + Redis `prod` 프로파일 실 API 스모크 검증 후 `FEATURES.md` 갱신.
+(현재 대기 중인 QA / DevOps 작업 없음)
 
 ### [PM]
 
@@ -39,6 +34,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P11-QA-01` Phase 11 진료 요약 리포트·스트릭/취약 시간대 인사이트·CSV/JSON 백업 내보내기 통합 E2E QA 검증 (완료일: 2026-11-19)
+  - 핵심 결과: 독립 QA E2E 테스트 `Phase11QaEndToEndVerificationTest`(3개 교차 도메인 시나리오: `F4` `days=0/1/365` 경계·비활성 약물 제외·이상반응 50건 상한 절삭·`PENDING` 공유자 `403`, `F10` `America/New_York` 기본 30일·오늘 100% 달성 포함 스트릭·동률 시 `missedCount` 우선·`OTHER` 슬롯·366일 초과 `400`, `F12` `bom=false` 바이트·수식 주입 6종+RFC 4180 복합 이스케이프·366일 통과/367일 `400`·대문자 `JSON`·`checkedByUser=null` 무결성)를 신설하고 `FEATURES.md`를 갱신함(`src/main/` 무변경).
+  - 검증 범위: `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` 전체 70개 클래스 / 315개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `92.18%`), 로컬 PostgreSQL 18 + Redis `prod` 프로파일 실 API(`F4`/`F10`/`F12` CSV BOM·Injection·JSON) 라이브 스모크 검증 완료.
+  - 원문 링크: [TASKS_PHASE_11.md](archive/TASKS_PHASE_11.md)
 
 - [x] `TASK-P11-DEV-02` `F10` 복약 스트릭·취약 시간대 인사이트 API (`GET .../statistics/insights`) 및 `F12` 복약 이력 CSV/JSON 백업 내보내기 API (`GET .../intake-logs/export`) 구현 (완료일: 2026-11-19)
   - 핵심 결과: `IntakeStatisticsService`/`IntakeStatisticsController`에 `GET /api/v1/profiles/{profileId}/statistics/insights`(사용자 `timezone` 기준 기본 최근 30일·최대 365일, 오늘 진행 중 미완료 어제 역산/오늘 100% 완료 오늘 포함 스트릭, `MORNING`~`OTHER` 슬롯별 순응도·누락률 및 동률 시 `missedCount` 우선 `weakestTimeSlot`)를 확장하고, `IntakeExportService`/`IntakeExportController`로 `GET /api/v1/profiles/{profileId}/intake-logs/export`(`startDate <= endDate`·최대 366일, `csv` UTF-8 BOM + 수식 주입 6종 선두 `'` 방어 + RFC 4180 이스케이프, `json` `ApiResponse<IntakeExportResponse>`, `includePrn` 필터, N+1 방지 `JOIN FETCH`)를 구현함.
@@ -58,11 +58,6 @@
 - [x] `TASK-P10-PM-02` Phase 10 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
   - 핵심 결과: `TASK-P10-DEV-01`~`DEV-03` 및 `TASK-P10-QA-01` 완료 산출물과 명세-구현 정합성(57개 API, 30개 표준 `ErrorCode`, Flyway `V3`, PRN 안전 가드·리필/소진 D-Day·이상반응 메모·회원탈퇴 FK 정리)을 최종 검수하고, `API_SPEC.md`·`FEATURES.md`·`README.md` 릴리스 반영 및 `front/.md/docs/*` 3종 최종 동기화를 완료함.
   - 검증 범위: `.\gradlew.bat check --no-daemon` 전체 66개 클래스 / 299개 테스트 통과·Checkstyle 0건 재확인 및 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 정합성·`TASKS_PHASE_10.md` 6건 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
-
-- [x] `TASK-P10-QA-01` Phase 10 PRN·리필/소진 D-Day·이상반응 메모·회원탈퇴 FK 및 Flyway `V3` 통합 E2E QA 검증 (완료일: 2026-11-19)
-  - 핵심 결과: 독립 QA E2E 테스트 `Phase10QaEndToEndVerificationTest`(3개 교차 도메인 시나리오: PRN 경계·`America/New_York` 타임존·수량 하한·인앱 알림함, 리필 `null` 초기화/`updateTotalQuantity=false`·혼합 스케줄 D-Day·PRN 배치 제외·`LOW_STOCK_ALERT` 재발송·대시보드 연동, 이상반응 태그 정규화/10개 초과 차단·`size=50` 클램핑·보호자 탈퇴 후 피보호자 Phase 10 조회 API NPE 무결성)를 신설하고, `FEATURES.md`에 Phase 10 기능을 반영함(`src/main/java` 무변경).
-  - 검증 범위: `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 66개 클래스 / 299개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `92.15%`), 로컬 PostgreSQL 18 신규 DB(`1:SQL:true, 2:SQL:true, 3:SQL:true`) 및 기존 `phillog` DB(`1:BASELINE:true, 2:SQL:true, 3:SQL:true`) `prod` `ddl-auto: validate` 기동·실 API 라이브 스모크 검증 완료.
   - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
 
 ---
