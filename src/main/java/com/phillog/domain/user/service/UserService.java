@@ -2,6 +2,7 @@ package com.phillog.domain.user.service;
 
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.notification.repository.NotificationLogRepository;
 import com.phillog.domain.notification.repository.PushSubscriptionRepository;
 import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.repository.ProfileRepository;
@@ -38,6 +39,7 @@ public class UserService {
 	private final IntakeScheduleRepository intakeScheduleRepository;
 	private final IntakeLogRepository intakeLogRepository;
 	private final PushSubscriptionRepository pushSubscriptionRepository;
+	private final NotificationLogRepository notificationLogRepository;
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final PasswordEncoder passwordEncoder;
 
@@ -117,6 +119,7 @@ public class UserService {
 
 		profileShareRepository.deleteBySharedUserId(userId);
 		pushSubscriptionRepository.deleteByUserId(userId);
+		notificationLogRepository.deleteByRecipientUserId(userId);
 		userRepository.deleteById(userId);
 		refreshTokenRepository.deleteByUserId(userId);
 	}

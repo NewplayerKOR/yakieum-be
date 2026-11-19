@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * 필로그(phill-log) 전체 도메인의 표준 에러 코드 카탈로그.
- * API_SPEC.md 1.3절에 정의된 25개 표준 에러 코드를 관리한다.
+ * API_SPEC.md 1.3절에 정의된 26개 표준 에러 코드를 관리한다.
  */
 @Getter
 @RequiredArgsConstructor
@@ -49,7 +49,10 @@ public enum ErrorCode {
 	// 복약기록 (IntakeLog)
 	INTAKE_LOG_NOT_FOUND(HttpStatus.NOT_FOUND, "INTAKE_LOG_NOT_FOUND", "복약 기록을 찾을 수 없습니다."),
 	INTAKE_SNOOZE_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "INTAKE_SNOOZE_LIMIT_EXCEEDED", "다시 알림(Snooze) 최대 횟수(3회)를 초과했습니다."),
-	INTAKE_INVALID_STATUS_TRANSITION(HttpStatus.BAD_REQUEST, "INTAKE_INVALID_STATUS_TRANSITION", "현재 상태에서 요청한 상태로 변경할 수 없습니다.");
+	INTAKE_INVALID_STATUS_TRANSITION(HttpStatus.BAD_REQUEST, "INTAKE_INVALID_STATUS_TRANSITION", "현재 상태에서 요청한 상태로 변경할 수 없습니다."),
+
+	// 알림 (Notification)
+	NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "알림 이력을 찾을 수 없습니다.");
 
 	private final HttpStatus status;
 	private final String code;

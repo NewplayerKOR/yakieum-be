@@ -25,3 +25,22 @@
   - **검증 범위 및 증거**:
     - PowerShell 자동 검증으로 수정 문서 전체 UTF-8(No BOM)·CJK/U+FFFD 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS.md` `Recent Completions = 5`·제품 소스 코드 무변경 확인.
   - **미실행 사항**: 없음 (Phase 09 구현·테스트는 `TASK-P09-DEV-01`~`DEV-02` 및 `TASK-P09-QA-01`에서 수행).
+
+
+- [x] `TASK-P09-DEV-01` 알림 세부 수신 설정·방해 금지 시간(`F8`) 및 인앱 알림 이력함(`F6`: `NotificationLog` 저장·조회·읽음·30일 정리 스케줄러·회원탈퇴 연동) 구현
+  - **Phase**: Phase 09
+  - **담당**: DEV
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19 (GitHub Issue #23)
+  - **목표**: `SRS.md` v1.5.0(`5.11` 1~2절) 및 `API_SPEC.md` v1.5.0(`10.5`~`10.9`) 계약에 따라 사용자 알림 세부 설정·방해 금지 시간 및 인앱 알림 이력함을 구현한다.
+  - **완료 기준 (DoD)**:
+    - 단위/컨트롤러/서비스/통합 테스트(자정 경계 방해 금지, 유형별 토글, 인앱 이력 저장/페이징/읽음/타인 차단 `404`, 30일 정리 스케줄러, 회원탈퇴 시 `notification_logs` 정리 포함) 작성 및 `./gradlew test check` 100% 통과.
+  - **실제 결과**:
+    - `ErrorCode`에 `NOTIFICATION_NOT_FOUND` (`404 Not Found`)를 추가하여 표준 에러 코드 26종을 완성함.
+    - `User` 엔티티에 `quietHoursEnabled`, `quietStartTime`, `quietEndTime`, `receiveIntakeReminder`, `receiveMissedAlert`, `receiveCaregiverTakenAlert`, `receiveLowStockAlert` 컬럼(`@ColumnDefault` 포함 `ddl-auto: update` 무중단 호환)과 `updateNotificationPreferences`, `isNotificationTypeEnabled`, `isInQuietHours` 도메인 메서드를 추가하고 `GET`/`PATCH /api/v1/notifications/preferences`를 구현함.
+    - `NotificationType`, `NotificationLog`(`notification_logs`, 인덱스 3종), `NotificationLogRepository`, `NotificationPreferenceService`, `NotificationHistoryService`, DTO 6종 및 `GET /api/v1/notifications`, `PATCH /api/v1/notifications/{notificationId}/read`, `PATCH /api/v1/notifications/read-all` 엔드포인트를 구현함.
+    - `WebPushNotificationService` 및 `IntakeNotificationBatchService`에 알림 유형 토글 차단(`false` 시 Web Push·인앱 모두 미발송), `User.timezone` 기반 방해 금지 시간(자정 경계·주간 구간) Web Push 억제 + 인앱 이력 적재 정책을 연동하고, `IntakeReminderScheduler`에 매일 `03:00 KST` Redis 분산 락 기반 30일 경과 `notification_logs` 정리 스케줄러 및 `UserService.withdrawMe()` 연쇄 삭제를 추가함.
+  - **검증 범위 및 증거**:
+    - `NotificationPreferenceAndHistoryServiceTest`, `Phase09NotificationPreferenceHistoryIntegrationTest` 신설 및 `GlobalExceptionHandlerTest`, `WebPushNotificationServiceTest`, `IntakeNotificationBatchServiceTest`, `NotificationControllerTest`, `UserServiceTest`, 기존 통합 테스트 7종 보강.
+    - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 48개 테스트 클래스 / 241개 테스트 케이스 100% 통과(통과 241, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
+  - **미실행 사항**: 없음 (실 PostgreSQL 18 `ddl-auto: update` 및 통합 E2E QA는 `TASK-P09-QA-01`에서 수행).

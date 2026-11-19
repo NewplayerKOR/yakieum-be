@@ -41,6 +41,7 @@ import com.phillog.domain.drug.service.DrugService;
 import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.notification.repository.NotificationLogRepository;
 import com.phillog.domain.notification.repository.PushSubscriptionRepository;
 import com.phillog.domain.notification.service.IntakeNotificationBatchService;
 import com.phillog.domain.profile.repository.ProfileRepository;
@@ -91,6 +92,9 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 
 	@Autowired
 	private WebApplicationContext webApplicationContext;
+
+	@Autowired
+	private NotificationLogRepository notificationLogRepository;
 
 	@Autowired
 	private PushSubscriptionRepository pushSubscriptionRepository;
@@ -154,6 +158,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 				.defaultResponseCharacterEncoding(StandardCharsets.UTF_8)
 				.build();
 
+		notificationLogRepository.deleteAllInBatch();
 		pushSubscriptionRepository.deleteAllInBatch();
 		intakeLogRepository.deleteAllInBatch();
 		intakeScheduleRepository.deleteAllInBatch();

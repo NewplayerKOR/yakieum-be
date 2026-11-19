@@ -138,8 +138,8 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(sentCount).isEqualTo(2);
 		assertThat(pendingLog.isReminderSent()).isTrue();
 		assertThat(snoozedLog.isSnoozeReminderSent()).isTrue();
-		verify(webPushNotificationService).sendToUserAsync(eq(1L), argMatchesTitle("복약 시간 알림"));
-		verify(webPushNotificationService).sendToUserAsync(eq(1L), argMatchesTitle("다시 알림 - 복약 시간"));
+		verify(webPushNotificationService).sendToUserAsync(eq(1L), argMatchesTitle("복약 시간 알림"), eq(now));
+		verify(webPushNotificationService).sendToUserAsync(eq(1L), argMatchesTitle("다시 알림 - 복약 시간"), eq(now));
 	}
 
 	@Test
@@ -203,8 +203,8 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(expiredLog.getStatus()).isEqualTo(IntakeStatus.MISSED);
 		assertThat(expiredLog.getNextSnoozeAt()).isNull();
 		assertThat(withinGraceLog.getStatus()).isEqualTo(IntakeStatus.SNOOZED);
-		verify(webPushNotificationService).sendToUsersAsync(eq(List.of(2L, 3L)), any(WebPushPayload.class));
-		verify(webPushNotificationService, never()).sendToUserAsync(any(), any());
+		verify(webPushNotificationService).sendToUsersAsync(eq(List.of(2L, 3L)), any(WebPushPayload.class), eq(now));
+		verify(webPushNotificationService, never()).sendToUserAsync(any(), any(), any());
 	}
 
 	@Test
@@ -254,7 +254,7 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(u2.isReminderSent()).isTrue();
 
 		ArgumentCaptor<WebPushPayload> captor = ArgumentCaptor.forClass(WebPushPayload.class);
-		verify(webPushNotificationService, times(4)).sendToUserAsync(eq(1L), captor.capture());
+		verify(webPushNotificationService, times(4)).sendToUserAsync(eq(1L), captor.capture(), eq(now));
 
 		List<WebPushPayload> payloads = captor.getAllValues();
 		assertThat(payloads).extracting(WebPushPayload::body).containsExactly(
@@ -321,7 +321,7 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(allergySingle.isSnoozeReminderSent()).isTrue();
 
 		ArgumentCaptor<WebPushPayload> captor = ArgumentCaptor.forClass(WebPushPayload.class);
-		verify(webPushNotificationService, times(2)).sendToUserAsync(eq(1L), captor.capture());
+		verify(webPushNotificationService, times(2)).sendToUserAsync(eq(1L), captor.capture(), eq(now));
 
 		WebPushPayload bpBundled = captor.getAllValues().get(0);
 		assertThat(bpBundled.title()).isEqualTo("다시 알림 - 복약 시간");
@@ -376,7 +376,7 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(u1.getStatus()).isEqualTo(IntakeStatus.MISSED);
 
 		ArgumentCaptor<WebPushPayload> captor = ArgumentCaptor.forClass(WebPushPayload.class);
-		verify(webPushNotificationService, times(2)).sendToUsersAsync(eq(List.of(2L)), captor.capture());
+		verify(webPushNotificationService, times(2)).sendToUsersAsync(eq(List.of(2L)), captor.capture(), eq(now));
 
 		WebPushPayload groupedAlert = captor.getAllValues().get(0);
 		assertThat(groupedAlert.title()).isEqualTo("미복용 케어 알림");
