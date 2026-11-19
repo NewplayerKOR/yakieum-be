@@ -27,13 +27,16 @@
 
 ### [PM]
 
-- [ ] `TASK-P11-PM-02` Phase 11 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
-  - **Phase**: Phase 11 | **담당**: PM | **우선순위**: P1
-  - **목표**: `TASK-P11-DEV-01`~`DEV-02`, `TASK-P11-QA-01` 완료 산출물과 명세-구현 정합성(60개 API, 30개 `ErrorCode`)을 최종 검수하고, `API_SPEC.md` 구현 완료 상태 현행화·`README.md`/`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*` 최종 동기화를 완료한다.
+(현재 대기 중인 작업 없음)
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P11-PM-02` Phase 11 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
+  - 핵심 결과: `TASK-P11-DEV-01`~`DEV-02` 및 `TASK-P11-QA-01` 완료 산출물과 명세-구현 정합성(60개 API, 30개 표준 `ErrorCode`, 진료 요약 리포트·스트릭/취약 시간대 인사이트·CSV/JSON 백업 내보내기)을 최종 검수하고, `API_SPEC.md`·`FEATURES.md`·`README.md` 릴리스 반영 및 `front/.md/docs/*` 3종 최종 동기화를 완료함.
+  - 검증 범위: `.\gradlew.bat check --no-daemon` 전체 70개 클래스 / 315개 테스트 통과·Checkstyle 0건 재확인 및 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 정합성·`TASKS_PHASE_11.md` 5건 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_11.md](archive/TASKS_PHASE_11.md)
 
 - [x] `TASK-P11-QA-01` Phase 11 진료 요약 리포트·스트릭/취약 시간대 인사이트·CSV/JSON 백업 내보내기 통합 E2E QA 검증 (완료일: 2026-11-19)
   - 핵심 결과: 독립 QA E2E 테스트 `Phase11QaEndToEndVerificationTest`(3개 교차 도메인 시나리오: `F4` `days=0/1/365` 경계·비활성 약물 제외·이상반응 50건 상한 절삭·`PENDING` 공유자 `403`, `F10` `America/New_York` 기본 30일·오늘 100% 달성 포함 스트릭·동률 시 `missedCount` 우선·`OTHER` 슬롯·366일 초과 `400`, `F12` `bom=false` 바이트·수식 주입 6종+RFC 4180 복합 이스케이프·366일 통과/367일 `400`·대문자 `JSON`·`checkedByUser=null` 무결성)를 신설하고 `FEATURES.md`를 갱신함(`src/main/` 무변경).
@@ -54,11 +57,6 @@
   - 핵심 결과: Phase 10 최종 검수본을 `main`/`origin/main`(`77e6500`)에 최신 동기화하고, Phase 11(병원·약국 제출용 복약 요약 리포트, 복약 스트릭·취약 시간대 패턴 인사이트, CSV/JSON 백업 내보내기 — DB 스키마 무변경)을 `SRS.md`/`API_SPEC.md` v1.7.0(60개 API, 30개 `ErrorCode`)에 확정 반영한 뒤 WBS 4건(`DEV-01~02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
   - 검증 범위: 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_11.md` 보관·`Recent Completions` 5건 제한 및 제품 소스 코드 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_11.md](archive/TASKS_PHASE_11.md)
-
-- [x] `TASK-P10-PM-02` Phase 10 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
-  - 핵심 결과: `TASK-P10-DEV-01`~`DEV-03` 및 `TASK-P10-QA-01` 완료 산출물과 명세-구현 정합성(57개 API, 30개 표준 `ErrorCode`, Flyway `V3`, PRN 안전 가드·리필/소진 D-Day·이상반응 메모·회원탈퇴 FK 정리)을 최종 검수하고, `API_SPEC.md`·`FEATURES.md`·`README.md` 릴리스 반영 및 `front/.md/docs/*` 3종 최종 동기화를 완료함.
-  - 검증 범위: `.\gradlew.bat check --no-daemon` 전체 66개 클래스 / 299개 테스트 통과·Checkstyle 0건 재확인 및 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 정합성·`TASKS_PHASE_10.md` 6건 보관·`Recent Completions` 5건 제한·제품 소스 코드 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_10.md](archive/TASKS_PHASE_10.md)
 
 ---
 

@@ -98,8 +98,9 @@
   - Flyway `V3__phase10_prn_refill_symptom.sql`, `Medication` PRN/소진예측 필드 및 30개 표준 `ErrorCode` 확장, 필요시 복용(`PrnIntakeLog` CRUD·최소 간격/1일 최대 횟수 안전 가드 `409`/`force=true`·수량 차감/복원·`CAREGIVER_TAKEN_ALERT`) 구현 (`TASK-P10-PM-01`, `TASK-P10-DEV-01`)
   - 약물 재처방·리필(`MedicationRefillLog`), 활성 스케줄 기반 소진 예정일(D-Day) 예측(`MedicationDepletionCalculator`)·`09:00 KST` `LOW_STOCK_ALERT` 스케줄러, 복약 이상반응·증상 메모(`SymptomLog` CRUD·JSONB) 및 `UserService.withdrawMe()` Phase 10 FK 연쇄 정리 구현 (`TASK-P10-DEV-02`, `TASK-P10-DEV-03`)
   - 통합 E2E 회귀(`66개 테스트 클래스 / 299개 케이스`, Checkstyle 0건, JaCoCo Line `92.15%`)·로컬 PostgreSQL 18 Flyway `V3` `prod`(`ddl-auto: validate`) 실서버 라이브 스모크 검증 및 릴리스 문서 최종 동기화 (`TASK-P10-QA-01`, `TASK-P10-PM-02`)
-- **Phase 11: 진료·약국 리포트, 행동 인사이트 & 데이터 내보내기 (진행 중 — 명세 확정)**
-  - 병원·약국 제출용 통합 복약 요약 리포트(`GET .../reports/medical-summary`), 복약 스트릭·시간대별 취약 패턴 인사이트(`GET .../statistics/insights`), 복약 이력 CSV/JSON 백업 내보내기(`GET .../intake-logs/export`, UTF-8 BOM·CSV Injection 방어) 구현 (`TASK-P11-PM-01` 완료, `TASK-P11-DEV-01`~`PM-02` 진행 예정)
+- **Phase 11: 진료·약국 리포트, 행동 인사이트 & 데이터 내보내기 (완료)**
+  - 병원·약국 제출용 통합 복약 요약 리포트(`GET .../reports/medical-summary`, 활성 약물·교차 DUR 중복 제거·정기 순응도·PRN 요약·최근 이상반응 최대 50건), 복약 스트릭·시간대별 취약 패턴 인사이트(`GET .../statistics/insights`) 및 복약 이력 CSV/JSON 백업 내보내기(`GET .../intake-logs/export`, UTF-8 BOM·CSV Injection 6종 방어·RFC 4180)를 DB 스키마 변경 없이 구현 (`TASK-P11-PM-01`, `TASK-P11-DEV-01`, `TASK-P11-DEV-02`)
+  - 통합 E2E 회귀(`70개 테스트 클래스 / 315개 케이스`, Checkstyle 0건, JaCoCo Line `92.18%`)·로컬 PostgreSQL 18/Redis `prod` 실서버 스모크 검증 및 릴리스 문서 최종 동기화 (`TASK-P11-QA-01`, `TASK-P11-PM-02`)
 - **Phase 12: 외부 연동 & 계정 복구 확장 (계획)**
   - 식약처 낱알 식별(모양·색상·각인) 검색, 이메일 기반 비밀번호 찾기/재설정(`Mock`/`SMTP` 어댑터), 처방전·약봉투 OCR 초안 생성(`Mock`/Vision 어댑터)
 

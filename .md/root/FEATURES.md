@@ -44,6 +44,7 @@
 
 ### 2026-11-19
 
+- `TASK-P11-PM-02`: Phase 11 병원·약국용 복약 요약 리포트(`F4`), 복약 스트릭·취약 시간대 인사이트(`F10`) 및 복약 이력 CSV/JSON 백업 내보내기(`F12`) 완료 산출물 최종 검수, 60개 API·30개 `ErrorCode` 명세·`README.md` 릴리스 반영 및 프론트엔드 전달 문서(`front/.md/docs/*`) 최종 동기화 완료.
 - `TASK-P11-QA-01`: Phase 11 병원·약국 제출용 복약 요약 리포트(`F4`), 복약 스트릭·취약 시간대 인사이트(`F10`) 및 복약 이력 CSV/JSON 백업 내보내기(`F12`) 통합 E2E 회귀 검증(`70개 클래스 / 315개 테스트`, 독립 QA 테스트 `Phase11QaEndToEndVerificationTest` 신설, Checkstyle 0건, JaCoCo Line `92.18%`) 및 로컬 PostgreSQL 18 + Redis `prod` 프로파일 실 API 라이브 스모크 검증 완료.
 - `TASK-P11-DEV-02`: 복약 스트릭·취약 시간대 패턴 인사이트(`GET .../statistics/insights`) 및 복약 이력 CSV/JSON 백업 내보내기(`GET .../intake-logs/export`, UTF-8 BOM·CSV Injection 6종 방어·RFC 4180) 구현 완료.
 - `TASK-P11-DEV-01`: 병원·약국 제출용 통합 복약 요약 리포트 API(`GET .../reports/medical-summary`, 활성 약물·교차 DUR 중복 제거·정기 순응도·PRN 요약·이상반응 최대 50건) 구현 완료.

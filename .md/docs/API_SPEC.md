@@ -2,11 +2,11 @@
 
 - **문서 버전**: v1.7.0 (Phase 11 병원·약국용 복약 요약 리포트 · 복약 스트릭/취약 시간대 인사이트 · CSV/JSON 백업 내보내기 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~10 전체 **57개 엔드포인트** 및 **30개 표준 `ErrorCode`**는 백엔드 구현 및 독립 QA·실 PostgreSQL 18 Flyway `V3` 검증(`66개 클래스 / 299개 테스트 통과`, Checkstyle 0건, JaCoCo Line 92.15%)이 완료되어 서버에 반영된 상태다. **Phase 11 신규 사양(3개 엔드포인트: `GET /api/v1/profiles/{profileId}/reports/medical-summary`, `GET /api/v1/profiles/{profileId}/statistics/insights`, `GET /api/v1/profiles/{profileId}/intake-logs/export` 포함 총 60개 엔드포인트·30개 `ErrorCode`)은 `TASK-P11-PM-01`에서 사전 확정된 계약 명세이며, `TASK-P11-DEV-01`~`DEV-02` 및 `TASK-P11-QA-01` 구현·검증 예정**이다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~11 전체 **60개 엔드포인트**, **30개 표준 `ErrorCode`** 및 Phase 11 신규 사양(병원·약국 제출용 통합 복약 요약 리포트 `GET .../reports/medical-summary`, 복약 스트릭·취약 시간대 패턴 인사이트 `GET .../statistics/insights`, 복약 이력 CSV/JSON 백업 내보내기 `GET .../intake-logs/export` — DB 스키마 무변경, UTF-8 BOM·CSV Injection 6종 방어·RFC 4180 포함)은 백엔드 구현(`TASK-P11-DEV-01`~`DEV-02`) 및 독립 QA·실서버 스모크 검증(`TASK-P11-QA-01`, 전체 70개 클래스 / 315개 테스트 통과, Checkstyle 0건, JaCoCo Line 92.18%)이 완료되어 서버에 반영된 상태다 (`TASK-P11-PM-02` 최종 검수 완료).
 
 ---
 

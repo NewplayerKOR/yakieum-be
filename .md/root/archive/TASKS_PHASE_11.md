@@ -78,3 +78,22 @@
     - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon`: `BUILD SUCCESSFUL in 48s`, JUnit XML `classes=70 tests=315 failures=0 errors=0 skipped=0`, Checkstyle `0`건, JaCoCo `INSTRUCTION 93.08%` / `LINE 92.18%` / `BRANCH 72.7%` / `METHOD 93.98%` / `CLASS 99.61%`.
     - 로컬 PostgreSQL 18.7 + Redis 7 `prod` 프로파일(`ddl-auto: validate`) 실서버 스모크: `/actuator/health` `UP`, 임시 회원 가입 후 정기 복약(`note="=SUM(A1:A2)"`)·PRN(`note="두통, 식후"`)·이상반응 등록 → `F4` 진료 요약 리포트(`meds=2, taken=1, prn=1, symptoms=1`) → `F10` 인사이트(`streak=1, weakest=MORNING`) → `F12` CSV(UTF-8 BOM `0xEF 0xBB 0xBF` + `'=SUM(A1:A2)` + `"두통, 식후"`) & JSON(`includePrn=false`, `totalCount=1`) → 임시 회원 탈퇴 완료(잔존 임시 회원 `0`건).
   - **미실행 사항**: 없음.
+
+
+- [x] `TASK-P11-PM-02` Phase 11 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
+  - **Phase**: Phase 11
+  - **담당**: PM
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19
+  - **목표**: `TASK-P11-DEV-01`~`DEV-02` 및 `TASK-P11-QA-01` 완료 산출물과 명세-구현 정합성(60개 API, 30개 `ErrorCode`, DB 스키마 무변경)을 최종 검수하고, `API_SPEC.md` 구현 완료 상태 현행화·`README.md`/`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*` 최종 동기화를 완료한다.
+  - **완료 기준 (DoD)**:
+    - `MedicalReportController`, `IntakeStatisticsController`, `IntakeExportController` 구현이 `SRS.md`/`API_SPEC.md` v1.7.0 계약(60개 API, 30개 `ErrorCode`)과 100% 일치함을 확인한다.
+    - `.\gradlew.bat check --no-daemon` 전체 70개 테스트 클래스 / 315개 테스트 케이스 100% 통과 및 Checkstyle 0건을 재확인한다.
+    - `API_SPEC.md`, `FEATURES.md`, `README.md`, `TASKS.md`, `TASKS_PHASE_11.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md`가 최신 완료 상태로 동기화되고 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 정합성·제품 소스 코드 무변경 기준을 통과한다.
+  - **실제 결과**:
+    - 신규·확장 컨트롤러 3종 명세 대조 검수 완료 및 `.\gradlew.bat check --no-daemon` 전체 `70개 클래스 / 315개 테스트` 통과·Checkstyle 0건 재확인 완료.
+    - `API_SPEC.md` v1.7.0 구현 완료 상태 현행화, `FEATURES.md`·`README.md` 릴리스 반영, `TASKS.md` Backlog 종료(`OPEN_BACKLOG = 0`) 및 `front/.md/docs/*` 3종 최종 동기화 완료.
+  - **검증 범위 및 증거**:
+    - Gradle 품질 게이트 재검증: `.\gradlew.bat check --no-daemon` -> `BUILD SUCCESSFUL`, JUnit XML `CLASSES=70 TESTS=315 FAILURES=0 ERRORS=0 SKIPPED=0`.
+    - 문서 무결성 검증: 수정 문서 전체 `BOM_FAIL=0`, `CJK=0`, `BROKEN=0`, 양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치, `TASKS.md` `RECENT=5`, `OPEN_BACKLOG=0`, `PHASE11_ARCHIVED=5`, 제품 소스 코드 무변경 확인.
+  - **미실행 사항**: 없음.
