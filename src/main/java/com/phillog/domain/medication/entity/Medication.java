@@ -16,10 +16,12 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 
 /**
  * 특정 프로필이 복용 중인 개별 의약품/영양제 및 잔여 수량 엔티티.
@@ -70,6 +72,19 @@ public class Medication extends BaseTimeEntity {
 	@Column(name = "instructions_memo", length = 500)
 	private String instructionsMemo;
 
+	@ColumnDefault("false")
+	@Column(name = "prn", nullable = false)
+	private boolean prn = false;
+
+	@Column(name = "min_interval_hours")
+	private Integer minIntervalHours;
+
+	@Column(name = "max_daily_doses")
+	private Integer maxDailyDoses;
+
+	@Column(name = "last_low_stock_alert_date")
+	private LocalDate lastLowStockAlertDate;
+
 	@Column(name = "active", nullable = false)
 	private boolean active = true;
 
@@ -84,6 +99,10 @@ public class Medication extends BaseTimeEntity {
 			BigDecimal totalQuantity,
 			BigDecimal remainingQuantity,
 			String instructionsMemo,
+			Boolean prn,
+			Integer minIntervalHours,
+			Integer maxDailyDoses,
+			LocalDate lastLowStockAlertDate,
 			Boolean active
 	) {
 		this.profile = profile;
@@ -95,6 +114,10 @@ public class Medication extends BaseTimeEntity {
 		this.totalQuantity = totalQuantity;
 		this.remainingQuantity = remainingQuantity;
 		this.instructionsMemo = instructionsMemo;
+		this.prn = Boolean.TRUE.equals(prn);
+		this.minIntervalHours = minIntervalHours;
+		this.maxDailyDoses = maxDailyDoses;
+		this.lastLowStockAlertDate = lastLowStockAlertDate;
 		this.active = active != null ? active : true;
 	}
 
@@ -102,8 +125,15 @@ public class Medication extends BaseTimeEntity {
 	 * 복용 완료(TAKEN) 체크 시 1회 복용량만큼 잔여 수량을 차감한다 (최소 0 유지).
 	 */
 	public void deductQuantity() {
-		if (this.remainingQuantity != null && this.dosageAmount != null) {
-			BigDecimal subtracted = this.remainingQuantity.subtract(this.dosageAmount);
+		deductQuantity(this.dosageAmount);
+	}
+
+	/**
+	 * 지정된 복용량만큼 잔여 수량을 차감한다 (최소 0.00 유지).
+	 */
+	public void deductQuantity(BigDecimal amount) {
+		if (this.remainingQuantity != null && amount != null) {
+			BigDecimal subtracted = this.remainingQuantity.subtract(amount);
 			this.remainingQuantity = subtracted.compareTo(BigDecimal.ZERO) < 0
 					? new BigDecimal("0.00")
 					: subtracted;
@@ -114,9 +144,52 @@ public class Medication extends BaseTimeEntity {
 	 * 복용 완료 취소(롤백) 시 차감했던 1회 복용량만큼 잔여 수량을 복원한다.
 	 */
 	public void restoreQuantity() {
-		if (this.remainingQuantity != null && this.dosageAmount != null) {
-			this.remainingQuantity = this.remainingQuantity.add(this.dosageAmount);
+		restoreQuantity(this.dosageAmount);
+	}
+
+	/**
+	 * 지정된 복용량만큼 잔여 수량을 복원한다.
+	 */
+	public void restoreQuantity(BigDecimal amount) {
+		if (this.remainingQuantity != null && amount != null) {
+			this.remainingQuantity = this.remainingQuantity.add(amount);
 		}
+	}
+
+	/**
+	 * PRN(필요시 복용) 설정 및 안전 가드 파라미터를 부분 수정한다.
+	 */
+	public void updatePrnSettings(Boolean prn, Integer minIntervalHours, Integer maxDailyDoses) {
+		if (prn != null) {
+			this.prn = prn;
+		}
+		if (minIntervalHours != null) {
+			this.minIntervalHours = minIntervalHours;
+		}
+		if (maxDailyDoses != null) {
+			this.maxDailyDoses = maxDailyDoses;
+		}
+	}
+
+	/**
+	 * 약물 재처방·리필 수량을 잔여 수량(및 선택적으로 보유 총량)에 가산하고 소진 임박 알림 발송 이력을 리셋한다.
+	 */
+	public BigDecimal applyRefill(BigDecimal addedQuantity, boolean updateTotalQuantity) {
+		BigDecimal baseRemaining = this.remainingQuantity != null ? this.remainingQuantity : BigDecimal.ZERO;
+		this.remainingQuantity = baseRemaining.add(addedQuantity);
+		if (updateTotalQuantity) {
+			BigDecimal baseTotal = this.totalQuantity != null ? this.totalQuantity : BigDecimal.ZERO;
+			this.totalQuantity = baseTotal.add(addedQuantity);
+		}
+		this.lastLowStockAlertDate = null;
+		return this.remainingQuantity;
+	}
+
+	/**
+	 * 소진 임박 알림(LOW_STOCK_ALERT) 발송 일자를 기록한다.
+	 */
+	public void markLowStockAlertSent(LocalDate alertDate) {
+		this.lastLowStockAlertDate = alertDate;
 	}
 
 	/**

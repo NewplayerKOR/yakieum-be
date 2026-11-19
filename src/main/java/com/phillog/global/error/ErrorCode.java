@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * 필로그(phill-log) 전체 도메인의 표준 에러 코드 카탈로그.
- * API_SPEC.md 1.3절에 정의된 26개 표준 에러 코드를 관리한다.
+ * API_SPEC.md 1.3절에 정의된 30개 표준 에러 코드를 관리한다.
  */
 @Getter
 @RequiredArgsConstructor
@@ -41,18 +41,24 @@ public enum ErrorCode {
 
 	// 복용약물 (Medication)
 	MEDICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "MEDICATION_NOT_FOUND", "복용 약물 정보를 찾을 수 없습니다."),
+	MEDICATION_NOT_PRN(HttpStatus.BAD_REQUEST, "MEDICATION_NOT_PRN", "필요시 복용(PRN) 약물이 아닙니다."),
 
 	// 스케줄 (Schedule)
 	SCHEDULE_NOT_FOUND(HttpStatus.NOT_FOUND, "SCHEDULE_NOT_FOUND", "복약 스케줄을 찾을 수 없습니다."),
 	SCHEDULE_INVALID_CONFIG(HttpStatus.BAD_REQUEST, "SCHEDULE_INVALID_CONFIG", "스케줄 설정값이 유형과 맞지 않습니다."),
 
-	// 복약기록 (IntakeLog)
+	// 복약기록 (IntakeLog / PrnIntakeLog)
 	INTAKE_LOG_NOT_FOUND(HttpStatus.NOT_FOUND, "INTAKE_LOG_NOT_FOUND", "복약 기록을 찾을 수 없습니다."),
 	INTAKE_SNOOZE_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "INTAKE_SNOOZE_LIMIT_EXCEEDED", "다시 알림(Snooze) 최대 횟수(3회)를 초과했습니다."),
 	INTAKE_INVALID_STATUS_TRANSITION(HttpStatus.BAD_REQUEST, "INTAKE_INVALID_STATUS_TRANSITION", "현재 상태에서 요청한 상태로 변경할 수 없습니다."),
+	PRN_SAFETY_GUARD_TRIGGERED(HttpStatus.CONFLICT, "PRN_SAFETY_GUARD_TRIGGERED", "PRN 최소 복용 간격 또는 1일 최대 횟수를 초과했습니다."),
+	PRN_INTAKE_LOG_NOT_FOUND(HttpStatus.NOT_FOUND, "PRN_INTAKE_LOG_NOT_FOUND", "필요시 복용 기록을 찾을 수 없습니다."),
 
 	// 알림 (Notification)
-	NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "알림 이력을 찾을 수 없습니다.");
+	NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "알림 이력을 찾을 수 없습니다."),
+
+	// 이상반응 (SymptomLog)
+	SYMPTOM_LOG_NOT_FOUND(HttpStatus.NOT_FOUND, "SYMPTOM_LOG_NOT_FOUND", "증상·이상반응 기록을 찾을 수 없습니다.");
 
 	private final HttpStatus status;
 	private final String code;
