@@ -1,5 +1,7 @@
 plugins {
 	java
+	jacoco
+	checkstyle
 	id("org.springframework.boot") version "4.1.2"
 	id("io.spring.dependency-management") version "1.1.7"
 }
@@ -61,4 +63,25 @@ tasks.withType<Test> {
 		showStandardStreams = false
 		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
 	}
+	finalizedBy(tasks.jacocoTestReport)
+}
+
+jacoco {
+	toolVersion = "0.8.14"
+}
+
+tasks.jacocoTestReport {
+	dependsOn(tasks.test)
+	reports {
+		xml.required.set(true)
+		html.required.set(true)
+		csv.required.set(false)
+	}
+}
+
+checkstyle {
+	toolVersion = "10.26.1"
+	configFile = file("config/checkstyle/checkstyle.xml")
+	isIgnoreFailures = false
+	maxWarnings = 0
 }

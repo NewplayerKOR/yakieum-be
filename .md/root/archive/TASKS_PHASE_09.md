@@ -164,3 +164,21 @@
       - 신규 빈 DB(`phillog_flyway_verify` 생성→검증→삭제): `flyway_schema_history: 1:SQL:true, 2:SQL:true`, `/actuator/health UP (db=UP, redis=UP)`, `/actuator/metrics`(HikariCP·SWR) & `/actuator/prometheus` 200 OK.
       - 기존 `phillog` DB: `flyway_schema_history: 1:BASELINE:true, 2:SQL:true`, `/actuator/health UP (db=UP, redis=UP)`, `/actuator/metrics` & `/actuator/prometheus` 200 OK, `:18080` 포트 해제 확인.
   - **미실행 사항**: 없음.
+
+
+- [x] `TASK-P09-QA-03` 프로덕션 멀티스테이지 `Dockerfile` 구축 및 GitHub Actions CI 커버리지(JaCoCo)·정적 분석 고도화
+  - **Phase**: Phase 09
+  - **담당**: QA / DevOps
+  - **우선순위**: P2
+  - **완료일**: 2026-11-19
+  - **목표**: 백엔드 애플리케이션의 경량·보안 컨테이너 배포 기반을 마련하고, CI 파이프라인에 테스트 커버리지 및 정적 분석 품질 게이트를 추가한다.
+  - **주요 구현 항목**:
+    1. 백엔드 멀티스테이지 `Dockerfile`(JDK 25 빌드 → JRE 25 non-root `app` 실행, `HEALTHCHECK`, `MaxRAMPercentage=75.0`·`SIGTERM` Graceful Shutdown 옵션 반영) 및 `.dockerignore` 작성.
+    2. `build.gradle.kts`에 JaCoCo(`0.8.14`, XML/HTML 리포트) 및 Checkstyle(`10.26.1`, `config/checkstyle/checkstyle.xml`) 추가, `.github/workflows/ci.yml`에 `./gradlew clean check jacocoTestReport --no-daemon`, 품질 리포트 아티팩트 업로드 및 `docker-build-verify` 잡 추가.
+  - **실제 결과**:
+    - `Dockerfile`, `.dockerignore`, `config/checkstyle/checkstyle.xml` 신설 및 `build.gradle.kts`, `.github/workflows/ci.yml` 갱신.
+    - Checkstyle 도입 시 검출된 미사용 import 8건(`MedicationService.java` 1건, 테스트 7건) 제거 및 `DrugSyncOrchestratorTest` 비동기 검증 레이스 컨디션 보완.
+  - **검증 범위 및 증거**:
+    - Gradle 품질 게이트: `.\gradlew.bat clean check jacocoTestReport --no-daemon` -> `BUILD SUCCESSFUL in 45s`, Checkstyle Main/Test 위반 0건, 전체 60개 테스트 클래스 / 279개 테스트 케이스 100% 통과, JaCoCo 커버리지(`INSTRUCTION 92.81%`, `LINE 91.93%`, `BRANCH 73.63%`, `METHOD 94.42%`, `CLASS 99.54%`) 확인.
+    - Docker 빌드·기동 검증: `docker build --tag phill-log-back:qa03-verify .` 성공, `prod` 프로파일 컨테이너 실행 시 `user=app`(non-root), `GET /api/health` `200 OK`, `GET /actuator/health` `UP (db=UP, redis=UP)` 확인 후 임시 컨테이너/이미지 정리 완료.
+  - **미실행 사항**: 없음.

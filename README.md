@@ -115,8 +115,11 @@ docker compose --env-file .env.example up -d
 # 프로젝트 빌드
 ./gradlew build
 
-# 단위 및 통합 테스트 실행 (H2 PostgreSQL 호환 모드 격리 실행)
-./gradlew test
+# 단위 및 통합 테스트 + 정적 분석(Checkstyle) + 커버리지(JaCoCo) 실행
+./gradlew clean check jacocoTestReport --no-daemon
+
+# 프로덕션 멀티스테이지 Docker 이미지 빌드
+docker build -t phill-log-back:latest .
 
 # 로컬 개발 서버 실행
 ./gradlew bootRun

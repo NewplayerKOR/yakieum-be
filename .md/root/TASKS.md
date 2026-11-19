@@ -27,14 +27,7 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P09-QA-03` 프로덕션 멀티스테이지 `Dockerfile` 구축 및 GitHub Actions CI 커버리지(JaCoCo)·정적 분석 고도화
-  - **Phase**: Phase 09 | **담당**: QA / DevOps | **우선순위**: P2
-  - **목표**: 백엔드 애플리케이션의 경량·보안 컨테이너 배포 기반을 마련하고, CI 파이프라인에 테스트 커버리지 및 정적 분석 품질 게이트를 추가한다.
-  - **주요 구현 항목**:
-    1. 백엔드 멀티스테이지 `Dockerfile`(JDK 25 빌드 → JRE 25 slim/distroless non-root 실행, `HEALTHCHECK`, JVM 메모리·Graceful Shutdown 옵션 반영) 및 `.dockerignore` 작성.
-    2. `.github/workflows/ci.yml`에 JaCoCo 테스트 커버리지 리포트 생성·아티팩트 업로드 및 정적 분석(Checkstyle 또는 SpotBugs) 검증 단계 추가.
-  - **완료 기준 (DoD)**:
-    - `docker build` 이미지 생성 및 컨테이너 기동(`/api/health` `200 OK`) 확인, `./gradlew clean check jacocoTestReport --no-daemon` 통과 및 CI 워크플로 검증 완료.
+(현재 대기 중인 QA / DevOps 작업 없음)
 
 ### [PM]
 
@@ -45,6 +38,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P09-QA-03` 프로덕션 멀티스테이지 `Dockerfile` 구축 및 GitHub Actions CI 커버리지(JaCoCo)·정적 분석 고도화 (완료일: 2026-11-19)
+  - 핵심 결과: JDK 25(`eclipse-temurin:25-jdk-noble`) 빌드 → JRE 25(`eclipse-temurin:25-jre-noble`) non-root(`app`) 실행·`HEALTHCHECK`(`/api/health`)·`MaxRAMPercentage=75.0`·`SIGTERM` Graceful Shutdown 기반 멀티스테이지 `Dockerfile` 및 `.dockerignore`를 구축함. `build.gradle.kts`에 JaCoCo(`0.8.14`, XML/HTML 리포트) 및 Checkstyle(`10.26.1`, `config/checkstyle/checkstyle.xml`)을 도입하고 미사용 import 8건 및 `DrugSyncOrchestratorTest` 비동기 레이스 컨디션을 정리했으며, `.github/workflows/ci.yml`에 `./gradlew clean check jacocoTestReport --no-daemon`, 리포트 아티팩트 업로드 및 `docker-build-verify` 잡을 반영함.
+  - 검증 범위: `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 60개 테스트 클래스 / 279개 테스트 케이스 100% 통과(Checkstyle 0건, JaCoCo Line `91.93%` / Instruction `92.81%` / Branch `73.63%`) 및 실제 `docker build`·컨테이너 기동(`user=app`, `prod` 프로파일 `/api/health` `200 OK`, `/actuator/health` DB/Redis `UP`) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
 
 - [x] `TASK-P09-QA-02` 운영 DB 마이그레이션(Flyway) 도입 및 Spring Boot Actuator · Micrometer 관측성 구축 (완료일: 2026-11-19)
   - 핵심 결과: `spring-boot-starter-flyway` + `flyway-database-postgresql` 도입 및 기준 스키마 `V1__init.sql`·`V2__add_drug_caches_pg_trgm_index.sql` 작성(`baseline-on-migrate: true`, `test` H2 비활성화). `spring-boot-starter-actuator` + `micrometer-registry-prometheus` 추가, `ActuatorSecurityProperties`·`SecurityConfig` 기반 `/actuator/health` 프로브 허용 및 `/actuator/metrics`·`/actuator/prometheus` 내부망 CIDR 전용 보안 경계 적용, `DrugSyncOrchestrator`에 식약처 OpenAPI 응답 지연(`phillog.mfds.api.duration`) 및 SWR 메트릭(`phillog.drug.swr.*`) 계측 및 `.env.example`·`README.md` 운영 가이드 반영 완료.
@@ -64,11 +62,6 @@
 - [x] `TASK-P09-DEV-04` 트랜잭션 커밋 후(`AFTER_COMMIT`) 외부 사이드이펙트 분리, 자정 배치 N+1 제거 및 DB 인덱스 최적화 (완료일: 2026-11-19, GitHub Issue #29)
   - 핵심 결과: `WebPushDispatchEvent`·`WebPushEventListener`, `RefreshTokenRevokeEvent`·`RefreshTokenEventListener`(`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`)를 도입하고 `IntakeLogService`·`IntakeNotificationBatchService`·`UserService`의 외부 Web Push 발송 및 Redis Refresh Token 폐기를 커밋 후 실행으로 전환함(`NotificationHistoryService.recordNotifications` `Propagation.REQUIRES_NEW` 적용). `WebPushNotificationService`의 만료 구독(`410 GONE`) 비활성화 Self-Invocation을 해소해 `PushSubscriptionService.deactivateSubscriptionsByIds`(`REQUIRES_NEW`) + `PushSubscriptionRepository.deactivateByIdIn`(`@Modifying` 벌크 `UPDATE`)으로 전환함. `IntakeNotificationBatchService.materializeDailyIntakeLogs`의 N+1 `existsBy` 호출을 `IntakeLogRepository.findExistingScheduleDateKeysByScheduledDateIn` 단일 배치 조회 + 메모리 `Set` 필터링 및 `hibernate.jdbc.batch_size: 50`으로 최적화하고, `IntakeLog`에 `idx_intake_logs_checked_by_user_id` 인덱스 추가 및 `drug_caches.item_name`용 PostgreSQL `pg_trgm` GIN 인덱스 SQL 스크립트(`src/main/resources/db/postgres/drug_caches_pg_trgm_index.sql`)를 반영함.
   - 검증 범위: `Phase09AfterCommitAndBatchOptimizationIntegrationTest` 신설 및 기존 단위 테스트 4종(`IntakeLogServiceTest`, `IntakeNotificationBatchServiceTest`, `UserServiceTest`, `WebPushNotificationServiceTest`) 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 55개 테스트 클래스 / 263개 테스트 케이스 100% 통과(통과 263, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
-
-- [x] `TASK-P09-DEV-03` 의약품 동기화(`DrugService`) 트랜잭션 분리·책임 분해, SWR 동시성 제어 및 공용 `JsonMapper` 빈 통일 (완료일: 2026-11-19, GitHub Issue #27)
-  - 핵심 결과: `DrugService`(1,397줄)를 `DrugSearchCacheService`(Redis 검색 캐시 + Spring 공용 `JsonMapper` 빈 주입), `DrugSyncOrchestrator`(Tier 1~3 외부 병렬 HTTP I/O·SWR 전담, 트랜잭션 없음), `DrugCachePersistenceService`(짧은 `@Transactional` 조회·Upsert 전담), 경량 파사드 `DrugService`(트랜잭션 없음)로 분해하고, `MedicationService.createMedication`/`checkDurSafety`에 `Propagation.NOT_SUPPORTED`를 적용해 외부 식약처 API 호출 중 `HikariCP` DB 커넥션 장기 점유를 해소함. `DrugConfig`(`drugSwrExecutor`, `@PreDestroy` 20초 Graceful Shutdown) + `DrugSwrProperties` + `Semaphore`(기본 상한 8, fail-fast shedding)로 SWR 가상 스레드 생명주기 및 동시성 제어를 전환함.
-  - 검증 범위: `DrugSearchCacheServiceTest`, `DrugSyncOrchestratorTest`, `Phase09DrugTransactionSwrIntegrationTest` 신설 및 `DrugServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 54개 테스트 클래스 / 258개 테스트 케이스 100% 통과(통과 258, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
 
 ---

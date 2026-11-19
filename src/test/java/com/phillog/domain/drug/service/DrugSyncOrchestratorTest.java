@@ -129,12 +129,15 @@ class DrugSyncOrchestratorTest {
 		assertThat(orchestrator.availableSwrPermits()).isEqualTo(2);
 		assertThat(orchestrator.isSwrInFlight("SEQ_1")).isFalse();
 		assertThat(orchestrator.isSwrInFlight("SEQ_2")).isFalse();
+		verify(persistenceService, times(2)).persistSwrRefreshResult(
+				any(), eq(false), eq(true), eq(Optional.empty()), eq(Optional.empty()), any(), eq(null)
+		);
 
 		// 슬롯 복구 후 3번째 품목 재트리거 시 정상 실행
 		orchestrator.triggerBackgroundSwrRefresh("SEQ_3", false, true);
 		assertThat(thirdDoneLatch.await(2, TimeUnit.SECONDS)).isTrue();
 		verify(mfdsDurClient, times(1)).fetchSafetyBundleByItemSeq("SEQ_3");
-		verify(persistenceService, times(2)).persistSwrRefreshResult(
+		verify(persistenceService, org.mockito.Mockito.timeout(2000).times(3)).persistSwrRefreshResult(
 				any(), eq(false), eq(true), eq(Optional.empty()), eq(Optional.empty()), any(), eq(null)
 		);
 	}
