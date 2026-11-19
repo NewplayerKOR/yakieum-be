@@ -27,15 +27,6 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P09-QA-01` Phase 09 방해 금지 시간·인앱 알림 이력함·가족 전체 오늘 대시보드 통합 E2E QA 검증
-  - **Phase**: Phase 09 | **담당**: QA / DevOps | **우선순위**: P1
-  - **목표**: `TASK-P09-DEV-01`~`DEV-02` 구현물을 `SRS.md` v1.5.0 및 `API_SPEC.md` v1.5.0 계약과 대조하고 전체 회귀 및 실 DB(`ddl-auto: update`) 호환성을 검증한다.
-  - **주요 검증 항목**:
-    1. `GET`/`PATCH /api/v1/notifications/preferences` 자정 경계(`22:00`~`07:00`)·주간 구간 방해 금지 시간 판정, Web Push 억제 + 인앱 `NotificationLog` 보존, 유형별 토글 차단 검증.
-    2. `GET /api/v1/notifications`, `PATCH .../read`(타인 `404`, 기 읽음 멱등 `200`), `PATCH .../read-all`, 30일 경과 정리 로직 및 `DELETE /api/v1/users/me` 회원탈퇴 시 `notification_logs` FK 안전 삭제 검증.
-    3. `GET /api/v1/dashboard/today` 다중 프로필(소유+`CAREGIVER_EDITOR`+`VIEWER`, 미수락/회수 제외) 집계·정렬·`nextPendingTime`·`lowStockMedicationCount`·`unreadNotificationCount` E2E 검증.
-    4. `./gradlew clean test check` 전체 회귀 통과 및 로컬 PostgreSQL 18 `ddl-auto: update` 무손실 기동·스모크 검증 후 `FEATURES.md` 갱신.
-
 - [ ] `TASK-P09-QA-02` 운영 DB 마이그레이션(Flyway) 도입 및 Spring Boot Actuator · Micrometer 관측성 구축
   - **Phase**: Phase 09 | **담당**: QA / DevOps | **우선순위**: P2
   - **목표**: `prod` 프로파일의 `ddl-auto: validate` 운영 배포를 안전하게 자동화하고, DB/Redis 헬스체크 및 핵심 성능 메트릭 관측 체계를 구축한다.
@@ -65,6 +56,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P09-QA-01` Phase 09 방해 금지 시간·인앱 알림 이력함·가족 전체 오늘 대시보드 통합 E2E QA 검증 (완료일: 2026-11-19)
+  - 핵심 결과: `SRS.md`/`API_SPEC.md` v1.5.0 계약 대조 및 독립 QA E2E 통합 테스트 `Phase09QaEndToEndVerificationTest`(주간 방해 금지 경계·비-KST 타임존·`pushEnabled=false`·미복용 AND 조건, `CAREGIVER_TAKEN_ALERT`×인앱 이력함 `size=50` 상한×대시보드 `unreadNotificationCount` 연동, 대시보드 과거/당일 경계·`nextPendingTime`·회원탈퇴 타인 알림 격리) 신설 완료. 로컬 PostgreSQL 18(`ddl-auto: update`) + Redis 라이브 스모크에서 `users` 신규 7개 컬럼·`notification_logs` 인덱스·`drug_caches_pg_trgm_index.sql` GIN 인덱스 2종·CORS·회원탈퇴 FK 삭제 및 구 Access Token `401` 차단을 검증하고 `FEATURES.md`를 갱신함.
+  - 검증 범위: 제품 코드(`src/main/java`) 무변경 상태에서 `.\gradlew.bat clean test check --no-daemon` 전체 59개 테스트 클래스 / 275개 테스트 케이스 100% 통과(통과 275, 실패 0, 오류 0, 건너뜀 0) 및 실 PostgreSQL 18 + Redis 라이브 스모크 통과 확인.
+  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
+
 - [x] `TASK-P09-DEV-05` 보안·인증 고도화 — 환경변수 기반 CORS 설정, 비밀번호 변경/로그아웃 Access Token 즉시 무효화 및 핵심 API Rate Limiting (완료일: 2026-11-19, GitHub Issue #31)
   - 핵심 결과: `CorsProperties`·`SecurityConfig`에 `CORS_ALLOWED_ORIGINS` 기반 `CorsConfigurationSource`(`allowCredentials = true`, 허용 메서드·헤더·노출 헤더, `OPTIONS /**` 허용)를 등록하고 `.env.example` 및 `application.yaml`을 갱신함. `JwtTokenProvider`에 단조 증가 밀리초 발급 클레임(`iat_ms`)을 추가하고, `TokenRevocationService`(`user:token-valid-after:{userId}`, Redis 장애 시 Fail-Open 기본·`TOKEN_REVOCATION_FAIL_OPEN` 전환 가능) 및 `JwtAuthenticationFilter` 검증을 연동해 로그아웃(`AuthService.logout`)·비밀번호 변경·회원탈퇴(`RefreshTokenEventListener` `AFTER_COMMIT`) 직후 구 Access Token을 즉시 `401` 차단하도록 구현함(`prod` 프로파일 Access Token 기본 만료 30분 단축). `RedisRateLimiter`·`RateLimitFilter`를 추가해 `/api/v1/auth/login`, `/api/v1/auth/signup`(IP별), `/api/v1/drugs/search`(인증 계정 `userId`별) 한도 초과 시 `429 Too Many Requests` + `Retry-After`·`X-RateLimit-*` 헤더 및 표준 `ApiResponse`를 반환하도록 완료함.
   - 검증 범위: `TokenRevocationServiceTest`, `RedisRateLimiterTest`, `Phase09SecurityHardeningIntegrationTest` 신설 및 `AuthServiceTest` 갱신 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 58개 테스트 클래스 / 272개 테스트 케이스 100% 통과(통과 272, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
@@ -83,11 +79,6 @@
 - [x] `TASK-P09-DEV-02` 가족 전체 오늘 복약 대시보드 통합 API(`F7`: `GET /api/v1/dashboard/today`) 구현 (완료일: 2026-11-19, GitHub Issue #25)
   - 핵심 결과: `DashboardController`, `DashboardService`, `DashboardTodayResponse`, `DashboardProfileSummaryResponse` 및 N+1 방지 일괄 조회 쿼리(`IntakeLogRepository`, `IntakeScheduleRepository`, `MedicationRepository`)를 구현함. 소유(`OWNER`)·공유 수락(`ACCEPTED`) 전체 프로필 정렬(`SELF` 소유 우선 → 기타 소유 `id` 오름차순 → 공유 `profile.id` 오름차순), `PENDING`/`REVOKED` 제외, 일괄 On-Demand 당일 `IntakeLog` 보정, 프로필별 상태 건수·`adherenceRate`·`nextPendingTime`·`lowStockMedicationCount`(잔여 3회분 이하 활성 약물) 및 최상위 합산(`totalProfiles`, `totalPendingCount`, `totalMissedCount`, `unreadNotificationCount`)을 단일 요청으로 집계 반환하도록 완료함.
   - 검증 범위: `DashboardServiceTest`, `DashboardControllerTest`, `Phase09DashboardIntegrationTest` 신설 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 51개 테스트 클래스 / 249개 테스트 케이스 100% 통과(통과 249, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
-
-- [x] `TASK-P09-DEV-01` 알림 세부 수신 설정·방해 금지 시간(`F8`) 및 인앱 알림 이력함(`F6`: `NotificationLog` 저장·조회·읽음·30일 정리 스케줄러·회원탈퇴 연동) 구현 (완료일: 2026-11-19, GitHub Issue #23)
-  - 핵심 결과: `ErrorCode.NOTIFICATION_NOT_FOUND`(총 26개)를 추가하고, `User` 엔티티에 `@ColumnDefault` 기반 방해 금지 시간·4종 알림 유형 토글 필드와 `GET`/`PATCH /api/v1/notifications/preferences`를 구현함. `NotificationLog`(`notification_logs`)·`NotificationType`·`NotificationLogRepository`·`NotificationPreferenceService`·`NotificationHistoryService` 및 `GET /api/v1/notifications`, `PATCH .../read`(타인/미존재 `404`, 기 읽음 멱등 `200`), `PATCH .../read-all`을 구현하고, `WebPushNotificationService` 유형 토글 차단·`User.timezone` 기반 방해 금지 시간(자정 경계/주간) Web Push 억제 + 인앱 이력 적재, `03:00 KST` 30일 정리 스케줄러 및 `UserService.withdrawMe()` 연쇄 삭제 연동을 완료함.
-  - 검증 범위: `NotificationPreferenceAndHistoryServiceTest`, `Phase09NotificationPreferenceHistoryIntegrationTest` 신설 및 기존 단위·슬라이스·통합 테스트 보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 48개 테스트 클래스 / 241개 테스트 케이스 100% 통과(통과 241, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_09.md](archive/TASKS_PHASE_09.md)
 
 ---

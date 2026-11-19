@@ -118,3 +118,26 @@
     - `TokenRevocationServiceTest`, `RedisRateLimiterTest`, `Phase09SecurityHardeningIntegrationTest` 신설 및 `AuthServiceTest` 갱신.
     - `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 58개 테스트 클래스 / 272개 테스트 케이스 100% 통과(통과 272, 실패 0, 오류 0, 건너뜀 0) 및 수정/신규 파일 전체 UTF-8 무결성(U+FFFD 0건, CJK 0건) 검증 완료.
   - **미실행 사항**: 없음.
+
+
+- [x] `TASK-P09-QA-01` Phase 09 방해 금지 시간·인앱 알림 이력함·가족 전체 오늘 대시보드 통합 E2E QA 검증
+  - **Phase**: Phase 09
+  - **담당**: QA / DevOps
+  - **우선순위**: P1
+  - **완료일**: 2026-11-19
+  - **목표**: `TASK-P09-DEV-01`~`DEV-05` 구현물을 `SRS.md` v1.5.0 및 `API_SPEC.md` v1.5.0 계약과 대조하고 전체 회귀 및 실 DB(`ddl-auto: update`) 호환성을 검증한다.
+  - **주요 검증 항목**:
+    1. `GET`/`PATCH /api/v1/notifications/preferences` 자정 경계(`22:00`~`07:00`)·주간 구간(`13:00`~`15:00`)·경계 시각(`start` 포함/`end` 미포함)·비-KST 타임존(`America/New_York`) 방해 금지 시간 판정, Web Push 억제 + 인앱 `NotificationLog` 보존, `pushEnabled=false` 전면 차단 및 유형별 토글(`ProfileShare.receiveMissedAlert` AND 조건 포함) 검증.
+    2. `GET /api/v1/notifications`(`unreadOnly`, `size` 최대 50 상한 클램핑), `PATCH .../read`(타인/미존재 `404 NOTIFICATION_NOT_FOUND`, 기 읽음 멱등 `200`), `PATCH .../read-all`(타인 알림 미영향), 30일 경과 정리 로직 및 `DELETE /api/v1/users/me` 회원탈퇴 시 `notification_logs` FK 안전 삭제·타인 알림 보존 검증.
+    3. `GET /api/v1/dashboard/today` 다중 프로필(소유+`CAREGIVER_EDITOR`+`VIEWER`, 미수락/회수 제외) 정렬·집계·과거/당일 On-Demand 경계·`nextPendingTime`·`lowStockMedicationCount`·`unreadNotificationCount` 실시간 연동 E2E 검증.
+    4. `./gradlew clean test check` 전체 회귀 통과 및 로컬 PostgreSQL 18 `ddl-auto: update`·`drug_caches_pg_trgm_index.sql`·Redis 연동 무손실 기동·스모크 검증 후 `FEATURES.md` 갱신.
+  - **실제 결과**:
+    - 독립 QA 통합 테스트 `src/test/java/com/phillog/domain/notification/Phase09QaEndToEndVerificationTest.java`(QA-1~QA-3, 3개 교차 E2E 시나리오) 신설.
+    - 제품 코드(`src/main/java`) 변경 0건 상태에서 `.\gradlew.bat clean test check --no-daemon` 전체 59개 테스트 클래스 / 275개 테스트 케이스 100% 통과 확인.
+    - 로컬 PostgreSQL 18 + Redis 컨테이너 대상 실서버(`--server.port=18080`, `local` 프로파일, `ddl-auto: update`) 무손실 기동 및 라이브 스모크 통과: `users` 신규 7개 컬럼·`notification_logs` 테이블 및 인덱스 3종·`idx_intake_logs_checked_by_user_id` 확인, `drug_caches_pg_trgm_index.sql` 멱등 적용 및 GIN 인덱스 2종 확인, 알림 설정·`CAREGIVER_TAKEN_ALERT`·대시보드·단건/일괄 읽음·CORS preflight(`http://localhost:3000`)·회원탈퇴 FK 삭제 및 구 Access Token 즉시 `401` 차단 확인 완료.
+    - `.md/root/FEATURES.md`, `.md/root/TASKS.md`, `.md/root/archive/TASKS_PHASE_09.md` 최신 상태 반영 완료.
+  - **검증 범위 및 증거**:
+    - Gradle 전체 회귀: `.\gradlew.bat clean test check --no-daemon` -> `BUILD SUCCESSFUL in 44s`, JUnit XML 집계 `classes=59 tests=275 failures=0 errors=0 skipped=0`.
+    - 실 DB/Redis 스모크: `p09_live_smoke.ps1` -> `ALL PHASE 09 LIVE SMOKE CHECKS PASSED!` (exit code `0`, 임시 테스트 데이터 정리 및 `:18080` 포트 해제 확인).
+    - 제품 코드 무변경 확인(`git diff ce7704b -- src/main/java` 0건) 및 수정 문서 UTF-8/CJK=0/FFFD=0 검증 완료.
+  - **미실행 사항**: 없음 (`TASK-P09-PM-02` 최종 검수 및 `TASK-P09-QA-02`~`QA-03` 후속 인프라 작업 진행 가능).
