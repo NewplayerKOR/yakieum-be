@@ -1,6 +1,8 @@
 package com.phillog.domain.symptom.repository;
 
 import com.phillog.domain.symptom.entity.SymptomLog;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -33,6 +35,22 @@ public interface SymptomLogRepository extends JpaRepository<SymptomLog, Long>, J
 	Optional<SymptomLog> findWithDetailsByIdAndProfileId(
 			@Param("symptomLogId") Long symptomLogId,
 			@Param("profileId") Long profileId
+	);
+
+	@Query("""
+			SELECT s
+			FROM SymptomLog s
+			LEFT JOIN FETCH s.medication m
+			WHERE s.profile.id = :profileId
+			  AND s.occurredAt >= :startInclusive
+			  AND s.occurredAt < :endExclusive
+			ORDER BY s.occurredAt DESC, s.id DESC
+			""")
+	List<SymptomLog> findRecentWithMedicationByProfileIdAndOccurredAtRange(
+			@Param("profileId") Long profileId,
+			@Param("startInclusive") OffsetDateTime startInclusive,
+			@Param("endExclusive") OffsetDateTime endExclusive,
+			Pageable pageable
 	);
 
 	void deleteByProfileId(Long profileId);
