@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.7.0
+- **문서 버전**: v1.8.0
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -751,6 +751,20 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - `VIEWER` 이상 권한자가 `startDate`·`endDate`(필수, `startDate <= endDate`, 최대 `366`일 초과 시 `400 COMMON_INVALID_INPUT`), `format`(`csv` | `json`, 기본 `csv`), `includePrn`(기본 `true`), `bom`(CSV 전용, 기본 `true`) 파라미터로 정기 및 PRN 복약 이력을 다운로드한다.
    - `format=csv` 응답은 `Content-Type: text/csv; charset=UTF-8`, `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.csv"` 헤더를 설정하며, `bom=true` 시 UTF-8 BOM(`\uFEFF`)을 선두에 포함해 Excel 한글 깨짐을 방지하고, 수식 주입 문자(`=`, `+`, `-`, `@`, `\t`, `\r`)로 시작하는 텍스트 셀은 선두 `'` 이스케이프 및 RFC 4180 따옴표 규칙으로 CSV Injection을 방어한다.
    - `format=json` 응답은 `Content-Type: application/json; charset=UTF-8` 및 `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.json"` 헤더와 함께 표준 `ApiResponse<IntakeExportResponse>` 형식으로 반환한다.
+
+### 5.14 외부 연동 및 계정 복구 확장 규칙 (Phase 12 확정)
+1. **DB 스키마 무변경 및 `Mock`/Real 어댑터 분리 원칙**:
+   - Phase 12(`F9`, `F11`, `F5`)는 신규 DB 테이블이나 Flyway 마이그레이션 없이 Redis 및 외부 어댑터 기반으로 구현한다.
+   - 기존 `MockWebPushSender` / `VapidWebPushSender` 패턴과 동일하게, 낱알 식별(`PillIdentificationClient`), 비밀번호 재설정 메일(`PasswordResetMailSender`), 처방전 OCR(`PrescriptionOcrClient`) 모두 외부 API 키·SMTP 미설정 또는 `local`/`test` 프로파일에서 100% 자동화 검증이 가능한 `Mock` 어댑터를 기본 제공하고 환경변수 활성화 시 실연동 어댑터로 전환한다.
+2. **식약처 낱알 식별 검색 (`GET /api/v1/drugs/identify`, F9)**:
+   - 인증 사용자가 `shape`(모양), `color`(색상), `printFront`(앞면 각인), `printBack`(뒷면 각인) 중 최소 1개 이상 조건을 전달하면(모두 비어 있으면 `400 COMMON_INVALID_INPUT`) 식약처 낱알식별정보 OpenAPI(`MdcinGrnIdntfcInfoService01`, 또는 `Mock` 어댑터)로 후보 의약품 목록을 페이지네이션(`size` 최대 50) 반환한다.
+   - 동일 질의 결과는 Redis 6시간 캐시(Fail-Open)로 외부 호출을 절감하며, 외부 장애 시 `502 DRUG_EXTERNAL_API_ERROR`를 반환한다.
+3. **이메일 기반 비밀번호 찾기·재설정 (`POST /api/v1/auth/password-reset/request`, `confirm`, F11)**:
+   - `request`: 계정 열거 공격(Account Enumeration) 방지를 위해 미가입 이메일이나 소셜 전용(`KAKAO`/`GOOGLE`) 계정 요청에도 항상 동일한 `200 OK` 메시지를 반환한다. 실제 `LOCAL` 회원인 경우에만 `SecureRandom` 기반 1회용 토큰을 Redis(`auth:password-reset:{token}`, TTL 15분)에 저장하고 `PasswordResetMailSender`로 발송한다. IP별 `RateLimitFilter`(`429 COMMON_TOO_MANY_REQUESTS`)를 적용한다.
+   - `confirm`: Redis 토큰 검증 실패·만료·재사용 시 `400 AUTH_PASSWORD_RESET_TOKEN_INVALID`를 반환한다. 유효 시 `BCrypt`로 새 비밀번호(`8`~`100`자)를 갱신하고 Redis 토큰을 즉시 삭제한 뒤 `RefreshTokenRevokeEvent`(`AFTER_COMMIT`)를 발행해 기존 Refresh/Access Token을 즉시 무효화한다.
+4. **처방전·약봉투 OCR 초안 생성 (`POST /api/v1/profiles/{profileId}/medications/ocr-draft`, F5)**:
+   - `EDITOR` 이상 권한자가 `multipart/form-data`로 이미지(`image/jpeg`, `image/png`, `image/webp`, 최대 `10MB`; 위반 시 `400 OCR_INVALID_IMAGE`)를 업로드하면, 디스크·DB에 이미지를 영구 저장하지 않고 메모리에서 `PrescriptionOcrClient`로 추출 직후 즉시 폐기한다(개인정보 무저장 원칙).
+   - 추출된 약품 후보마다 기존 `DrugService.searchDrugs`로 식약처 매칭(`matchedDrug`)을 수행하고, 매칭된 `itemSeq` 목록에 대해 기존 `MedicationService.checkDurSafety`를 자동 실행해 `durCheck` 결과와 함께 등록 초안(`PrescriptionOcrDraftResponse`)을 반환한다. 외부 Vision/OCR 장애 시 `502 OCR_EXTERNAL_API_ERROR`를 반환한다.
 
 ---
 

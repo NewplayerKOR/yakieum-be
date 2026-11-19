@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v1.7.0 (Phase 11 병원·약국용 복약 요약 리포트 · 복약 스트릭/취약 시간대 인사이트 · CSV/JSON 백업 내보내기 포함)
+- **문서 버전**: v1.8.0 (Phase 12 식약처 낱알 식별 검색 · 이메일 비밀번호 찾기/재설정 · 처방전·약봉투 OCR 초안 생성 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~11 전체 **60개 엔드포인트**, **30개 표준 `ErrorCode`** 및 Phase 11 신규 사양(병원·약국 제출용 통합 복약 요약 리포트 `GET .../reports/medical-summary`, 복약 스트릭·취약 시간대 패턴 인사이트 `GET .../statistics/insights`, 복약 이력 CSV/JSON 백업 내보내기 `GET .../intake-logs/export` — DB 스키마 무변경, UTF-8 BOM·CSV Injection 6종 방어·RFC 4180 포함)은 백엔드 구현(`TASK-P11-DEV-01`~`DEV-02`) 및 독립 QA·실서버 스모크 검증(`TASK-P11-QA-01`, 전체 70개 클래스 / 315개 테스트 통과, Checkstyle 0건, JaCoCo Line 92.18%)이 완료되어 서버에 반영된 상태다 (`TASK-P11-PM-02` 최종 검수 완료).
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~11 전체 **60개 엔드포인트** 및 **30개 표준 `ErrorCode`**는 백엔드 구현 및 독립 QA·실서버 스모크 검증(`70개 클래스 / 315개 테스트 통과`, Checkstyle 0건, JaCoCo Line 92.18%)이 완료되어 서버에 반영된 상태다. **Phase 12 신규 사양(4개 엔드포인트: `GET /api/v1/drugs/identify`, `POST /api/v1/auth/password-reset/request`, `POST /api/v1/auth/password-reset/confirm`, `POST /api/v1/profiles/{profileId}/medications/ocr-draft` 및 신규 에러 코드 3종 포함 총 64개 엔드포인트·33개 `ErrorCode`)은 `TASK-P12-PM-01`에서 사전 확정된 계약 명세이며, `TASK-P12-DEV-01`~`DEV-03` 및 `TASK-P12-QA-01` 구현·검증 예정**이다.
 
 ---
 
@@ -107,6 +107,9 @@
 | **복약기록** | `PRN_SAFETY_GUARD_TRIGGERED` | `409 Conflict` | PRN 최소 복용 간격 또는 1일 최대 횟수를 초과했습니다. | (Phase 10 신규) 최소 간격 미경과 또는 1일 최대 횟수 초과 상태에서 `force = false` 요청 |
 | **복약기록** | `PRN_INTAKE_LOG_NOT_FOUND` | `404 Not Found` | 필요시 복용 기록을 찾을 수 없습니다. | (Phase 10 신규) 해당 프로필 내 `prnLogId` 미존재 |
 | **이상반응** | `SYMPTOM_LOG_NOT_FOUND` | `404 Not Found` | 증상·이상반응 기록을 찾을 수 없습니다. | (Phase 10 신규) 해당 프로필 내 `symptomLogId` 미존재 |
+| **인증/회원** | `AUTH_PASSWORD_RESET_TOKEN_INVALID` | `400 Bad Request` | 비밀번호 재설정 토큰이 유효하지 않거나 만료되었습니다. | (Phase 12 신규) 미존재·만료·이미 사용된 비밀번호 재설정 토큰으로 변경 시도 |
+| **OCR** | `OCR_INVALID_IMAGE` | `400 Bad Request` | 지원하지 않는 이미지 형식이거나 파일 크기가 제한(10MB)을 초과했습니다. | (Phase 12 신규) 빈 파일, 비허용 MIME(`jpeg`/`png`/`webp` 외), 10MB 초과 업로드 |
+| **OCR** | `OCR_EXTERNAL_API_ERROR` | `502 Bad Gateway` | 외부 처방전 OCR 분석 서버 연동에 실패했습니다. | (Phase 12 신규) 외부 Vision/OCR API 타임아웃 또는 장애 |
 
 > **보안 필터 응답 안내 (Phase 09 `DEV-05` 반영)**:
 > - **Access Token 즉시 무효화**: 로그아웃, 비밀번호 변경, 회원탈퇴 직후 기존에 발급된 Access Token으로 보호 API를 호출하면 만료 전이라도 즉시 `401 AUTH_UNAUTHORIZED`가 반환된다.
@@ -125,6 +128,8 @@
 | **Auth** | `POST` | `/api/v1/auth/oauth2/{provider}` | Public | 카카오/구글 OAuth2 인가 코드 교환 로그인 |
 | **Auth** | `POST` | `/api/v1/auth/refresh` | Public(Cookie) | Refresh Token 쿠키 기반 토큰 재발급 |
 | **Auth** | `POST` | `/api/v1/auth/logout` | Authenticated | 로그아웃 및 Refresh Token 폐기 |
+| **Auth** | `POST` | `/api/v1/auth/password-reset/request` | Public | (Phase 12 신규) 이메일 비밀번호 재설정 요청 (계정 열거 방지·IP Rate Limit) |
+| **Auth** | `POST` | `/api/v1/auth/password-reset/confirm` | Public | (Phase 12 신규) 1회용 토큰 검증 및 새 비밀번호 확정 (기존 세션 즉시 무효화) |
 | **User** | `GET` | `/api/v1/users/me` | Authenticated | 내 계정 정보 조회 |
 | **User** | `PATCH` | `/api/v1/users/me` | Authenticated | 내 계정 정보 및 전체 알림 설정 수정 |
 | **User** | `PATCH` | `/api/v1/users/me/password` | Authenticated | (Phase 08 신규) `LOCAL` 계정 비밀번호 변경 |
@@ -141,7 +146,9 @@
 | **Share** | `DELETE` | `/api/v1/profiles/{profileId}/shares/{shareId}` | `OWNER` / 본인 | 공유 권한 회수(소유자) 또는 공유 나가기(공유자) |
 | **Drug** | `GET` | `/api/v1/drugs/search` | Authenticated | 식약처 허가정보(전문의약품·일반의약품) + e약은요 통합 검색 및 캐싱 |
 | **Drug** | `GET` | `/api/v1/drugs/{itemSeq}` | Authenticated | 의약품 상세 조회 (DUR·임부금기·병용금기·상담 문구 포함 `warnings`) |
+| **Drug** | `GET` | `/api/v1/drugs/identify` | Authenticated | (Phase 12 신규) 식약처 낱알 식별(모양·색상·각인) 검색 및 Redis 캐싱 |
 | **Medication** | `POST` | `/api/v1/profiles/{profileId}/medications` | `EDITOR` 이상 | 프로필별 복용 약물 등록 (공공데이터 연동 또는 수기) |
+| **Medication** | `POST` | `/api/v1/profiles/{profileId}/medications/ocr-draft` | `EDITOR` 이상 | (Phase 12 신규) 처방전·약봉투 이미지 OCR 초안 생성 + 식약처 매칭·DUR 사전 점검 |
 | **Medication** | `POST` | `/api/v1/profiles/{profileId}/medications/dur-check` | `VIEWER` 이상 | (Phase 05 신규) 다건 약물 등록 전 DUR·병용금기·효능군중복 일괄 사전 체크 |
 | **Medication** | `GET` | `/api/v1/profiles/{profileId}/medications` | `VIEWER` 이상 | 프로필별 복용 약물 목록 조회 (`activeOnly`, `groupName` 필터 및 `warnings` 포함) |
 | **Medication** | `GET` | `/api/v1/profiles/{profileId}/medications/groups` | `VIEWER` 이상 | (Phase 06 신규) 프로필별 사용 중인 고유 약물 그룹명 목록 조회 |
@@ -1797,3 +1804,128 @@
     - `Content-Type: application/json; charset=UTF-8`
     - `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.json"`
     - 표준 `ApiResponse<IntakeExportResponse>` (`profileId`, `startDate`, `endDate`, `includePrn`, `totalCount`, `items[]`) 반환.
+
+---
+
+## 14. Pill Identification · Password Reset · Prescription OCR API (Phase 12 신규)
+
+### 14.1 (Phase 12 신규) 식약처 낱알 식별 검색 (`GET /api/v1/drugs/identify`)
+- **권한**: Authenticated
+- **Query Parameters**:
+  - `shape` (`String`, 선택, 예: `원형`, `타원형`)
+  - `color` (`String`, 선택, 예: `하양`, `노랑`)
+  - `printFront` (`String`, 선택, 앞면 각인 문자 예: `TY`)
+  - `printBack` (`String`, 선택, 뒷면 각인 문자)
+  - `page` (`int`, 선택, 기본 `0`), `size` (`int`, 선택, 기본 `20`, 최대 `50`)
+  - **필수 제약**: `shape`, `color`, `printFront`, `printBack` 중 최소 1개 이상 non-blank 입력 필수 (모두 비어 있으면 `400 COMMON_INVALID_INPUT`).
+- **동작**: Redis 6시간 캐시 조회(Fail-Open) → 미캐시 시 식약처 낱알식별정보 OpenAPI(`MdcinGrnIdntfcInfoService01`, 키 미설정/로컬·테스트 시 `MockPillIdentificationClient`) 호출. 외부 장애 시 `502 DRUG_EXTERNAL_API_ERROR`.
+- **Response (`200 OK`)**: `PageResponse<PillIdentifyItemResponse>`
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "낱알 식별 검색을 완료했습니다.",
+  "data": {
+    "content": [
+      {
+        "itemSeq": "202106092",
+        "itemName": "타이레놀정500밀리그람(아세트아미노펜)",
+        "entpName": "한국존슨앤드존슨판매(유)",
+        "drugShape": "장방형",
+        "colorClass1": "하양",
+        "colorClass2": null,
+        "printFront": "TYLENOL",
+        "printBack": "500",
+        "chart": "흰색의 장방형 필름코팅정제",
+        "className": "해열.진통.소염제",
+        "itemImageUrl": "https://nedrug.mfds.go.kr/pbp/cmn/itemImageDownload/..."
+      }
+    ],
+    "page": 0,
+    "size": 20,
+    "totalElements": 1,
+    "totalPages": 1,
+    "hasNext": false
+  },
+  "timestamp": "2026-11-19T21:30:00+09:00"
+}
+```
+
+### 14.2 (Phase 12 신규) 이메일 비밀번호 재설정 요청 (`POST /api/v1/auth/password-reset/request`)
+- **권한**: Public (IP별 Rate Limiting `429 COMMON_TOO_MANY_REQUESTS` 적용)
+- **Request Body**:
+```json
+{
+  "email": "user@example.com"
+}
+```
+- **동작**:
+  - 계정 열거 공격 방지를 위해 미가입 이메일 또는 소셜 전용(`KAKAO`/`GOOGLE`) 계정이더라도 항상 동일하게 `200 OK`를 반환한다.
+  - 실제 `LOCAL` 회원인 경우에만 `SecureRandom` 1회용 토큰을 Redis(`auth:password-reset:{token}`, TTL 15분)에 저장하고 `PasswordResetMailSender`(`Mock`/`SMTP`)로 발송한다.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "입력하신 이메일로 비밀번호 재설정 안내를 발송했습니다.",
+  "data": null,
+  "timestamp": "2026-11-19T21:30:00+09:00"
+}
+```
+
+### 14.3 (Phase 12 신규) 이메일 비밀번호 재설정 확정 (`POST /api/v1/auth/password-reset/confirm`)
+- **권한**: Public
+- **Request Body**:
+```json
+{
+  "token": "a1b2c3d4e5f6...",
+  "newPassword": "NewStrongPassword!123"
+}
+```
+- **동작**:
+  - Redis에 해당 토큰이 없거나 만료·기 사용 상태이면 `400 AUTH_PASSWORD_RESET_TOKEN_INVALID`.
+  - 유효 시 `newPassword`(`8`~`100`자)를 `BCrypt` 해시로 갱신, Redis 토큰 즉시 삭제(재사용 차단), `RefreshTokenRevokeEvent`(`AFTER_COMMIT`)로 기존 Refresh/Access Token 즉시 무효화.
+- **Response (`200 OK`)**: `"data": null`
+
+### 14.4 (Phase 12 신규) 처방전·약봉투 OCR 등록 초안 생성 (`POST /api/v1/profiles/{profileId}/medications/ocr-draft`)
+- **권한**: `EDITOR` 이상
+- **Request**: `Content-Type: multipart/form-data`
+  - `file` (`MultipartFile`, 필수): 허용 MIME `image/jpeg`, `image/png`, `image/webp`, 최대 `10MB` (위반 시 `400 OCR_INVALID_IMAGE`)
+- **동작**:
+  - 업로드 이미지는 디스크·DB에 저장하지 않고 메모리에서 `PrescriptionOcrClient`(`Mock`/외부 Vision 어댑터)로 추출 직후 폐기한다.
+  - 추출 항목마다 `DrugService` 식약처 매칭(`matchedDrug`) 및 매칭된 `itemSeq` 목록에 대한 `MedicationService.checkDurSafety`(`durCheck`)를 자동 수행하여 초안 반환. 외부 장애 시 `502 OCR_EXTERNAL_API_ERROR`.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "처방전·약봉투 OCR 초안을 생성했습니다.",
+  "data": {
+    "provider": "MOCK",
+    "items": [
+      {
+        "rawMedicationName": "타이레놀정 500mg",
+        "dosageAmount": 1.00,
+        "dosageUnit": "TABLET",
+        "dailyDoseCount": 3,
+        "durationDays": 3,
+        "suggestedTimeSlots": ["MORNING", "LUNCH", "DINNER"],
+        "confidence": 0.94,
+        "matchedDrug": {
+          "itemSeq": "202106092",
+          "itemName": "타이레놀정500밀리그람(아세트아미노펜)",
+          "entpName": "한국존슨앤드존슨판매(유)",
+          "etcOtcName": "일반의약품"
+        }
+      }
+    ],
+    "durCheck": {
+      "hasDangerWarning": false,
+      "consultationNotice": "현재 복용 중인 약물과의 주요 금기 충돌이 감지되지 않았습니다. 복용 전 담당 의사 또는 약사와 상담하세요.",
+      "conflicts": [],
+      "items": []
+    }
+  },
+  "timestamp": "2026-11-19T21:30:00+09:00"
+}
+```
