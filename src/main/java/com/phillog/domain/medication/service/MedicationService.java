@@ -22,7 +22,6 @@ import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;

@@ -20,7 +20,6 @@ import com.phillog.domain.profile.entity.Profile;
 import com.phillog.domain.profile.entity.ProfileShare;
 import com.phillog.domain.profile.entity.RelationshipType;
 import com.phillog.domain.profile.entity.ShareRole;
-import com.phillog.domain.profile.entity.ShareStatus;
 import com.phillog.domain.profile.repository.ProfileRepository;
 import com.phillog.domain.profile.repository.ProfileShareRepository;
 import com.phillog.domain.schedule.entity.IntakeSchedule;
