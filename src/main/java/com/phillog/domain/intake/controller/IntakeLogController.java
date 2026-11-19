@@ -1,6 +1,8 @@
 package com.phillog.domain.intake.controller;
 
 import com.phillog.domain.intake.dto.DailyIntakeChecklistResponse;
+import com.phillog.domain.intake.dto.IntakeBatchStatusUpdateRequest;
+import com.phillog.domain.intake.dto.IntakeBatchStatusUpdateResponse;
 import com.phillog.domain.intake.dto.IntakeSnoozeRequest;
 import com.phillog.domain.intake.dto.IntakeSnoozeResponse;
 import com.phillog.domain.intake.dto.IntakeStatusUpdateRequest;
@@ -71,6 +73,23 @@ public class IntakeLogController {
 				request
 		);
 		return ResponseEntity.ok(ApiResponse.ok("복약 상태가 변경되었습니다.", response));
+	}
+
+	/**
+	 * 다건 복약 상태 일괄 체크 및 취소 롤백 (PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status).
+	 */
+	@PatchMapping("/batch-status")
+	public ResponseEntity<ApiResponse<IntakeBatchStatusUpdateResponse>> batchUpdateIntakeStatus(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@Valid @RequestBody IntakeBatchStatusUpdateRequest request
+	) {
+		IntakeBatchStatusUpdateResponse response = intakeLogService.batchUpdateIntakeStatus(
+				principal.userId(),
+				profileId,
+				request
+		);
+		return ResponseEntity.ok(ApiResponse.ok("일괄 복약 상태가 변경되었습니다.", response));
 	}
 
 	/**

@@ -738,6 +738,186 @@ class Phase06GroupBundleBatchIntegrationTest {
 				.allSatisfy(item -> assertThat(item.getStatus()).isEqualTo(IntakeStatus.MISSED));
 	}
 
+	@Test
+	@DisplayName("TASK-P08-DEV-02: 일괄 복약 상태 체크(/intake-logs/batch-status) 멱등 건너뜀·수량 차감/복원·404 전체 롤백 및 CAREGIVER_TAKEN_ALERT 본인 제외 발송 E2E 검증")
+	void phase08BatchIntakeStatusIdempotencyRollbackAndCaregiverTakenAlertE2E() throws Exception {
+		SignupInfo owner = signupAndGetInfo("p08_batch_owner@phillog.com", "김소유");
+		SignupInfo editorCaregiver = signupAndGetInfo("p08_batch_editor@phillog.com", "이편집보호자");
+		SignupInfo viewerAlertOn = signupAndGetInfo("p08_batch_viewer_on@phillog.com", "박알림수신");
+		SignupInfo viewerAlertOff = signupAndGetInfo("p08_batch_viewer_off@phillog.com", "최알림거부");
+
+		Long motherProfileId = createSubProfile(owner.accessToken(), "어머니", "PARENT");
+		inviteAndAccept(owner.accessToken(), editorCaregiver.accessToken(), motherProfileId, "CAREGIVER_EDITOR", true);
+		inviteAndAccept(owner.accessToken(), viewerAlertOn.accessToken(), motherProfileId, "VIEWER", true);
+		inviteAndAccept(owner.accessToken(), viewerAlertOff.accessToken(), motherProfileId, "VIEWER", false);
+
+		registerPushSubscription(owner.accessToken(), "https://push.example.com/p08-owner");
+		registerPushSubscription(editorCaregiver.accessToken(), "https://push.example.com/p08-editor");
+		registerPushSubscription(viewerAlertOn.accessToken(), "https://push.example.com/p08-viewer-on");
+		registerPushSubscription(viewerAlertOff.accessToken(), "https://push.example.com/p08-viewer-off");
+
+		Long rhinitis1Id = createMedication(owner.accessToken(), motherProfileId, null, "코싹정", "비염약", null);
+		Long rhinitis2Id = createMedication(owner.accessToken(), motherProfileId, null, "모메타손", "비염약", null);
+		Long rhinitis3Id = createMedication(owner.accessToken(), motherProfileId, null, "씨잘정", "비염약", null);
+
+		LocalDate today = LocalDate.now(SEOUL_ZONE);
+		mockMvc.perform(post("/api/v1/profiles/{profileId}/schedules/batch", motherProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.accessToken())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "schedules": [
+								    {"medicationId": %d, "scheduleType": "EXACT_TIME", "customPlannedTime": "08:00", "daysOfWeek": ["MON","TUE","WED","THU","FRI","SAT","SUN"], "startDate": "%s", "alarmEnabled": true},
+								    {"medicationId": %d, "scheduleType": "EXACT_TIME", "customPlannedTime": "08:00", "daysOfWeek": ["MON","TUE","WED","THU","FRI","SAT","SUN"], "startDate": "%s", "alarmEnabled": true},
+								    {"medicationId": %d, "scheduleType": "EXACT_TIME", "customPlannedTime": "08:00", "daysOfWeek": ["MON","TUE","WED","THU","FRI","SAT","SUN"], "startDate": "%s", "alarmEnabled": true}
+								  ]
+								}
+								""".formatted(rhinitis1Id, today, rhinitis2Id, today, rhinitis3Id, today)))
+				.andExpect(status().isCreated());
+
+		List<IntakeLog> logs = intakeLogRepository.findAllWithDetailsByProfileIdAndScheduledDate(motherProfileId, today);
+		assertThat(logs).hasSize(3);
+		Long log1Id = logs.get(0).getId();
+		Long log2Id = logs.get(1).getId();
+		Long log3Id = logs.get(2).getId();
+
+		// 1. VIEWER가 batch-status 호출 시 403 PROFILE_ACCESS_DENIED 차단
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/batch-status", motherProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerAlertOn.accessToken())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "logIds": [%d],
+								  "status": "TAKEN"
+								}
+								""".formatted(log1Id)))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("PROFILE_ACCESS_DENIED"));
+
+		// 2. 단건 TAKEN 체크(소유자 수행): 소유자 본인은 제외되고 receiveMissedAlert=true인 editorCaregiver, viewerAlertOn 2명에게만 단건 CAREGIVER_TAKEN_ALERT 발송
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", motherProfileId, log1Id)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.accessToken())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "status": "TAKEN",
+								  "note": "소유자 첫 번째 약 복용"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.medicationRemainingQuantity").value(29.0));
+
+		ArgumentCaptor<PushSubscription> singleSubCaptor = ArgumentCaptor.forClass(PushSubscription.class);
+		ArgumentCaptor<WebPushPayload> singlePayloadCaptor = ArgumentCaptor.forClass(WebPushPayload.class);
+		verify(webPushSender, timeout(3000).times(2)).send(singleSubCaptor.capture(), singlePayloadCaptor.capture());
+
+		assertThat(singleSubCaptor.getAllValues())
+				.extracting(PushSubscription::getEndpoint)
+				.containsExactlyInAnyOrder(
+						"https://push.example.com/p08-editor",
+						"https://push.example.com/p08-viewer-on"
+				);
+		WebPushPayload singlePayload = singlePayloadCaptor.getValue();
+		assertThat(singlePayload.tag()).isEqualTo("intake-taken-" + log1Id);
+		assertThat(singlePayload.body()).isEqualTo("어머니님의 [비염약 · 코싹정] 복약을 김소유님이 완료 기록했습니다.");
+		assertThat(singlePayload.data())
+				.containsEntry("type", "CAREGIVER_TAKEN_ALERT")
+				.containsEntry("profileId", motherProfileId)
+				.containsEntry("intakeLogId", log1Id)
+				.containsEntry("intakeLogIds", List.of(log1Id))
+				.containsEntry("count", 1)
+				.containsEntry("groupName", "비염약")
+				.containsEntry("checkedByUserName", "김소유");
+
+		// 3. 미존재 logId(999999) 포함 batch-status 요청 시 404 INTAKE_LOG_NOT_FOUND 전체 롤백 검증
+		reset(webPushSender);
+		when(webPushSender.send(any(PushSubscription.class), any(WebPushPayload.class)))
+				.thenAnswer(invocation -> PushSendResult.success(invocation.getArgument(0), 201));
+
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/batch-status", motherProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + editorCaregiver.accessToken())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "logIds": [%d, 999999],
+								  "status": "TAKEN"
+								}
+								""".formatted(log2Id)))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("INTAKE_LOG_NOT_FOUND"));
+
+		assertThat(intakeLogRepository.findById(log2Id).orElseThrow().getStatus()).isEqualTo(IntakeStatus.PENDING);
+		assertThat(medicationRepository.findById(rhinitis2Id).orElseThrow().getRemainingQuantity()).isEqualByComparingTo("30.00");
+
+		// 4. 편집 보호자(editorCaregiver)가 [log1Id(이미 TAKEN), log2Id(PENDING), log1Id(중복), log3Id(PENDING)] 일괄 TAKEN 요청
+		// -> 중복 제거 후 3건 처리: log1Id는 alreadyUpdated=true(수량 29.0 유지), log2Id·log3Id는 신규 TAKEN(수량 29.0 차감)
+		// -> CAREGIVER_TAKEN_ALERT는 editorCaregiver 본인과 viewerAlertOff를 제외한 owner, viewerAlertOn 2명에게 신규 전이 2건(log2Id, log3Id)으로 발송
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/batch-status", motherProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + editorCaregiver.accessToken())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "logIds": [%d, %d, %d, %d],
+								  "status": "TAKEN",
+								  "actualTakenAt": "2026-11-18T08:10:00+09:00",
+								  "note": "비염약 일괄 복용"
+								}
+								""".formatted(log1Id, log2Id, log1Id, log3Id)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.targetStatus").value("TAKEN"))
+				.andExpect(jsonPath("$.data.updatedCount").value(2))
+				.andExpect(jsonPath("$.data.skippedCount").value(1))
+				.andExpect(jsonPath("$.data.items.length()").value(3))
+				.andExpect(jsonPath("$.data.items[0].logId").value(log1Id))
+				.andExpect(jsonPath("$.data.items[0].alreadyUpdated").value(true))
+				.andExpect(jsonPath("$.data.items[0].medicationRemainingQuantity").value(29.0))
+				.andExpect(jsonPath("$.data.items[1].logId").value(log2Id))
+				.andExpect(jsonPath("$.data.items[1].alreadyUpdated").value(false))
+				.andExpect(jsonPath("$.data.items[1].medicationRemainingQuantity").value(29.0))
+				.andExpect(jsonPath("$.data.items[2].logId").value(log3Id))
+				.andExpect(jsonPath("$.data.items[2].alreadyUpdated").value(false))
+				.andExpect(jsonPath("$.data.items[2].medicationRemainingQuantity").value(29.0));
+
+		ArgumentCaptor<PushSubscription> batchSubCaptor = ArgumentCaptor.forClass(PushSubscription.class);
+		ArgumentCaptor<WebPushPayload> batchPayloadCaptor = ArgumentCaptor.forClass(WebPushPayload.class);
+		verify(webPushSender, timeout(3000).times(2)).send(batchSubCaptor.capture(), batchPayloadCaptor.capture());
+
+		assertThat(batchSubCaptor.getAllValues())
+				.extracting(PushSubscription::getEndpoint)
+				.containsExactlyInAnyOrder(
+						"https://push.example.com/p08-owner",
+						"https://push.example.com/p08-viewer-on"
+				);
+		WebPushPayload batchPayload = batchPayloadCaptor.getValue();
+		assertThat(batchPayload.tag()).isEqualTo("intake-taken-group-" + log2Id);
+		assertThat(batchPayload.body()).isEqualTo("어머니님의 [모메타손 외 1건] 복약을 이편집보호자님이 완료 기록했습니다.");
+		assertThat(batchPayload.data())
+				.containsEntry("type", "CAREGIVER_TAKEN_ALERT")
+				.containsEntry("profileId", motherProfileId)
+				.containsEntry("intakeLogId", log2Id)
+				.containsEntry("intakeLogIds", List.of(log2Id, log3Id))
+				.containsEntry("count", 2)
+				.containsEntry("groupName", "비염약")
+				.containsEntry("checkedByUserName", "이편집보호자");
+
+		// 5. 일괄 PENDING 롤백 요청 시 잔여 수량 29.0 -> 30.0 복원 확인
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/batch-status", motherProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + editorCaregiver.accessToken())
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "logIds": [%d, %d],
+								  "status": "PENDING"
+								}
+								""".formatted(log2Id, log3Id)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.targetStatus").value("PENDING"))
+				.andExpect(jsonPath("$.data.updatedCount").value(2))
+				.andExpect(jsonPath("$.data.skippedCount").value(0))
+				.andExpect(jsonPath("$.data.items[0].medicationRemainingQuantity").value(30.0))
+				.andExpect(jsonPath("$.data.items[1].medicationRemainingQuantity").value(30.0));
+	}
+
 	private Long findChecklistLogIdByMedicationId(String checklistJson, Long medicationId) {
 		JsonNode logsNode = jsonMapper.readTree(checklistJson).path("data").path("logs");
 		for (JsonNode item : logsNode) {

@@ -11,6 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.phillog.domain.intake.dto.DailyIntakeChecklistResponse;
 import com.phillog.domain.intake.dto.DailyIntakeSummaryResponse;
+import com.phillog.domain.intake.dto.IntakeBatchStatusItemResponse;
+import com.phillog.domain.intake.dto.IntakeBatchStatusUpdateRequest;
+import com.phillog.domain.intake.dto.IntakeBatchStatusUpdateResponse;
 import com.phillog.domain.intake.dto.IntakeLogItemResponse;
 import com.phillog.domain.intake.dto.IntakeSnoozeRequest;
 import com.phillog.domain.intake.dto.IntakeSnoozeResponse;
@@ -222,5 +225,62 @@ class IntakeLogControllerTest {
 				.andExpect(jsonPath("$.data.days[0].dailyBadge").value("ALL_TAKEN"))
 				.andExpect(jsonPath("$.data.days[1].adherenceRate").value(66.7))
 				.andExpect(jsonPath("$.data.days[1].dailyBadge").value("HAS_MISSED"));
+	}
+
+	@Test
+	@DisplayName("PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status 호출 시 일괄 변경 결과를 반환하고 빈 배열 요청은 400을 반환한다")
+	void batchUpdateIntakeStatusReturns200Or400WhenInvalid() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		IntakeBatchStatusUpdateResponse batchResponse = new IntakeBatchStatusUpdateResponse(
+				IntakeStatus.TAKEN,
+				2,
+				1,
+				List.of(
+						new IntakeBatchStatusItemResponse(
+								1001L, IntakeStatus.PENDING, IntakeStatus.TAKEN, false, new BigDecimal("29.00"), false
+						),
+						new IntakeBatchStatusItemResponse(
+								1002L, IntakeStatus.TAKEN, IntakeStatus.TAKEN, true, new BigDecimal("14.00"), false
+						),
+						new IntakeBatchStatusItemResponse(
+								1003L, IntakeStatus.MISSED, IntakeStatus.TAKEN, false, new BigDecimal("8.00"), false
+						)
+				)
+		);
+
+		when(intakeLogService.batchUpdateIntakeStatus(eq(1L), eq(12L), any(IntakeBatchStatusUpdateRequest.class)))
+				.thenReturn(batchResponse);
+
+		mockMvc.perform(patch("/api/v1/profiles/12/intake-logs/batch-status")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "logIds": [1001, 1002, 1003],
+								  "status": "TAKEN",
+								  "actualTakenAt": "2026-11-18T08:05:12+09:00",
+								  "note": "아침 약 일괄 복용"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.message").value("일괄 복약 상태가 변경되었습니다."))
+				.andExpect(jsonPath("$.data.targetStatus").value("TAKEN"))
+				.andExpect(jsonPath("$.data.updatedCount").value(2))
+				.andExpect(jsonPath("$.data.skippedCount").value(1))
+				.andExpect(jsonPath("$.data.items.length()").value(3))
+				.andExpect(jsonPath("$.data.items[1].alreadyUpdated").value(true));
+
+		mockMvc.perform(patch("/api/v1/profiles/12/intake-logs/batch-status")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "logIds": [],
+								  "status": "TAKEN"
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("COMMON_INVALID_INPUT"));
 	}
 }

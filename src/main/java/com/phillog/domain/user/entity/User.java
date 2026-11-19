@@ -89,4 +89,11 @@ public class User extends BaseTimeEntity {
 			this.timezone = timezone;
 		}
 	}
+
+	/**
+	 * 회원의 암호화된 비밀번호 해시를 갱신한다.
+	 */
+	public void updatePasswordHash(String passwordHash) {
+		this.passwordHash = passwordHash;
+	}
 }

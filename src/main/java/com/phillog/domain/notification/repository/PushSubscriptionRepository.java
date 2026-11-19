@@ -19,6 +19,8 @@ public interface PushSubscriptionRepository extends JpaRepository<PushSubscripti
 
 	List<PushSubscription> findByUserIdAndActiveTrue(Long userId);
 
+	void deleteByUserId(Long userId);
+
 	@Query("""
 			SELECT ps
 			FROM PushSubscription ps

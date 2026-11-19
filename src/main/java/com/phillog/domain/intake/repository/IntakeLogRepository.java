@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -23,6 +24,28 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 	Optional<IntakeLog> findByScheduleIdAndScheduledDate(Long scheduleId, LocalDate scheduledDate);
 
 	void deleteByProfileId(Long profileId);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+			UPDATE IntakeLog l
+			SET l.checkedByUser = NULL
+			WHERE l.checkedByUser.id = :userId
+			""")
+	int clearCheckedByUserId(@Param("userId") Long userId);
+
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			JOIN FETCH l.medication m
+			JOIN FETCH l.schedule s
+			LEFT JOIN FETCH l.checkedByUser u
+			WHERE l.id IN :logIds
+			  AND l.profile.id = :profileId
+			""")
+	List<IntakeLog> findAllWithDetailsByIdInAndProfileId(
+			@Param("logIds") Collection<Long> logIds,
+			@Param("profileId") Long profileId
+	);
 
 	@Query("""
 			SELECT l

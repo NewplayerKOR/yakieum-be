@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.medication.repository.MedicationRepository;
+import com.phillog.domain.notification.repository.PushSubscriptionRepository;
 import com.phillog.domain.profile.repository.ProfileRepository;
 import com.phillog.domain.profile.repository.ProfileShareRepository;
 import com.phillog.domain.profile.service.ProfileAccessValidator;
@@ -37,6 +38,8 @@ import com.phillog.global.security.JwtTokenProvider;
 import com.phillog.global.security.RefreshTokenCookieProvider;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -94,6 +97,9 @@ class AuthAndProfileRbacIntegrationTest {
 	@Autowired
 	private IntakeLogRepository intakeLogRepository;
 
+	@Autowired
+	private PushSubscriptionRepository pushSubscriptionRepository;
+
 	@MockitoBean
 	private RefreshTokenRepository refreshTokenRepository;
 
@@ -113,6 +119,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.defaultResponseCharacterEncoding(StandardCharsets.UTF_8)
 				.build();
 
+		pushSubscriptionRepository.deleteAll();
 		intakeLogRepository.deleteAll();
 		intakeScheduleRepository.deleteAll();
 		medicationRepository.deleteAll();
@@ -783,6 +790,283 @@ class AuthAndProfileRbacIntegrationTest {
 						.cookie(refreshCookie))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_REFRESH_TOKEN_EXPIRED.getCode()));
+	}
+
+	@Test
+	@DisplayName("TASK-P08-DEV-01: LOCAL 비밀번호 변경(세션 폐기) 및 회원탈퇴(옵션 A Hard Delete + 타인 프로필 checkedByUser NULL 보존 + 소유 데이터 연쇄 삭제) E2E 검증")
+	void passwordChangeAndAccountWithdrawalHardDeleteWithFkCleanup() throws Exception {
+		// 1. 소유자(owner)와 보호자(caregiver) LOCAL 회원가입 + 소셜 회원(social) OAuth2 로그인
+		String ownerToken = signupAndGetAccessToken("p08_owner@phillog.com", "김소유자");
+
+		MvcResult caregiverSignup = mockMvc.perform(post("/api/v1/auth/signup")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "email": "p08_caregiver@phillog.com",
+								  "password": "Password123!",
+								  "name": "이보호자"
+								}
+								"""))
+				.andExpect(status().isCreated())
+				.andReturn();
+		Long caregiverUserId = readLong(caregiverSignup, "$.data.userId");
+		Long caregiverSelfProfileId = readLong(caregiverSignup, "$.data.defaultProfileId");
+		String caregiverToken = readString(caregiverSignup, "$.data.accessToken");
+		Cookie caregiverRefreshCookie = caregiverSignup.getResponse()
+				.getCookie(RefreshTokenCookieProvider.REFRESH_TOKEN_COOKIE_NAME);
+		assertThat(caregiverRefreshCookie).isNotNull();
+
+		when(kakaoOAuth2Client.fetchUserProfile(eq("kakao-p08-code"), any()))
+				.thenReturn(new OAuth2UserProfile(
+						AuthProvider.KAKAO,
+						"kakao-p08-999",
+						"p08_kakao@kakao.com",
+						"박소셜"
+				));
+		MvcResult socialLogin = mockMvc.perform(post("/api/v1/auth/oauth2/kakao")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "authorizationCode": "kakao-p08-code"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andReturn();
+		Long socialUserId = readLong(socialLogin, "$.data.userId");
+		String socialToken = readString(socialLogin, "$.data.accessToken");
+
+		// 2. 비밀번호 변경 검증: 소셜 계정 차단(400), LOCAL 비밀번호 불일치 차단(400), 정상 변경(200) 및 기존 Refresh Token 폐기
+		mockMvc.perform(patch("/api/v1/users/me/password")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + socialToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "currentPassword": "Password123!",
+								  "newPassword": "NewPassword456!"
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(ErrorCode.USER_PASSWORD_CHANGE_NOT_ALLOWED.getCode()));
+
+		mockMvc.perform(patch("/api/v1/users/me/password")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "currentPassword": "WrongPassword!",
+								  "newPassword": "NewPassword456!"
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(ErrorCode.USER_PASSWORD_MISMATCH.getCode()));
+
+		mockMvc.perform(patch("/api/v1/users/me/password")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "currentPassword": "Password123!",
+								  "newPassword": "NewPassword456!"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true));
+
+		// 비밀번호 변경 후 기존 Refresh Token 폐기 확인
+		mockMvc.perform(post("/api/v1/auth/refresh")
+						.cookie(caregiverRefreshCookie))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_REFRESH_TOKEN_EXPIRED.getCode()));
+
+		// 구 비밀번호 로그인 거부(401) 및 신규 비밀번호 로그인 성공(200)
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "email": "p08_caregiver@phillog.com",
+								  "password": "Password123!"
+								}
+								"""))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_INVALID_CREDENTIALS.getCode()));
+
+		MvcResult caregiverRelogin = mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "email": "p08_caregiver@phillog.com",
+								  "password": "NewPassword456!"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andReturn();
+		Cookie newCaregiverRefreshCookie = caregiverRelogin.getResponse()
+				.getCookie(RefreshTokenCookieProvider.REFRESH_TOKEN_COOKIE_NAME);
+
+		// 3. 소유자 프로필("어머니")에 약물·스케줄·복약기록 생성 후 보호자(CAREGIVER_EDITOR)가 대리 복약 체크(checkedByUser = caregiver)
+		MvcResult motherProfileRes = mockMvc.perform(post("/api/v1/profiles")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "name": "어머니",
+								  "relationship": "PARENT"
+								}
+								"""))
+				.andExpect(status().isCreated())
+				.andReturn();
+		Long motherProfileId = readLong(motherProfileRes, "$.data.profileId");
+		inviteAndAccept(ownerToken, caregiverToken, motherProfileId, "CAREGIVER_EDITOR");
+
+		LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+		MvcResult motherMedRes = mockMvc.perform(post("/api/v1/profiles/{profileId}/medications", motherProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "displayName": "혈압약",
+								  "dosageAmount": 1.0,
+								  "dosageUnit": "TABLET"
+								}
+								"""))
+				.andExpect(status().isCreated())
+				.andReturn();
+		Long motherMedId = readLong(motherMedRes, "$.data.medicationId");
+
+		mockMvc.perform(post("/api/v1/profiles/{profileId}/schedules", motherProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "medicationId": %d,
+								  "scheduleType": "TIME_SLOT",
+								  "timeSlot": "MORNING",
+								  "mealTiming": "AFTER_MEAL",
+								  "startDate": "%s"
+								}
+								""".formatted(motherMedId, today)))
+				.andExpect(status().isCreated());
+
+		MvcResult motherLogsRes = mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs", motherProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.param("date", today.toString()))
+				.andExpect(status().isOk())
+				.andReturn();
+		Long motherLogId = readLong(motherLogsRes, "$.data.logs[0].logId");
+
+		// 보호자가 어머니 복약 기록을 TAKEN 체크
+		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", motherProfileId, motherLogId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "status": "TAKEN",
+								  "note": "보호자 대리 확인"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.checkedByUserName").value("이보호자"));
+
+		// 4. 보호자 본인 소유 프로필에도 약물·스케줄·복약기록 및 Web Push 구독 등록
+		MvcResult cgMedRes = mockMvc.perform(post("/api/v1/profiles/{profileId}/medications", caregiverSelfProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "displayName": "비타민C",
+								  "dosageAmount": 1.0,
+								  "dosageUnit": "TABLET"
+								}
+								"""))
+				.andExpect(status().isCreated())
+				.andReturn();
+		Long cgMedId = readLong(cgMedRes, "$.data.medicationId");
+
+		mockMvc.perform(post("/api/v1/profiles/{profileId}/schedules", caregiverSelfProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "medicationId": %d,
+								  "scheduleType": "TIME_SLOT",
+								  "timeSlot": "MORNING",
+								  "mealTiming": "AFTER_MEAL",
+								  "startDate": "%s"
+								}
+								""".formatted(cgMedId, today)))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(post("/api/v1/notifications/subscriptions")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "endpoint": "https://push.example.com/p08-caregiver",
+								  "p256dh": "p256dh-key",
+								  "auth": "auth-key"
+								}
+								"""))
+				.andExpect(status().isCreated());
+
+		// 5. LOCAL 보호자 회원탈퇴: 비밀번호 불일치 시 400 USER_PASSWORD_MISMATCH, 일치 시 200 OK 및 쿠키 만료
+		mockMvc.perform(delete("/api/v1/users/me")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "currentPassword": "WrongPassword!"
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(ErrorCode.USER_PASSWORD_MISMATCH.getCode()));
+
+		MvcResult withdrawRes = mockMvc.perform(delete("/api/v1/users/me")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "currentPassword": "NewPassword456!"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(header().exists(HttpHeaders.SET_COOKIE))
+				.andReturn();
+		assertThat(withdrawRes.getResponse().getHeader(HttpHeaders.SET_COOKIE))
+				.contains("refresh_token=")
+				.contains("Max-Age=0");
+
+		// 6. 탈퇴 후 후속 GET /api/v1/users/me (404 USER_NOT_FOUND) 및 POST /api/v1/auth/refresh (401) 거부 검증
+		mockMvc.perform(get("/api/v1/users/me")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value(ErrorCode.USER_NOT_FOUND.getCode()));
+
+		mockMvc.perform(post("/api/v1/auth/refresh")
+						.cookie(newCaregiverRefreshCookie))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_REFRESH_TOKEN_EXPIRED.getCode()));
+
+		// 탈퇴한 보호자의 소유 프로필·약물·스케줄·로그·공유·푸시구독 물리 삭제 확인
+		assertThat(userRepository.findById(caregiverUserId)).isEmpty();
+		assertThat(profileRepository.findById(caregiverSelfProfileId)).isEmpty();
+		assertThat(medicationRepository.findById(cgMedId)).isEmpty();
+		assertThat(pushSubscriptionRepository.findByEndpoint("https://push.example.com/p08-caregiver")).isEmpty();
+
+		// 타인(소유자)의 "어머니" 프로필 복약 이력은 TAKEN 상태가 보존되고 checkedByUser만 null로 해제됨을 확인
+		mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs", motherProfileId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+						.param("date", today.toString()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.logs[0].logId").value(motherLogId))
+				.andExpect(jsonPath("$.data.logs[0].status").value("TAKEN"))
+				.andExpect(jsonPath("$.data.logs[0].checkedByUserName").doesNotExist())
+				.andExpect(jsonPath("$.data.logs[0].note").value("보호자 대리 확인"));
+
+		// 7. 소셜 계정(KAKAO) 바디 없이 즉시 회원탈퇴 검증
+		mockMvc.perform(delete("/api/v1/users/me")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + socialToken))
+				.andExpect(status().isOk());
+		assertThat(userRepository.findById(socialUserId)).isEmpty();
 	}
 
 	private String signupAndGetAccessToken(String email, String name) throws Exception {

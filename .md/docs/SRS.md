@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.3.0
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-15)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`
+- **문서 버전**: v1.4.0
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-18)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -604,6 +604,25 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - 온라인 복구 시 큐에 저장된 항목을 `PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status`로 순차 재전송한다:
      - 백엔드는 오프라인 상태에서 실제로 복용한 시각(`actualTakenAt`)을 그대로 보존하여 기록하며, 오프라인 도중 스케줄러가 `MISSED`로 자동 전환한 로그에 대해서도 `MISSED → TAKEN` / `SKIPPED` 전이를 정상 처리하고 약물 잔여 수량(`remainingQuantity`)을 차감한다.
      - 만약 다른 공동 보호자 기기나 직전 타임아웃 요청에 의해 이미 동일한 상태(`previousStatus == targetStatus`)로 서버에 반영되어 있는 경우, 백엔드는 `400 INTAKE_INVALID_STATUS_TRANSITION`을 반환하여 잔여 수량 중복 차감/복원을 방지하며, 클라이언트는 해당 응답을 **"이미 동일 상태로 반영 완료됨"**으로 처리해 큐에서 안전하게 제거한 뒤 최신 체크리스트를 재조회한다.
+
+### 5.10 계정 라이프사이클 완성 및 일괄 복약 체크·대리 복약 실시간 알림 규칙 (Phase 08 확정)
+1. **회원탈퇴 (`DELETE /api/v1/users/me`, 옵션 A: Hard Delete + FK 안전 정리)**:
+   - `LOCAL` 계정은 요청 바디의 `currentPassword`를 검증(불일치 시 `400 USER_PASSWORD_MISMATCH`)하고, 소셜 로그인(`KAKAO`/`GOOGLE`) 계정은 별도 비밀번호 없이 인증 주체 확인 후 탈퇴를 진행한다.
+   - 단일 `@Transactional` 경계에서 외래 키 제약 위반 없이 다음 순서로 정리한다:
+     1. 타인이 소유한 프로필의 `IntakeLog.checkedByUser` 참조를 `NULL`로 일괄 해제해 기존 복약 이력을 보존한다.
+     2. 탈퇴 회원이 소유한 모든 `Profile` 하위의 `IntakeLog` → `IntakeSchedule` → `Medication` → `ProfileShare` → `Profile`을 순차 삭제한다.
+     3. 탈퇴 회원이 공유받았던 `ProfileShare`, 본인의 `PushSubscription`, `User` 엔티티를 물리 삭제한다.
+   - 트랜잭션 커밋 후 Redis Refresh Token을 즉시 폐기하고 `refresh_token` 쿠키를 만료(`Max-Age=0`)시켜 반환한다.
+2. **비밀번호 변경 (`PATCH /api/v1/users/me/password`)**:
+   - `AuthProvider.LOCAL` 회원 전용 기능이며, 소셜 계정이 호출할 경우 `400 USER_PASSWORD_CHANGE_NOT_ALLOWED`를 반환한다.
+   - `currentPassword` 일치 여부 검증(불일치 시 `400 USER_PASSWORD_MISMATCH`) 후 `newPassword`(8~100자)를 `BCrypt`로 암호화해 갱신하고, 보안을 위해 기존 Redis Refresh Token을 폐기한다.
+3. **일괄 복약 상태 체크 (`PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status`)**:
+   - `EDITOR` 이상 권한자가 `logIds`(`1`~`30`건, 중복 제거)와 목표 상태(`TAKEN` | `SKIPPED` | `PENDING`), 선택적 `actualTakenAt`·`note`를 전달하면 단일 `@Transactional`로 일괄 처리한다.
+   - 요청 내 `logId` 중 1건이라도 해당 프로필에 존재하지 않으면 `404 INTAKE_LOG_NOT_FOUND`로 전체 롤백한다.
+   - 이미 목표 상태(`previousStatus == targetStatus`)인 항목은 오류로 전체 롤백하지 않고 **멱등 건너뜀(`alreadyUpdated = true`)** 처리하여 잔여 수량 중복 차감/복원을 방지하며, 실제 상태가 전환된 항목만 `Medication.remainingQuantity`를 차감(`→ TAKEN`) 또는 복원(`TAKEN → SKIPPED/PENDING`)한다.
+4. **가족 대리 복약 완료 실시간 알림 (`CAREGIVER_TAKEN_ALERT`)**:
+   - 단건(`PATCH .../status`) 또는 일괄(`PATCH .../batch-status`) 복약 체크 결과 `TAKEN`으로 **실제 신규 전환된 로그가 1건 이상** 존재하면, 해당 프로필의 소유자 및 `ACCEPTED` 상태 공유 보호자 중 **`receiveMissedAlert == true`인 수신자(단, 체크를 직접 수행한 본인 `checker` 제외)**에게 비동기 Web Push(`WebPushNotificationService`)를 발송한다.
+   - 단건 완료 시 `"[<그룹명 · >약품명]"`, 2건 이상 일괄 완료 시 `"[<대표 약품명> 외 <N-1>건]"` 문구와 체크 수행자 이름(`checkedByUserName`)을 포함하며, `data.type = "CAREGIVER_TAKEN_ALERT"` 및 `intakeLogId`/`intakeLogIds`/`count`/`groupName`/`checkedByUserName`을 전달해 다중 보호자 간 이중 투약을 방지한다.
 
 ---
 

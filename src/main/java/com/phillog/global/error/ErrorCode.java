@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * 필로그(phill-log) 전체 도메인의 표준 에러 코드 카탈로그.
- * API_SPEC.md 1.3절에 정의된 23개 표준 에러 코드를 관리한다.
+ * API_SPEC.md 1.3절에 정의된 25개 표준 에러 코드를 관리한다.
  */
 @Getter
 @RequiredArgsConstructor
@@ -24,6 +24,8 @@ public enum ErrorCode {
 	AUTH_OAUTH2_EXCHANGE_FAILED(HttpStatus.BAD_REQUEST, "AUTH_OAUTH2_EXCHANGE_FAILED", "소셜 로그인 인증 정보 교환에 실패했습니다."),
 	USER_EMAIL_DUPLICATED(HttpStatus.CONFLICT, "USER_EMAIL_DUPLICATED", "이미 가입된 이메일입니다."),
 	USER_NOT_FOUND(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다."),
+	USER_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "USER_PASSWORD_MISMATCH", "현재 비밀번호가 일치하지 않습니다."),
+	USER_PASSWORD_CHANGE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "USER_PASSWORD_CHANGE_NOT_ALLOWED", "소셜 로그인 계정은 비밀번호를 변경할 수 없습니다."),
 
 	// 프로필/공유 (Profile & Share)
 	PROFILE_NOT_FOUND(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "프로필을 찾을 수 없습니다."),

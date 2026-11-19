@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v1.3.0 (Phase 07 오프라인 가용성 · 외부 API 3단계 선택적 조회·병렬화 포함)
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-15)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`
+- **문서 버전**: v1.4.0 (Phase 08 회원탈퇴·비밀번호 변경 · 일괄 복약 체크 · 대리 복약 완료 알림 포함)
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-18)
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 전체 **39개 엔드포인트** 및 **Phase 07 성능·가용성 고도화 사양**(식약처 OpenAPI 3단계 선택적 조회 Tier 1~3, DUR 8종 완전 병렬화·`numOfRows` 경량화, 만료 캐시 SWR 즉시 반환, Graceful Shutdown `20s`, 오프라인 복약 체크 큐 재전송 호환)은 기존 API 스키마 하위 호환성을 100% 유지하며 백엔드 구현(`TASK-P07-DEV-01`~`DEV-03`) 및 E2E QA 회귀 검증(`TASK-P07-QA-01`, 전체 45개 클래스 / 212개 테스트 통과)이 완료되어 서버에 반영된 상태다 (`TASK-P07-PM-02` 최종 검수 완료).
+> **[구현 상태 안내]**: Phase 01~07 전체 **39개 엔드포인트** 및 성능·가용성 고도화 사양은 백엔드 구현 및 E2E QA 회귀 검증(`TASK-P07-QA-01`, 전체 45개 클래스 / 212개 테스트 통과)이 완료되어 서버에 반영된 상태다. v1.4.0에서 추가된 **Phase 08 사양**(회원탈퇴 `DELETE /api/v1/users/me`, 비밀번호 변경 `PATCH /api/v1/users/me/password`, 일괄 복약 체크 `PATCH .../intake-logs/batch-status`, 가족 대리 복약 완료 알림 `CAREGIVER_TAKEN_ALERT`)은 총 **42개 엔드포인트** 기준 사전 계약이 확정되어 `TASK-P08-DEV-01`~`DEV-02`에서 구현된다.
 
 ---
 
@@ -86,6 +86,8 @@
 | **인증/회원** | `AUTH_OAUTH2_EXCHANGE_FAILED` | `400 Bad Request` | 소셜 로그인 인증 정보 교환에 실패했습니다. | 유효하지 않은 OAuth2 인가 코드 |
 | **인증/회원** | `USER_EMAIL_DUPLICATED` | `409 Conflict` | 이미 가입된 이메일입니다. | 회원가입 시 이메일 중복 |
 | **인증/회원** | `USER_NOT_FOUND` | `404 Not Found` | 사용자를 찾을 수 없습니다. | 대상 회원 미존재 |
+| **인증/회원** | `USER_PASSWORD_MISMATCH` | `400 Bad Request` | 현재 비밀번호가 일치하지 않습니다. | (Phase 08 신규) 비밀번호 변경 또는 `LOCAL` 회원 탈퇴 시 현재 비밀번호 불일치 |
+| **인증/회원** | `USER_PASSWORD_CHANGE_NOT_ALLOWED` | `400 Bad Request` | 소셜 로그인 계정은 비밀번호를 변경할 수 없습니다. | (Phase 08 신규) `authProvider != LOCAL` 계정의 비밀번호 변경 시도 |
 | **프로필/공유** | `PROFILE_NOT_FOUND` | `404 Not Found` | 프로필을 찾을 수 없습니다. | 대상 `profileId` 미존재 |
 | **프로필/공유** | `PROFILE_ACCESS_DENIED` | `403 Forbidden` | 해당 프로필에 대한 접근 권한이 없습니다. | 무권한 사용자 접근 또는 `VIEWER`의 쓰기 요청 |
 | **프로필/공유** | `PROFILE_OWNER_ONLY` | `403 Forbidden` | 프로필 소유자만 수행할 수 있는 작업입니다. | 비소유자의 프로필 삭제/초대코드 발급 시도 |
@@ -115,6 +117,8 @@
 | **Auth** | `POST` | `/api/v1/auth/logout` | Authenticated | 로그아웃 및 Refresh Token 폐기 |
 | **User** | `GET` | `/api/v1/users/me` | Authenticated | 내 계정 정보 조회 |
 | **User** | `PATCH` | `/api/v1/users/me` | Authenticated | 내 계정 정보 및 전체 알림 설정 수정 |
+| **User** | `PATCH` | `/api/v1/users/me/password` | Authenticated | (Phase 08 신규) `LOCAL` 계정 비밀번호 변경 |
+| **User** | `DELETE` | `/api/v1/users/me` | Authenticated | (Phase 08 신규) 회원탈퇴 (Hard Delete + FK 정리 및 세션 파기) |
 | **Profile** | `POST` | `/api/v1/profiles` | Authenticated | 복용 대상자(부모님, 자녀 등) 프로필 추가 생성 |
 | **Profile** | `GET` | `/api/v1/profiles` | Authenticated | 내 소유 프로필 및 공유받은 프로필 목록 조회 |
 | **Profile** | `GET` | `/api/v1/profiles/{profileId}` | `VIEWER` 이상 | 프로필 상세 정보 및 슬롯 시각 조회 |
@@ -141,6 +145,7 @@
 | **Schedule** | `DELETE` | `/api/v1/profiles/{profileId}/schedules/{scheduleId}` | `EDITOR` 이상 | 복약 스케줄 비활성화/삭제 |
 | **IntakeLog** | `GET` | `/api/v1/profiles/{profileId}/intake-logs` | `VIEWER` 이상 | 일자별 복약 체크리스트 조회 (On-Demand 보정 생성, `medicationGroupName` 포함) |
 | **IntakeLog** | `PATCH` | `/api/v1/profiles/{profileId}/intake-logs/{logId}/status` | `EDITOR` 이상 | 복약 상태 변경(`TAKEN`/`SKIPPED`/`PENDING`) 및 수량 차감·복원 |
+| **IntakeLog** | `PATCH` | `/api/v1/profiles/{profileId}/intake-logs/batch-status` | `EDITOR` 이상 | (Phase 08 신규) 다건 복약 상태 일괄 변경 (1~30건, 멱등 건너뜀 지원) |
 | **IntakeLog** | `POST` | `/api/v1/profiles/{profileId}/intake-logs/{logId}/snooze` | `EDITOR` 이상 | 다시 알림(Snooze: 10분/30분, 최대 3회) 설정 |
 | **Statistics** | `GET` | `/api/v1/profiles/{profileId}/intake-logs/calendar` | `VIEWER` 이상 | 월간 복약 캘린더 일자별 달성 현황 요약 조회 |
 | **Statistics** | `GET` | `/api/v1/profiles/{profileId}/statistics/adherence` | `VIEWER` 이상 | 기간별 전체 및 약물별 복약 순응도 통계 리포트 (`groupName` 포함) |
@@ -300,6 +305,33 @@
   "timezone": "Asia/Seoul"
 }
 ```
+
+### 4.7 (Phase 08 신규) 비밀번호 변경 (`PATCH /api/v1/users/me/password`)
+- **권한**: Authenticated (`AuthProvider.LOCAL` 전용)
+- **설명**: 현재 비밀번호를 검증한 뒤 새 비밀번호(`BCrypt`)로 변경하고, 기존 Redis Refresh Token을 폐기한다.
+- **Request Body**:
+```json
+{
+  "currentPassword": "CurrentPassword123!",
+  "newPassword": "NewPassword456!"
+}
+```
+  - `currentPassword`: 필수
+  - `newPassword`: 필수 (8~100자, 공백 불가)
+- **Response (`200 OK`)**: `"data": null`
+- **에러 응답**: 소셜 로그인 계정이 요청 시 `400 USER_PASSWORD_CHANGE_NOT_ALLOWED`, 현재 비밀번호 불일치 시 `400 USER_PASSWORD_MISMATCH`, 입력 형식 오류 시 `400 COMMON_INVALID_INPUT`.
+
+### 4.8 (Phase 08 신규) 회원탈퇴 (`DELETE /api/v1/users/me`)
+- **권한**: Authenticated
+- **설명**: 탈퇴 회원의 계정·소유 프로필·복약 데이터(`Medication`, `IntakeSchedule`, `IntakeLog`)·공유 정보(`ProfileShare`) 및 Web Push 구독을 즉시 물리 삭제(Hard Delete)하고, 타인 공유 프로필의 `IntakeLog.checkedByUser` 참조는 `NULL`로 정리한 뒤 Redis Refresh Token 폐기 및 `refresh_token` 쿠키(`Max-Age=0`)를 만료시킨다.
+- **Request Body** (`LOCAL` 계정은 필수, 소셜 계정은 `{}` 또는 본문 생략 가능):
+```json
+{
+  "currentPassword": "CurrentPassword123!"
+}
+```
+- **Response (`200 OK`)**: `"data": null` (`Set-Cookie: refresh_token=; Max-Age=0` 포함)
+- **에러 응답**: `LOCAL` 계정의 비밀번호 누락 또는 불일치 시 `400 USER_PASSWORD_MISMATCH`.
 
 ---
 
@@ -1008,6 +1040,59 @@
   "timestamp": "2026-11-09T08:05:12+09:00"
 }
 ```
+- `TAKEN`으로 신규 전이 시(단, 본인이 아닌 다른 보호자/소유자가 `receiveMissedAlert = true`로 설정된 경우) `CAREGIVER_TAKEN_ALERT` Web Push가 비동기로 발송된다(`10.3`절 참조).
+
+### 9.2-1 (Phase 08 신규) 일괄 복약 상태 체크 (`PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status`)
+- **권한**: `EDITOR` 이상
+- **설명**: 동시간대 묶음 복용 약물이나 오프라인 큐 일괄 반영 시 `1`~`30`건의 `IntakeLog` 상태를 단일 `@Transactional`로 일괄 변경한다.
+- **Request Body**:
+```json
+{
+  "logIds": [1001, 1002, 1003],
+  "status": "TAKEN",
+  "actualTakenAt": "2026-11-18T08:05:12+09:00",
+  "note": "아침 약 일괄 복용"
+}
+```
+  - `logIds`: 필수, `1`~`30`건 (중복 ID는 요청 순서를 유지해 자동 중복 제거)
+  - `status`: 필수 (`TAKEN` | `SKIPPED` | `PENDING`)
+  - `actualTakenAt`: 선택 (`TAKEN` 신규 전이 시 미입력이면 서버 현재 시각 적용)
+- **동작 및 멱등 규칙**:
+  - 요청된 `logIds` 중 1건이라도 해당 프로필에 존재하지 않으면 `404 INTAKE_LOG_NOT_FOUND`로 전체 롤백한다.
+  - 이미 목표 상태(`previousStatus == targetStatus`)인 항목은 오류로 롤백하지 않고 **멱등 건너뜀(`alreadyUpdated: true`)** 처리하여 잔여 수량 중복 차감/복원을 방지한다.
+  - 신규 `TAKEN` 전이 항목이 1건 이상이면 해당 항목들을 묶어 `CAREGIVER_TAKEN_ALERT` Web Push를 비동기 발송한다(`10.3`절 참조).
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "일괄 복약 상태가 변경되었습니다.",
+  "data": {
+    "targetStatus": "TAKEN",
+    "updatedCount": 2,
+    "skippedCount": 1,
+    "items": [
+      {
+        "logId": 1001,
+        "previousStatus": "PENDING",
+        "currentStatus": "TAKEN",
+        "alreadyUpdated": false,
+        "medicationRemainingQuantity": 29.00,
+        "lowStockWarning": false
+      },
+      {
+        "logId": 1002,
+        "previousStatus": "TAKEN",
+        "currentStatus": "TAKEN",
+        "alreadyUpdated": true,
+        "medicationRemainingQuantity": 14.00,
+        "lowStockWarning": false
+      }
+    ]
+  },
+  "timestamp": "2026-11-18T08:05:12+09:00"
+}
+```
 
 ### 9.3 다시 알림(Snooze) 요청 (`POST /api/v1/profiles/{profileId}/intake-logs/{logId}/snooze`)
 - **권한**: `EDITOR` 이상
@@ -1183,3 +1268,11 @@
 }
 ```
 - `data.intakeLogId`는 기존 Service Worker(`public/sw.js`) 하위 호환을 위해 대표 첫 번째 `logId`를 항상 유지하며, `data.intakeLogIds`, `data.count`, `data.groupName`(미지정 시 `null`)은 단건·묶음 모두에 포함된다(`INTAKE_SNOOZE_REMINDER`에서는 `data.snoozeCount`도 함께 포함).
+
+### 10.4 (Phase 08 신규) 가족 대리 복약 완료 알림 (`CAREGIVER_TAKEN_ALERT`) 규격
+- **발송 조건**: `PATCH .../intake-logs/{logId}/status` 또는 `PATCH .../intake-logs/batch-status`에서 `TAKEN`으로 **실제 신규 전이된 기록이 1건 이상**일 때, 프로필 소유자 및 `ACCEPTED` 상태 공유자 중 `receiveMissedAlert == true`인 보호자(**체크 수행 본인 제외**)에게 비동기 발송한다.
+- **문구 및 `tag` 포맷**:
+  - 단건(`count == 1`): `"어머니님의 [비염약 · 코싹정] 복약을 홍길동님이 완료 기록했습니다."` (`tag`: `intake-taken-{logId}`)
+  - 일괄(`count >= 2`): `"어머니님의 [코싹정 외 2건] 복약을 홍길동님이 완료 기록했습니다."` (`tag`: `intake-taken-group-{repLogId}`)
+- **`WebPushPayload.data`**:
+  - `type`: `"CAREGIVER_TAKEN_ALERT"`, `profileId`, `intakeLogId`(대표 로그 ID), `intakeLogIds`, `count`, `groupName`(공통 그룹명 또는 `null`), `checkedByUserName`

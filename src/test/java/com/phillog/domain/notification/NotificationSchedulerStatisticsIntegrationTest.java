@@ -315,7 +315,7 @@ class NotificationSchedulerStatisticsIntegrationTest {
 		IntakeLog missedCandidateLog = intakeLogRepository.findByScheduleIdAndScheduledDate(missedCandidateScheduleId, today).orElseThrow();
 		IntakeLog alreadyTakenLog = intakeLogRepository.findByScheduleIdAndScheduledDate(alreadyTakenScheduleId, today).orElseThrow();
 
-		// 두 번째 로그는 이미 TAKEN 처리
+		// 두 번째 로그는 이미 TAKEN 처리 -> Phase 08 CAREGIVER_TAKEN_ALERT가 receiveMissedAlert=true 보호자(cg-on)에게 1회 발송됨
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status",
 						owner.selfProfileId(), alreadyTakenLog.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.accessToken())
@@ -326,6 +326,11 @@ class NotificationSchedulerStatisticsIntegrationTest {
 								}
 								"""))
 				.andExpect(status().isOk());
+
+		verify(webPushSender, timeout(3000).times(1)).send(any(PushSubscription.class), any(WebPushPayload.class));
+		reset(webPushSender);
+		when(webPushSender.send(any(PushSubscription.class), any(WebPushPayload.class)))
+				.thenAnswer(invocation -> PushSendResult.success(invocation.getArgument(0), 201));
 
 		// 5. 유예 시간 경과 직전(08:30 KST, now == deadline -> !now.isAfter(deadline)) 배치 실행: 0건 전환
 		OffsetDateTime beforeDeadline = ZonedDateTime.of(today, LocalTime.of(8, 30), SEOUL_ZONE).toOffsetDateTime();

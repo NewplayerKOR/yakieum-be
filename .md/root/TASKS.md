@@ -27,15 +27,40 @@
 
 ### [QA / DevOps]
 
-(현재 대기 중인 작업 없음)
+- [ ] `TASK-P08-QA-01` Phase 08 회원탈퇴(옵션 A)·비밀번호 변경·일괄 복약 체크(`batch-status`) 및 `CAREGIVER_TAKEN_ALERT` 통합 E2E QA 검증
+  - 우선순위: P1 | Phase: 08 | 담당: QA / DevOps | 선행 조건: `TASK-P08-DEV-01`, `TASK-P08-DEV-02`
+  - 목표: `TASK-P08-DEV-01`~`DEV-02` 전체 구현에 대해 회원탈퇴 후 공유 보호자/타인 프로필 데이터 무결성(`checkedByUser` NULL 보존)·재가입 가능 여부, 비밀번호 변경 후 기존 세션 무효화, `batch-status` 멱등성·수량 정합성·RBAC, `CAREGIVER_TAKEN_ALERT` 수신자 필터링 및 전체 회귀 테스트를 종합 검증한다.
+  - 완료 기준 (DoD):
+    - `.\gradlew.bat clean test check --no-daemon` 전체 테스트 클래스·케이스 100% 통과 (실패·오류·건너뜀 0건)
+    - E2E 시나리오(회원탈퇴 후 타인 체크 이력 보존, 일괄 체크 + 대리 복약 푸시 수신자 검증) 통과 및 `FEATURES.md` 기능 카탈로그 초안 반영 완료
 
 ### [PM]
 
-(현재 대기 중인 작업 없음)
+- [ ] `TASK-P08-PM-02` Phase 08 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화
+  - 우선순위: P1 | Phase: 08 | 담당: PM | 선행 조건: `TASK-P08-QA-01`
+  - 목표: `TASK-P08-DEV-01~02` 및 `TASK-P08-QA-01` 완료 산출물 검수 후 명세-구현 일치 점검, `FEATURES.md`·`README.md` 릴리스 반영, `front/.md/docs/*` 최종 구현 완료 상태 갱신 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료한다.
+  - 완료 기준 (DoD):
+    - `TASKS_PHASE_08.md` 원문 보관 누락 없음 및 `Recent Completions` 5개 제한 준수 확인
+    - `FEATURES.md`·`README.md` 및 `front/.md/docs/*` 4종(실존 파일·링크·UTF-8·CJK) 최종 무결성 검증 완료
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P08-DEV-02` 일괄 복약 상태 체크(`PATCH .../intake-logs/batch-status`) 및 가족 대리 복약 완료 실시간 알림(`CAREGIVER_TAKEN_ALERT`) 구현 (완료일: 2026-11-19, GitHub Issue #21)
+  - 핵심 결과: `IntakeBatchStatusUpdateRequest`·`IntakeBatchStatusItemResponse`·`IntakeBatchStatusUpdateResponse`, `IntakeLogRepository.findAllWithDetailsByIdInAndProfileId`, `IntakeLogService.batchUpdateIntakeStatus` 및 `IntakeLogController.batchUpdateIntakeStatus`를 구현함. `1`~`30`건 `logIds` 중복 제거, 미존재/타 프로필 포함 시 `404 INTAKE_LOG_NOT_FOUND` 전체 롤백, 기 동일 상태 항목 멱등 건너뜀(`alreadyUpdated = true`, 수량 불변)을 보장하고, 단건·일괄 `TAKEN` 신규 전이 시 체크 본인을 제외한 소유자 및 `ACCEPTED`(`receiveMissedAlert = true`) 보호자에게 `CAREGIVER_TAKEN_ALERT` Web Push를 비동기 발송하도록 구현함.
+  - 검증 범위: `IntakeLogServiceTest`, `IntakeLogControllerTest`, `Phase06GroupBundleBatchIntegrationTest`, `NotificationSchedulerStatisticsIntegrationTest` 추가·보강 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 테스트 클래스 224개 케이스 100% 통과(통과 224, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
+
+- [x] `TASK-P08-DEV-01` 회원탈퇴(`DELETE /api/v1/users/me`, 옵션 A Hard Delete + FK 정리) 및 `LOCAL` 비밀번호 변경(`PATCH /api/v1/users/me/password`) 구현 (완료일: 2026-11-19, GitHub Issue #20)
+  - 핵심 결과: `ErrorCode`에 `USER_PASSWORD_MISMATCH`·`USER_PASSWORD_CHANGE_NOT_ALLOWED`(총 25개)를 추가하고, `PATCH /api/v1/users/me/password`(`LOCAL` 현재 비밀번호 검증 + `BCrypt` 해시 갱신 + Redis Refresh Token 폐기, 소셜 계정 `400` 차단) 및 `DELETE /api/v1/users/me`(`LOCAL` 비밀번호 검증/소셜 즉시 탈퇴, 타인 프로필 `IntakeLog.checkedByUser = NULL` 해제 → 소유 프로필 하위 데이터 삭제 → 공유 `ProfileShare`·`PushSubscription`·`User` 물리 삭제 + Redis 토큰 폐기 및 `refresh_token` 쿠키 `Max-Age=0` 만료)를 구현함.
+  - 검증 범위: `GlobalExceptionHandlerTest`, `UserServiceTest`, `AuthAndUserControllerSecurityTest`, `AuthAndProfileRbacIntegrationTest` 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 45개 테스트 클래스 224개 케이스 100% 통과(통과 224, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
+
+- [x] `TASK-P08-PM-01` Phase 08 계정 라이프사이클 완성(회원탈퇴 옵션 A·비밀번호 변경) 및 일괄 복약 체크(`batch-status`)·대리 복약 완료 알림(`CAREGIVER_TAKEN_ALERT`) 기획, `SRS`/`API_SPEC` v1.4.0 개정, WBS 할당 및 프론트 문서 동기화 (완료일: 2026-11-18)
+  - 핵심 결과: 미구현 기본 계정 기능(회원탈퇴 옵션 A Hard Delete + FK 정리, `LOCAL` 비밀번호 변경)과 주제 중심 확장(일괄 복약 체크 `batch-status`, `CAREGIVER_TAKEN_ALERT` 대리 복약 완료 알림)을 `SRS.md` v1.4.0 및 `API_SPEC.md` v1.4.0(42개 엔드포인트, 25개 `ErrorCode`)에 확정 반영하고, Phase 08 WBS(`DEV-01~02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 4종 동기화를 완료함.
+  - 검증 범위: 관련 문서 UTF-8(No BOM)·CJK/치환문자 0건·링크 실존 검증, 양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치, `TASKS_PHASE_08.md` 보관 및 `Recent Completions` 5건 제한 준수, 제품 소스 코드 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_08.md](archive/TASKS_PHASE_08.md)
 
 - [x] `TASK-P07-PM-02` Phase 07 완료 검수, `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-15)
   - 핵심 결과: `TASK-P07-DEV-01~03` 및 `TASK-P07-QA-01` 완료 산출물과 명세-구현 정합성을 검수하고, `README.md` Phase 07 로드맵·`FEATURES.md` 변경 이력 반영, 양방향 `API_SPEC.md`·`FRONTEND_HANDOFF.md`·`PROJECT_OVERVIEW.md` 구현 완료 상태 현행화 및 [BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 4절 `완료(Resolved)` 전환을 완료함.
@@ -45,21 +70,6 @@
 - [x] `TASK-P07-QA-01` Phase 07 외부 API 3단계 선택적 조회·DUR 8종 병렬 속도·SWR 폴백·Graceful Shutdown 및 오프라인 큐 재전송 통합 QA 검증 (완료일: 2026-11-15)
   - 핵심 결과: `Phase07TieredDrugSwrResilienceIntegrationTest`를 신설하여 Tier 1 검색 요약 선캐싱(`isLightweightSummary=true`) → Tier 2 다건 `dur-check`·약물 등록 Virtual Threads 경량 병렬 동기화(허가상세 XML·`e약은요` 생략) → Tier 3 상세 지연 로드(중복 이미지·DUR 호출 생략), 만료 캐시 SWR 즉시 반환·백그라운드 비동기 갱신·In-Flight 중복 방지·외부 장애 폴백, 배치 `MISSED` 전환 연동 오프라인 복약 체크 큐(`Option 2-B`) 재전송·과거 `actualTakenAt` 보존·다중 기기 중복 `400` 방어를 E2E로 검증함. 로컬 PostgreSQL·Redis·식약처 OpenAPI 연동 실서버 스모크 검증을 통해 Tier 1~3 DB 상태 전이, SWR 즉시 응답(`23ms`) 후 백그라운드 갱신(`800ms`), 오프라인 큐 재전송을 실증함.
   - 검증 범위: `.\gradlew.bat clean test check --no-daemon` 전체 45개 테스트 클래스 / 212개 테스트 케이스 100% 통과(실패·오류·건너뜀 0건) 및 로컬 PostgreSQL·Redis 연동 실서버 E2E 스모크 검증 완료.
-  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
-
-- [x] `TASK-P07-DEV-03` 서버 업데이트·일시 멈춤 대비 Graceful Shutdown(`20s`), Redis/외부 API 타임아웃 가드 설정 및 오프라인 복약 체크 재전송 호환 검증 테스트 보강 (완료일: 2026-11-15, GitHub Issue #18)
-  - 핵심 결과: `src/main/resources/application.yaml`, `src/test/resources/application.yaml`, `.env.example`에 `server.shutdown: graceful`, `spring.lifecycle.timeout-per-shutdown-phase: 20s`, `spring.data.redis.connect-timeout: 500ms`, `spring.data.redis.timeout: 1000ms` 및 식약처 3종 API 기본 타임아웃(`connect 2000ms / read 3500ms`)을 반영함. 오프라인 복약 체크 큐(`Option 2-B`) 재전송 시 과거 `actualTakenAt` 보존, 오프라인 중 `MISSED` 전환 로그의 `TAKEN`/`SKIPPED` 복구 전이 및 잔여 수량 1회 차감, 타 기기/직전 요청으로 이미 동일 상태일 때 `400 INTAKE_INVALID_STATUS_TRANSITION` 반환 및 수량 불변 계약을 검증하는 단위·통합 테스트를 보강함.
-  - 검증 범위: `PhillLogBackApplicationTests`(Graceful Shutdown·타임아웃 설정 바인딩 검증), `IntakeLogServiceTest` 및 `DrugMedicationScheduleIntakeIntegrationTest`(오프라인 큐 재전송 시나리오) 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 44개 테스트 클래스 209개 케이스 100% 통과(통과 209, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
-
-- [x] `TASK-P07-DEV-02` 의약품 3단계 선택적 조회(Tier 1 검색 요약 선캐싱 · Tier 2 `dur-check`/등록 경량·다건 병렬화 · Tier 3 상세 지연 로드) 및 만료 캐시 SWR 구현 (완료일: 2026-11-15, GitHub Issue #16)
-  - 핵심 결과: `DrugCache`에 경량 요약 판별(`isLightweightSummary()`) 및 부분 갱신(`updateLightweightSummary`) 메서드를 추가하고, `DrugService`에 Tier 1 검색 요약·이미지 선캐싱(`upsertLightweightPermitItem`), Tier 2 경량 동기화(`getOrSyncLightweightDrugByItemSeq`·`getOrSyncLightweightDrugsByItemSeqs`: `findByItemSeqIn` 일괄 조회 + 미캐시 다건 Virtual Threads 동시 병렬 I/O, 장문 허가 상세 XML·`e약은요` 생략), Tier 3 상세 조회 시 경량 요약 지연 로드 및 만료 캐시 즉시 반환 + 백그라운드 Virtual Thread 비동기 SWR(`inFlightSwrItemSeqs` 중복 방지)을 구현함. `MedicationService.createMedication`·`checkDurSafety`를 Tier 2 경량·다건 병렬 메서드로 전환함.
-  - 검증 범위: `DrugServiceTest` 3건(Tier 1 선캐싱→Tier 3 지연 로드 시 `resolveMissingImageFromPermitList` 중복 이미지 조회 생략, Tier 2 다건 후보 일괄 캐시+미캐시 동시 병렬화 및 상세 XML·`e약은요` 미호출, Tier 3 만료 캐시 즉시 반환+백그라운드 SWR 갱신 및 In-Flight 중복 방지) 및 `MedicationServiceTest` Tier 2 위임 검증 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 44개 테스트 클래스 206개 케이스 100% 통과(통과 206, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
-
-- [x] `TASK-P07-DEV-01` 식약처 OpenAPI `JdkClientHttpRequestFactory` 커넥션 풀 전환, `MfdsDurClient` 8종 완전 병렬화·부분 폴백 및 `numOfRows` 차등 경량화 구현 (완료일: 2026-11-15, GitHub Issue #14)
-  - 핵심 결과: `MfdsResponseSupport.createRestClientBuilder`를 `java.net.http.HttpClient`(`HTTP_2` + Keep-Alive 커넥션 풀) 기반 `JdkClientHttpRequestFactory`(`connect 2000ms / read 3500ms`)로 전환하고, `MfdsDurClient.fetchSafetyBundleByItemSeq`의 8종 DUR 오퍼레이션 직렬 호출을 Virtual Threads(`Executors.newVirtualThreadPerTaskExecutor()`) 동시 병렬 호출로 전환함. 병용금기(`numOfRows=100`)와 단일 품목 규칙 7종(`numOfRows=10`) 차등 요청 및 1~7종 실패 시 성공 항목만 보존하는 부분 폴백(8종 전원 실패 시에만 `DRUG_EXTERNAL_API_ERROR` 예외)을 구현함.
-  - 검증 범위: `MfdsResponseSupportTest` 타임아웃·팩토리 검증 1건 및 `MfdsDurClientTest` `CountDownLatch(8)` 동시 병렬·차등 `numOfRows`·부분 폴백·전원 실패 검증 추가 후 `.\gradlew.bat test check --rerun-tasks --no-daemon` 전체 44개 테스트 클래스 203개 케이스 100% 통과(통과 203, 실패 0, 오류 0, 건너뜀 0) 확인 완료.
   - 원문 링크: [TASKS_PHASE_07.md](archive/TASKS_PHASE_07.md)
 
 ---
@@ -73,3 +83,4 @@
 - [Phase 05 완료 보관 기록 (TASKS_PHASE_05.md)](archive/TASKS_PHASE_05.md)
 - [Phase 06 완료 보관 기록 (TASKS_PHASE_06.md)](archive/TASKS_PHASE_06.md)
 - [Phase 07 완료 보관 기록 (TASKS_PHASE_07.md)](archive/TASKS_PHASE_07.md)
+- [Phase 08 완료 보관 기록 (TASKS_PHASE_08.md)](archive/TASKS_PHASE_08.md)

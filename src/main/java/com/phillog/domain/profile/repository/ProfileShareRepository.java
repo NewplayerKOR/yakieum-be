@@ -52,6 +52,8 @@ public interface ProfileShareRepository extends JpaRepository<ProfileShare, Long
 
 	void deleteByProfileId(Long profileId);
 
+	void deleteBySharedUserId(Long sharedUserId);
+
 	@Query("""
 			SELECT ps
 			FROM ProfileShare ps

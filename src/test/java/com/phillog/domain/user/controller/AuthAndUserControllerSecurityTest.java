@@ -3,8 +3,10 @@ package com.phillog.domain.user.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -19,7 +21,9 @@ import com.phillog.domain.user.dto.OAuth2LoginResponse;
 import com.phillog.domain.user.dto.SignupRequest;
 import com.phillog.domain.user.dto.TokenRefreshResponse;
 import com.phillog.domain.user.dto.UserMeResponse;
+import com.phillog.domain.user.dto.UserPasswordChangeRequest;
 import com.phillog.domain.user.dto.UserUpdateRequest;
+import com.phillog.domain.user.dto.UserWithdrawRequest;
 import com.phillog.domain.user.entity.AuthProvider;
 import com.phillog.domain.user.service.AuthService;
 import com.phillog.domain.user.service.AuthService.AuthResult;
@@ -312,5 +316,84 @@ class AuthAndUserControllerSecurityTest {
 		assertThat(logoutResult.getResponse().getHeader(HttpHeaders.SET_COOKIE))
 				.contains("refresh_token=")
 				.contains("Max-Age=0");
+	}
+
+	@Test
+	@DisplayName("PATCH /api/v1/users/me/password 및 DELETE /api/v1/users/me 호출 시 비밀번호 변경, 회원탈퇴 쿠키 만료 및 에러 응답을 반환한다")
+	void changePasswordAndWithdrawMeEndpoints() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+
+		// 1. 비밀번호 변경 성공 (200 OK, data: null)
+		mockMvc.perform(patch("/api/v1/users/me/password")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "currentPassword": "CurrentPassword123!",
+								  "newPassword": "NewPassword456!"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.data").doesNotExist());
+
+		verify(userService).changePassword(
+				eq(1L),
+				eq(new UserPasswordChangeRequest("CurrentPassword123!", "NewPassword456!"))
+		);
+
+		// 2. 새 비밀번호 8자 미만 시 400 COMMON_INVALID_INPUT
+		mockMvc.perform(patch("/api/v1/users/me/password")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "currentPassword": "CurrentPassword123!",
+								  "newPassword": "short"
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(ErrorCode.COMMON_INVALID_INPUT.getCode()));
+
+		// 3. 소셜 계정 비밀번호 변경 시도 시 400 USER_PASSWORD_CHANGE_NOT_ALLOWED
+		doThrow(new BusinessException(ErrorCode.USER_PASSWORD_CHANGE_NOT_ALLOWED))
+				.when(userService).changePassword(eq(2L), any(UserPasswordChangeRequest.class));
+		String socialToken = jwtTokenProvider.createAccessToken(2L, "kakao@phillog.com");
+
+		mockMvc.perform(patch("/api/v1/users/me/password")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + socialToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "currentPassword": "AnyPassword123!",
+								  "newPassword": "NewPassword456!"
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value(ErrorCode.USER_PASSWORD_CHANGE_NOT_ALLOWED.getCode()));
+
+		// 4. 회원탈퇴 성공 (LOCAL 바디 포함 & 소셜 바디 생략 모두 200 OK 및 refresh_token Max-Age=0 쿠키 만료)
+		MvcResult withdrawResult = mockMvc.perform(delete("/api/v1/users/me")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "currentPassword": "NewPassword456!"
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.data").doesNotExist())
+				.andReturn();
+
+		verify(userService).withdrawMe(eq(1L), eq(new UserWithdrawRequest("NewPassword456!")));
+		assertThat(withdrawResult.getResponse().getHeader(HttpHeaders.SET_COOKIE))
+				.contains("refresh_token=")
+				.contains("Max-Age=0");
+
+		mockMvc.perform(delete("/api/v1/users/me")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + socialToken))
+				.andExpect(status().isOk())
+				.andExpect(header().exists(HttpHeaders.SET_COOKIE));
 	}
 }

@@ -1,6 +1,9 @@
 package com.phillog.domain.intake.service;
 
 import com.phillog.domain.intake.dto.DailyIntakeChecklistResponse;
+import com.phillog.domain.intake.dto.IntakeBatchStatusItemResponse;
+import com.phillog.domain.intake.dto.IntakeBatchStatusUpdateRequest;
+import com.phillog.domain.intake.dto.IntakeBatchStatusUpdateResponse;
 import com.phillog.domain.intake.dto.IntakeSnoozeRequest;
 import com.phillog.domain.intake.dto.IntakeSnoozeResponse;
 import com.phillog.domain.intake.dto.IntakeStatusUpdateRequest;
@@ -8,8 +11,13 @@ import com.phillog.domain.intake.dto.IntakeStatusUpdateResponse;
 import com.phillog.domain.intake.entity.IntakeLog;
 import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
+import com.phillog.domain.notification.dto.WebPushPayload;
+import com.phillog.domain.notification.service.WebPushNotificationService;
 import com.phillog.domain.profile.entity.Profile;
+import com.phillog.domain.profile.entity.ProfileShare;
+import com.phillog.domain.profile.repository.ProfileShareRepository;
 import com.phillog.domain.profile.service.ProfileAccessValidator;
+import com.phillog.domain.profile.service.ProfileAccessValidator.ProfileAccessContext;
 import com.phillog.domain.schedule.entity.IntakeSchedule;
 import com.phillog.domain.schedule.repository.IntakeScheduleRepository;
 import com.phillog.domain.schedule.service.ScheduleTimeCalculator;
@@ -22,15 +30,23 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 일자별 복약 체크리스트(IntakeLog) On-Demand 보정 조회, 3단계 상태 전이(TAKEN/SKIPPED/PENDING 롤백),
- * 약물 잔여 수량 차감·복원 및 다시 알림(Snooze) 관리 서비스 (SRS.md 5.2~5.5절, API_SPEC.md 9.1~9.3절).
+ * 일자별 복약 체크리스트(IntakeLog) On-Demand 보정 조회, 단건·다건(batch-status) 상태 전이(TAKEN/SKIPPED/PENDING 롤백),
+ * 약물 잔여 수량 차감·복원, 가족 대리 복약 완료 실시간 알림(CAREGIVER_TAKEN_ALERT) 및 다시 알림(Snooze) 관리 서비스 (SRS.md 5.2~5.5·5.10절, API_SPEC.md 9.1~9.3·10.4절).
  */
 @Service
 @RequiredArgsConstructor
@@ -40,12 +56,16 @@ public class IntakeLogService {
 	public static final int MAX_SNOOZE_COUNT = 3;
 	private static final Set<Integer> ALLOWED_SNOOZE_MINUTES = Set.of(10, 30);
 	private static final ZoneId DEFAULT_ZONE_ID = ZoneId.of("Asia/Seoul");
+	private static final Comparator<IntakeLog> LOG_ID_ASC =
+			Comparator.comparing(IntakeLog::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
 	private final IntakeLogRepository intakeLogRepository;
 	private final IntakeScheduleRepository intakeScheduleRepository;
 	private final UserRepository userRepository;
+	private final ProfileShareRepository profileShareRepository;
 	private final ProfileAccessValidator profileAccessValidator;
 	private final ScheduleTimeCalculator scheduleTimeCalculator;
+	private final WebPushNotificationService webPushNotificationService;
 
 	/**
 	 * 특정 일자(date)의 프로필 복약 체크리스트를 조회한다 (GET /api/v1/profiles/{profileId}/intake-logs?date=YYYY-MM-DD).
@@ -74,6 +94,7 @@ public class IntakeLogService {
 
 	/**
 	 * 복약 상태를 체크(TAKEN, SKIPPED)하거나 체크 취소(PENDING 롤백)하고 잔여 수량을 차감·복원한다 (PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status).
+	 * TAKEN으로 신규 전이된 경우 체크 본인을 제외한 수신 동의 보호자·소유자에게 CAREGIVER_TAKEN_ALERT를 비동기 발송한다.
 	 */
 	@Transactional
 	public IntakeStatusUpdateResponse updateIntakeStatus(
@@ -82,7 +103,7 @@ public class IntakeLogService {
 			Long logId,
 			IntakeStatusUpdateRequest request
 	) {
-		profileAccessValidator.validateEditorOrAbove(profileId, userId);
+		ProfileAccessContext accessContext = profileAccessValidator.validateEditorOrAbove(profileId, userId);
 		User checker = userRepository.findById(userId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
@@ -97,31 +118,91 @@ public class IntakeLogService {
 			throw new BusinessException(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION);
 		}
 
-		String normalizedNote = (request.note() != null && !request.note().isBlank())
-				? request.note().trim()
-				: null;
+		String normalizedNote = normalizeNote(request.note());
+		applyStatusTransition(log, previousStatus, targetStatus, checker, request.actualTakenAt(), normalizedNote);
 
-		switch (targetStatus) {
-			case TAKEN -> {
-				log.getMedication().deductQuantity();
-				log.markTaken(checker, request.actualTakenAt(), normalizedNote);
-			}
-			case SKIPPED -> {
-				if (previousStatus == IntakeStatus.TAKEN) {
-					log.getMedication().restoreQuantity();
-				}
-				log.markSkipped(checker, normalizedNote);
-			}
-			case PENDING -> {
-				if (previousStatus == IntakeStatus.TAKEN) {
-					log.getMedication().restoreQuantity();
-				}
-				log.resetToPending();
-			}
-			default -> throw new BusinessException(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION);
+		if (targetStatus == IntakeStatus.TAKEN) {
+			Profile effectiveProfile = accessContext != null && accessContext.profile() != null
+					? accessContext.profile()
+					: log.getProfile();
+			dispatchCaregiverTakenAlert(effectiveProfile, checker, List.of(log));
 		}
 
 		return IntakeStatusUpdateResponse.of(log, previousStatus);
+	}
+
+	/**
+	 * 1~30건의 복약 상태를 단일 트랜잭션으로 일괄 변경한다 (PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status).
+	 * 미존재/타 프로필 logId 포함 시 404로 전체 롤백하며, 이미 목표 상태와 동일한 항목은 멱등 건너뜀(alreadyUpdated=true) 처리한다.
+	 */
+	@Transactional
+	public IntakeBatchStatusUpdateResponse batchUpdateIntakeStatus(
+			Long userId,
+			Long profileId,
+			IntakeBatchStatusUpdateRequest request
+	) {
+		ProfileAccessContext accessContext = profileAccessValidator.validateEditorOrAbove(profileId, userId);
+		User checker = userRepository.findById(userId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+
+		if (request == null || request.logIds() == null || request.logIds().isEmpty()) {
+			throw new BusinessException(ErrorCode.COMMON_INVALID_INPUT);
+		}
+
+		IntakeStatus targetStatus = request.status();
+		if (targetStatus == null
+				|| targetStatus == IntakeStatus.SNOOZED
+				|| targetStatus == IntakeStatus.MISSED) {
+			throw new BusinessException(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION);
+		}
+
+		List<Long> uniqueLogIds = new ArrayList<>(new LinkedHashSet<>(request.logIds()));
+		List<IntakeLog> fetchedLogs = intakeLogRepository.findAllWithDetailsByIdInAndProfileId(uniqueLogIds, profileId);
+		Map<Long, IntakeLog> logMap = fetchedLogs.stream()
+				.collect(Collectors.toMap(IntakeLog::getId, Function.identity(), (a, b) -> a));
+
+		if (logMap.size() != uniqueLogIds.size()) {
+			throw new BusinessException(ErrorCode.INTAKE_LOG_NOT_FOUND);
+		}
+
+		String normalizedNote = normalizeNote(request.note());
+		List<IntakeBatchStatusItemResponse> items = new ArrayList<>(uniqueLogIds.size());
+		List<IntakeLog> newlyTakenLogs = new ArrayList<>();
+		int updatedCount = 0;
+		int skippedCount = 0;
+
+		for (Long logId : uniqueLogIds) {
+			IntakeLog log = logMap.get(logId);
+			IntakeStatus previousStatus = log.getStatus();
+
+			if (previousStatus == targetStatus) {
+				skippedCount++;
+				items.add(IntakeBatchStatusItemResponse.of(log, previousStatus, true));
+				continue;
+			}
+
+			applyStatusTransition(log, previousStatus, targetStatus, checker, request.actualTakenAt(), normalizedNote);
+			updatedCount++;
+			items.add(IntakeBatchStatusItemResponse.of(log, previousStatus, false));
+
+			if (targetStatus == IntakeStatus.TAKEN) {
+				newlyTakenLogs.add(log);
+			}
+		}
+
+		if (!newlyTakenLogs.isEmpty()) {
+			Profile effectiveProfile = accessContext != null && accessContext.profile() != null
+					? accessContext.profile()
+					: newlyTakenLogs.getFirst().getProfile();
+			dispatchCaregiverTakenAlert(effectiveProfile, checker, newlyTakenLogs);
+		}
+
+		return new IntakeBatchStatusUpdateResponse(
+				targetStatus,
+				updatedCount,
+				skippedCount,
+				items
+		);
 	}
 
 	/**
@@ -189,6 +270,141 @@ public class IntakeLogService {
 
 			intakeLogRepository.save(log);
 		}
+	}
+
+	private void applyStatusTransition(
+			IntakeLog log,
+			IntakeStatus previousStatus,
+			IntakeStatus targetStatus,
+			User checker,
+			OffsetDateTime actualTakenAt,
+			String normalizedNote
+	) {
+		switch (targetStatus) {
+			case TAKEN -> {
+				log.getMedication().deductQuantity();
+				log.markTaken(checker, actualTakenAt, normalizedNote);
+			}
+			case SKIPPED -> {
+				if (previousStatus == IntakeStatus.TAKEN) {
+					log.getMedication().restoreQuantity();
+				}
+				log.markSkipped(checker, normalizedNote);
+			}
+			case PENDING -> {
+				if (previousStatus == IntakeStatus.TAKEN) {
+					log.getMedication().restoreQuantity();
+				}
+				log.resetToPending();
+			}
+			default -> throw new BusinessException(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION);
+		}
+	}
+
+	private void dispatchCaregiverTakenAlert(
+			Profile profile,
+			User checker,
+			List<IntakeLog> newlyTakenLogs
+	) {
+		if (profile == null || checker == null || newlyTakenLogs == null || newlyTakenLogs.isEmpty()) {
+			return;
+		}
+
+		Set<Long> targetUserIds = new LinkedHashSet<>();
+		if (profile.getOwnerUser() != null && profile.getOwnerUser().getId() != null) {
+			targetUserIds.add(profile.getOwnerUser().getId());
+		}
+
+		if (profile.getId() != null) {
+			List<ProfileShare> acceptedAlertShares = profileShareRepository
+					.findAcceptedAlertTargetsByProfileId(profile.getId());
+			if (acceptedAlertShares != null) {
+				for (ProfileShare share : acceptedAlertShares) {
+					if (share != null && share.getSharedUser() != null && share.getSharedUser().getId() != null) {
+						targetUserIds.add(share.getSharedUser().getId());
+					}
+				}
+			}
+		}
+
+		if (checker.getId() != null) {
+			targetUserIds.remove(checker.getId());
+		}
+		if (targetUserIds.isEmpty()) {
+			return;
+		}
+
+		List<IntakeLog> sortedLogs = new ArrayList<>(newlyTakenLogs);
+		sortedLogs.sort(LOG_ID_ASC);
+		IntakeLog representative = sortedLogs.getFirst();
+		int count = sortedLogs.size();
+		String commonGroupName = resolveCommonGroupName(sortedLogs);
+		String representativeDisplayName = representative.getMedication().getDisplayName();
+
+		String medicationLabel;
+		String tag;
+		if (count == 1) {
+			medicationLabel = commonGroupName != null
+					? "[" + commonGroupName + " \u00b7 " + representativeDisplayName + "]"
+					: "[" + representativeDisplayName + "]";
+			tag = "intake-taken-" + representative.getId();
+		} else {
+			medicationLabel = "[" + representativeDisplayName + " 외 " + (count - 1) + "건]";
+			tag = "intake-taken-group-" + representative.getId();
+		}
+
+		String body = String.format(
+				"%s님의 %s 복약을 %s님이 완료 기록했습니다.",
+				profile.getName(),
+				medicationLabel,
+				checker.getName()
+		);
+		String url = "/profiles/" + profile.getId() + "/intake-logs";
+
+		Map<String, Object> data = new LinkedHashMap<>();
+		data.put("type", "CAREGIVER_TAKEN_ALERT");
+		data.put("profileId", profile.getId());
+		data.put("intakeLogId", representative.getId());
+		data.put("intakeLogIds", sortedLogs.stream().map(IntakeLog::getId).toList());
+		data.put("count", count);
+		data.put("groupName", commonGroupName);
+		data.put("checkedByUserName", checker.getName());
+
+		WebPushPayload payload = new WebPushPayload(
+				"복약 완료 알림",
+				body,
+				url,
+				tag,
+				Collections.unmodifiableMap(data)
+		);
+		webPushNotificationService.sendToUsersAsync(List.copyOf(targetUserIds), payload);
+	}
+
+	private String resolveCommonGroupName(List<IntakeLog> logs) {
+		String candidate = null;
+		for (int i = 0; i < logs.size(); i++) {
+			String groupName = normalizeGroupName(logs.get(i).getMedication().getGroupName());
+			if (groupName == null) {
+				return null;
+			}
+			if (i == 0) {
+				candidate = groupName;
+			} else if (!candidate.equals(groupName)) {
+				return null;
+			}
+		}
+		return candidate;
+	}
+
+	private String normalizeGroupName(String groupName) {
+		if (groupName == null || groupName.isBlank()) {
+			return null;
+		}
+		return groupName.trim();
+	}
+
+	private String normalizeNote(String note) {
+		return (note != null && !note.isBlank()) ? note.trim() : null;
 	}
 
 	private IntakeLog findIntakeLogOrThrow(Long logId, Long profileId) {
