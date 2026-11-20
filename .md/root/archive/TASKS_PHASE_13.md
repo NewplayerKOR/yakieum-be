@@ -53,3 +53,41 @@
   - **검증 범위 및 증거**:
     - `Phase13OcrRouteIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 79개 클래스 / 349개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `89.96%`, UTF-8 무결성 확인).
   - **미실행 사항**: 없음 (Flyway `V4` PostgreSQL 18 `prod` 실서버 스모크는 `TASK-P13-QA-01`에서 수행).
+
+- [x] `TASK-P13-QA-01` Phase 13 OCR 약물명 정규화 매칭·외용제 투여경로·Flyway `V4` 통합 E2E QA 검증
+  - **Phase**: Phase 13
+  - **담당**: QA / DevOps
+  - **우선순위**: P1
+  - **완료일**: 2026-11-20
+  - **목표**: `TASK-P13-DEV-01`~`DEV-02` 구현물을 `SRS.md`/`API_SPEC.md` v1.9.0 계약과 대조하고 독립 E2E 통합 테스트(`Phase13QaEndToEndVerificationTest`), Flyway `V1`~`V4` `prod`(`ddl-auto: validate`) 실서버 스모크 검증 완료 후 `FEATURES.md`를 갱신한다.
+  - **완료 기준 (DoD)**:
+    - `Phase13QaEndToEndVerificationTest` 신설: OCR 특수문자 정규화·3단계 폴백·`durCheck` 연동, 외용제(`TOPICAL`/`APPLY`/`GRAM`) CRUD 및 5종 응답 DTO 전파·하위 호환 `ORAL` 기본값, 비경구/혼재 Web Push 문구 분기 검증.
+    - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` 100% 통과(Checkstyle 0건), 로컬 PostgreSQL 18 + Redis 7 `prod` Flyway `V4` 기동·실 API 스모크 통과 및 `FEATURES.md` 갱신.
+  - **실제 결과**:
+    - `src/test/java/com/phillog/domain/phase13/Phase13QaEndToEndVerificationTest.java` 신설(3개 교차 E2E 시나리오: `QA-E2E-1` OCR 특수문자 정규화 2차/3차 폴백 매칭·특수문자 전용 스킵·원본 보존·기존 활성 약물 병용금기 DUR `DANGER` 자동 충돌 연동, `QA-E2E-2` `AdministrationRoute` 6종·`DosageUnit` `APPLY`/`GRAM` CRUD·하위 호환 `ORAL` 기본값·미지원 Enum `400`·5종 응답 DTO 전파, `QA-E2E-3` 비경구 단건 정시/Snooze/`MISSED` 보호자 알림 `"사용"` 및 대리 완료 `batch-status` 전원 비경구 `"사용"` vs 경구+비경구 혼재 `"복약"` 분기).
+    - `.md/root/FEATURES.md` 기능 카탈로그(OCR 3단계 폴백·멀티 프로바이더, 약물 `AdministrationRoute`/`APPLY`/`GRAM` 확장, Scheduler 비경구 문구 맥락화) 및 Changelog 갱신, `TASKS.md`·`TASKS_PHASE_13.md` 완료 반영.
+  - **검증 범위 및 증거**:
+    - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` `BUILD SUCCESSFUL`: 전체 `80개 클래스 / 352개 테스트` 100% 통과(failures=0, errors=0, skipped=0), Checkstyle `0건`, JaCoCo `INSTRUCTION 91.06%` / `LINE 90.07%` / `BRANCH 70.64%` / `METHOD 92.67%` / `CLASS 98.60%`.
+    - 로컬 PostgreSQL 18.7 + Redis 7 `prod` 프로파일(`ddl-auto: validate`, `phill-log-back-0.0.1-SNAPSHOT.jar`, 포트 `18085`) 2단계 라이브 스모크 100% 통과:
+      - 신규 빈 DB(`phillog_p13_verify`, 검증 후 삭제): `flyway_schema_history` `1:SQL:true,2:SQL:true,3:SQL:true,4:SQL:true`, `/actuator/health` `UP`.
+      - 기존 `phillog` DB(`V4` 증분 `4:SQL:true`): `/actuator/health` `UP`, 기본값 `ORAL`·`TOPICAL`/`APPLY`→`GRAM` 유지·미지원 Enum `400`·Schedule/IntakeLog/PRN/MedicalSummary 5종 DTO 전파·OCR Draft `MOCK` `200`·임시 회원 탈퇴 `200`(PostgreSQL 잔여 임시 유저 `0`건).
+    - `src/main/` 제품 소스 코드 무변경(`git diff --name-only src/main/` 0건) 및 수정 파일 전체 UTF-8(No BOM)·CJK/치환문자 0건 확인.
+  - **미실행 사항**: 없음.
+
+- [x] `TASK-P13-PM-02` Phase 13 최종 검수, `BACKEND_RECOMMENDATIONS.md` 6~7절 완료 전환 및 릴리스·프론트엔드 문서 최종 동기화
+  - **Phase**: Phase 13
+  - **담당**: PM
+  - **우선순위**: P1
+  - **완료일**: 2026-11-20
+  - **목표**: `TASK-P13-DEV-01`~`DEV-02`, `TASK-P13-QA-01` 완료 산출물과 명세-구현 정합성을 최종 검수하고, `API_SPEC.md`·`README.md`·`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*`(`BACKEND_RECOMMENDATIONS.md` 6~7절 `완료(Resolved)` 전환 포함) 최종 동기화를 완료한다.
+  - **완료 기준 (DoD)**:
+    - `AdministrationRoute` 6종, `DosageUnit` 10종, Flyway `V4__phase13_medication_administration_route.sql` 및 OCR 3단계 폴백 매칭 구현이 `SRS.md`/`API_SPEC.md` v1.9.0과 일치함을 검수하고 `.\gradlew.bat check --no-daemon` 전수 통과(`80개 클래스 / 352개 테스트`, Checkstyle 0건)를 재확인한다.
+    - `API_SPEC.md`, `README.md`, `FEATURES.md`, `TASKS.md`, `archive/TASKS_PHASE_13.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW,BACKEND_RECOMMENDATIONS}.md`를 최종 완료 상태(`OPEN_BACKLOG=0`, `RECENT=5`, 6~7절 `완료(Resolved)`)로 동기화한다.
+    - 모든 수정 문서의 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 정합성 및 `src/main/` 무변경을 확인한다.
+  - **실제 결과**:
+    - Phase 13 구현 Enum·Flyway `V4`·OCR 폴백 로직 명세 대조 및 `.\gradlew.bat check --no-daemon` 재실행 완료(`80개 클래스 / 352개 테스트 통과`, failures=0, errors=0, skipped=0, Checkstyle 0건).
+    - `back` 문서 5종 및 `front/.md/docs/*` 4종(`BACKEND_RECOMMENDATIONS.md` 6~7절 완료 전환 포함) 최종 릴리스 반영 완료(`OPEN_BACKLOG=0`, `RECENT=5`).
+  - **검증 범위 및 증거**:
+    - `.\gradlew.bat check --no-daemon` `BUILD SUCCESSFUL` (`CLASSES=80 TESTS=352 FAILURES=0 ERRORS=0 SKIPPED=0`).
+    - 자동 검증 스크립트로 수정 문서 9종 UTF-8(No BOM)·CJK/U+FFFD 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS.md` `OPEN_BACKLOG=0`/`RECENT=5`·`src/main/` 무변경 확인 완료.
+  - **미실행 사항**: 없음.

@@ -2,11 +2,11 @@
 
 - **문서 버전**: v1.9.0 (Phase 13 OCR 약물명 정규화·폴백 매칭 & 외용제 투여경로 `AdministrationRoute`·도포 단위 확장 포함)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-20)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~12 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵 전 기능 포함)는 백엔드 구현 및 독립 QA·실서버(`prod`, `ddl-auto: validate`) 스모크 검증(`75개 클래스 / 337개 테스트 통과`, Checkstyle 0건, JaCoCo Line 90.32%)이 완료되어 서버에 반영된 상태다. **Phase 13 하위 호환 확장 사양(OCR 약물명 특수문자 정규화·3단계 폴백 매칭, 외용제 투여경로 `AdministrationRoute` 6종 및 `DosageUnit` `APPLY`/`GRAM` 확장, 비경구 약물 Web Push `"사용"` 문구 맥락화 — 엔드포인트·에러 코드 수 변화 없음)은 `TASK-P13-PM-01`에서 사전 확정된 계약이며, `TASK-P13-DEV-01`~`DEV-02` 및 `TASK-P13-QA-01` 구현·검증 예정**이다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~13 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵 및 Phase 13 OCR 약물명 3단계 폴백 매칭·외용제 `AdministrationRoute` 6종·`DosageUnit` 10종·Flyway `V4`·비경구 Web Push 문구 맥락화 포함)는 백엔드 구현 및 독립 QA·실서버(`prod`, `ddl-auto: validate`) 스모크 검증(`80개 클래스 / 352개 테스트 통과`, Checkstyle 0건, JaCoCo Line 90.07%)이 완료되어 서버에 반영된 상태다.
 
 ---
 
