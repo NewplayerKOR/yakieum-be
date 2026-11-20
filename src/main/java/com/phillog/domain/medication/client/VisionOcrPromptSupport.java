@@ -36,7 +36,7 @@ final class VisionOcrPromptSupport {
 			  ]
 			}
 			규칙:
-			- dosageUnit은 TABLET, CAPSULE, PACKET, ML, DROP, PUFF, PATCH, OTHER 중 하나를 사용하세요.
+			- dosageUnit은 TABLET, CAPSULE, PACKET, ML, DROP, PUFF, PATCH, APPLY, GRAM, OTHER 중 하나를 사용하세요.
 			- suggestedTimeSlots는 MORNING, LUNCH, DINNER, BEDTIME 중 해당하는 값만 배열로 넣으세요.
 			- 이미지에서 약품을 찾지 못하면 {"items": []}를 반환하세요.
 			- 확인되지 않는 숫자 필드는 null로 반환하세요.

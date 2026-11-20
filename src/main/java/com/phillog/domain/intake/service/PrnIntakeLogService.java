@@ -4,6 +4,7 @@ import com.phillog.domain.intake.dto.PrnIntakeCreateRequest;
 import com.phillog.domain.intake.dto.PrnIntakeLogResponse;
 import com.phillog.domain.intake.entity.PrnIntakeLog;
 import com.phillog.domain.intake.repository.PrnIntakeLogRepository;
+import com.phillog.domain.medication.entity.AdministrationRoute;
 import com.phillog.domain.medication.entity.Medication;
 import com.phillog.domain.medication.repository.MedicationRepository;
 import com.phillog.domain.notification.dto.WebPushPayload;
@@ -231,10 +232,12 @@ public class PrnIntakeLogService {
 				? "[" + groupName + " \u00b7 " + medication.getDisplayName() + "]"
 				: "[" + medication.getDisplayName() + "]";
 
+		String actionVerb = AdministrationRoute.isNonOral(medication.getAdministrationRoute()) ? "사용" : "복용";
 		String body = String.format(
-				"%s님의 %s 필요시 복용(PRN)을 %s님이 기록했습니다.",
+				"%s님의 %s 필요시 %s(PRN)을 %s님이 기록했습니다.",
 				profile.getName(),
 				medicationLabel,
+				actionVerb,
 				checker.getName()
 		);
 		String url = "/profiles/" + profile.getId() + "/intake-logs";

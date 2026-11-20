@@ -1,6 +1,7 @@
 package com.phillog.domain.schedule.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.phillog.domain.medication.entity.AdministrationRoute;
 import com.phillog.domain.schedule.entity.IntakeSchedule;
 import com.phillog.domain.schedule.entity.MealTiming;
 import com.phillog.domain.schedule.entity.ScheduleType;
@@ -19,6 +20,7 @@ public record IntakeScheduleResponse(
 		Long medicationId,
 		String medicationDisplayName,
 		String medicationGroupName,
+		AdministrationRoute administrationRoute,
 		ScheduleType scheduleType,
 		TimeSlot timeSlot,
 		MealTiming mealTiming,
@@ -32,6 +34,46 @@ public record IntakeScheduleResponse(
 		boolean active
 ) {
 
+	/**
+	 * Phase 01~12 하위 호환용 생성자(투여경로 기본값 ORAL 적용).
+	 */
+	public IntakeScheduleResponse(
+			Long scheduleId,
+			Long profileId,
+			Long medicationId,
+			String medicationDisplayName,
+			String medicationGroupName,
+			ScheduleType scheduleType,
+			TimeSlot timeSlot,
+			MealTiming mealTiming,
+			LocalTime plannedTime,
+			Integer intervalHours,
+			List<String> daysOfWeek,
+			LocalDate startDate,
+			LocalDate endDate,
+			boolean alarmEnabled,
+			boolean active
+	) {
+		this(
+				scheduleId,
+				profileId,
+				medicationId,
+				medicationDisplayName,
+				medicationGroupName,
+				AdministrationRoute.ORAL,
+				scheduleType,
+				timeSlot,
+				mealTiming,
+				plannedTime,
+				intervalHours,
+				daysOfWeek,
+				startDate,
+				endDate,
+				alarmEnabled,
+				active
+		);
+	}
+
 	public static IntakeScheduleResponse from(IntakeSchedule schedule) {
 		return new IntakeScheduleResponse(
 				schedule.getId(),
@@ -39,6 +81,9 @@ public record IntakeScheduleResponse(
 				schedule.getMedication().getId(),
 				schedule.getMedication().getDisplayName(),
 				schedule.getMedication().getGroupName(),
+				schedule.getMedication().getAdministrationRoute() != null
+						? schedule.getMedication().getAdministrationRoute()
+						: AdministrationRoute.ORAL,
 				schedule.getScheduleType(),
 				schedule.getTimeSlot(),
 				schedule.getMealTiming(),

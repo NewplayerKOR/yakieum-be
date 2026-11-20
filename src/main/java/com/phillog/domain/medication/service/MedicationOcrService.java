@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -43,6 +44,12 @@ public class MedicationOcrService {
 			"image/png",
 			"image/webp"
 	);
+	private static final Pattern SPECIAL_SEPARATOR_PATTERN = Pattern.compile("[_/\\\\\\-\u00b7,]+");
+	private static final Pattern BRACKET_CONTENT_PATTERN = Pattern.compile("\\([^)]*\\)|\\[[^\\]]*\\]");
+	private static final Pattern DOSAGE_TOKEN_PATTERN = Pattern.compile(
+			"(?i)(?:^|\\s)\\d+(?:\\.\\d+)?\\s*(?:mg|mcg|ug|\u00b5g|g|ml|%|iu|밀리그람|밀리그램|그람|그램|마이크로그램|밀리리터)(?=\\s|$)"
+	);
+	private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s+");
 
 	private final ProfileAccessValidator profileAccessValidator;
 	private final PrescriptionOcrClient prescriptionOcrClient;
@@ -135,35 +142,66 @@ public class MedicationOcrService {
 	}
 
 	private OcrMatchedDrugResponse matchDrugByName(String rawMedicationName) {
-		if (rawMedicationName == null || rawMedicationName.isBlank()) {
+		List<String> candidates = buildSearchCandidates(rawMedicationName);
+		if (candidates.isEmpty()) {
 			return null;
 		}
-		String keyword = extractSearchKeyword(rawMedicationName);
-		if (keyword.isBlank()) {
-			return null;
-		}
-		try {
-			PageResponse<DrugSearchItemResponse> searchResult = drugService.searchDrugs(
-					keyword,
-					"ALL",
-					false,
-					0,
-					1
-			);
-			if (searchResult == null || searchResult.content() == null || searchResult.content().isEmpty()) {
+		for (String candidate : candidates) {
+			try {
+				PageResponse<DrugSearchItemResponse> searchResult = drugService.searchDrugs(
+						candidate,
+						"ALL",
+						false,
+						0,
+						1
+				);
+				if (searchResult != null && searchResult.content() != null && !searchResult.content().isEmpty()) {
+					return OcrMatchedDrugResponse.from(searchResult.content().getFirst());
+				}
+			} catch (BusinessException ex) {
+				log.warn("OCR 추출 약품의 식약처 검색 매칭을 건너뜁니다(keyword={}): {}", candidate, ex.getMessage());
 				return null;
 			}
-			return OcrMatchedDrugResponse.from(searchResult.content().getFirst());
-		} catch (BusinessException ex) {
-			log.warn("OCR 추출 약품의 식약처 검색 매칭을 건너뜁니다(keyword={}): {}", keyword, ex.getMessage());
-			return null;
 		}
+		return null;
 	}
 
-	private String extractSearchKeyword(String rawMedicationName) {
-		String trimmed = rawMedicationName.trim();
-		String firstToken = trimmed.split("\\s+")[0];
-		return firstToken.length() >= 2 ? firstToken : trimmed;
+	/**
+	 * OCR 추출 원문 약물명을 특수 구분자 정규화 후 3단계 폴백 후보 목록(중복 제거)으로 변환한다 (SRS.md 5.15절).
+	 * 1차: 특수 구분자 공백 치환 정규화 전체 문자열
+	 * 2차: 괄호 구문 및 함량·단위 토큰 제거 핵심 품목명
+	 * 3차: 정규화 첫 의미 토큰(2자 이상)
+	 */
+	List<String> buildSearchCandidates(String rawMedicationName) {
+		if (rawMedicationName == null || rawMedicationName.isBlank()) {
+			return List.of();
+		}
+		String normalized = collapseSpaces(SPECIAL_SEPARATOR_PATTERN.matcher(rawMedicationName).replaceAll(" "));
+		if (normalized.isEmpty()) {
+			return List.of();
+		}
+
+		Set<String> candidates = new LinkedHashSet<>();
+		candidates.add(normalized);
+
+		String withoutBrackets = BRACKET_CONTENT_PATTERN.matcher(normalized).replaceAll(" ");
+		String coreName = collapseSpaces(DOSAGE_TOKEN_PATTERN.matcher(withoutBrackets).replaceAll(" "));
+		if (!coreName.isEmpty()) {
+			candidates.add(coreName);
+		}
+
+		String firstToken = normalized.split(" ")[0];
+		if (firstToken.length() >= 2) {
+			candidates.add(firstToken);
+		}
+		return List.copyOf(candidates);
+	}
+
+	private String collapseSpaces(String text) {
+		if (text == null) {
+			return "";
+		}
+		return WHITESPACE_PATTERN.matcher(text).replaceAll(" ").trim();
 	}
 
 	private MedicationDurCheckResponse runAutoDurCheck(

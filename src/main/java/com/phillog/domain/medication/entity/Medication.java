@@ -63,6 +63,11 @@ public class Medication extends BaseTimeEntity {
 	@Column(name = "dosage_unit", nullable = false, length = 30)
 	private DosageUnit dosageUnit = DosageUnit.TABLET;
 
+	@Enumerated(EnumType.STRING)
+	@ColumnDefault("'ORAL'")
+	@Column(name = "administration_route", nullable = false, length = 30)
+	private AdministrationRoute administrationRoute = AdministrationRoute.ORAL;
+
 	@Column(name = "total_quantity", precision = 10, scale = 2)
 	private BigDecimal totalQuantity;
 
@@ -96,6 +101,7 @@ public class Medication extends BaseTimeEntity {
 			String groupName,
 			BigDecimal dosageAmount,
 			DosageUnit dosageUnit,
+			AdministrationRoute administrationRoute,
 			BigDecimal totalQuantity,
 			BigDecimal remainingQuantity,
 			String instructionsMemo,
@@ -111,6 +117,7 @@ public class Medication extends BaseTimeEntity {
 		this.groupName = groupName;
 		this.dosageAmount = dosageAmount != null ? dosageAmount : new BigDecimal("1.00");
 		this.dosageUnit = dosageUnit != null ? dosageUnit : DosageUnit.TABLET;
+		this.administrationRoute = administrationRoute != null ? administrationRoute : AdministrationRoute.ORAL;
 		this.totalQuantity = totalQuantity;
 		this.remainingQuantity = remainingQuantity;
 		this.instructionsMemo = instructionsMemo;
@@ -235,6 +242,15 @@ public class Medication extends BaseTimeEntity {
 			return;
 		}
 		this.groupName = rawGroupName.isBlank() ? null : rawGroupName.trim();
+	}
+
+	/**
+	 * 복용 약물 투여경로를 부분 수정한다(null이면 기존 값을 유지한다).
+	 */
+	public void updateAdministrationRoute(AdministrationRoute administrationRoute) {
+		if (administrationRoute != null) {
+			this.administrationRoute = administrationRoute;
+		}
 	}
 
 	/**

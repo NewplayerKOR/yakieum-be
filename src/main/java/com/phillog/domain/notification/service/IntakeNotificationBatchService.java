@@ -5,6 +5,7 @@ import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.intake.repository.IntakeLogRepository.ScheduleDateKey;
 import com.phillog.domain.medication.dto.MedicationResponse;
+import com.phillog.domain.medication.entity.AdministrationRoute;
 import com.phillog.domain.medication.entity.Medication;
 import com.phillog.domain.medication.repository.MedicationRepository;
 import com.phillog.domain.medication.service.MedicationDepletionCalculator;
@@ -139,9 +140,11 @@ public class IntakeNotificationBatchService {
 		for (GroupedNotification group : partitionLogsByGroup(onTimeLogs, true)) {
 			group.logs().forEach(IntakeLog::markReminderSent);
 			Long ownerUserId = group.profile().getOwnerUser().getId();
-			String body = String.format("%s님의 %s 복용 시간입니다.",
+			String actionVerb = resolveActionVerb(group);
+			String body = String.format("%s님의 %s %s 시간입니다.",
 					group.profile().getName(),
-					buildMedicationLabel(group));
+					buildMedicationLabel(group),
+					actionVerb);
 			WebPushPayload payload = buildNotificationPayload(
 					"INTAKE_REMINDER",
 					"복약 시간 알림",
@@ -162,9 +165,11 @@ public class IntakeNotificationBatchService {
 					.mapToInt(IntakeLog::getSnoozeCount)
 					.max()
 					.orElse(0);
-			String body = String.format("%s님의 %s 복용 확인을 잊지 마세요.",
+			String actionVerb = resolveActionVerb(group);
+			String body = String.format("%s님의 %s %s 확인을 잊지 마세요.",
 					group.profile().getName(),
-					buildMedicationLabel(group));
+					buildMedicationLabel(group),
+					actionVerb);
 			WebPushPayload payload = buildNotificationPayload(
 					"INTAKE_SNOOZE_REMINDER",
 					"다시 알림 - 복약 시간",
@@ -229,9 +234,11 @@ public class IntakeNotificationBatchService {
 				continue;
 			}
 
-			String body = String.format("%s님이 %s 복용을 아직 완료하지 않았습니다.",
+			String actionVerb = resolveActionVerb(group);
+			String body = String.format("%s님이 %s %s을 아직 완료하지 않았습니다.",
 					profile.getName(),
-					buildMedicationLabel(group));
+					buildMedicationLabel(group),
+					actionVerb);
 			WebPushPayload payload = buildNotificationPayload(
 					"CAREGIVER_MISSED_ALERT",
 					"미복용 케어 알림",
@@ -301,6 +308,13 @@ public class IntakeNotificationBatchService {
 		String url = "/profiles/" + group.profile().getId() + "/intake-logs";
 		Map<String, Object> data = buildPayloadData(type, group, snoozeCount);
 		return new WebPushPayload(title, body, url, tag, data);
+	}
+
+	private String resolveActionVerb(GroupedNotification group) {
+		boolean allNonOral = !group.logs().isEmpty() && group.logs().stream()
+				.allMatch(logItem -> logItem.getMedication() != null
+						&& AdministrationRoute.isNonOral(logItem.getMedication().getAdministrationRoute()));
+		return allNonOral ? "사용" : "복용";
 	}
 
 	private String buildMedicationLabel(GroupedNotification group) {

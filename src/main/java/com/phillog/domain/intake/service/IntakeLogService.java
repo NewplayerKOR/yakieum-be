@@ -11,6 +11,7 @@ import com.phillog.domain.intake.dto.IntakeStatusUpdateResponse;
 import com.phillog.domain.intake.entity.IntakeLog;
 import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
+import com.phillog.domain.medication.entity.AdministrationRoute;
 import com.phillog.domain.notification.dto.WebPushPayload;
 import com.phillog.domain.notification.event.WebPushDispatchEvent;
 import com.phillog.domain.profile.entity.Profile;
@@ -354,10 +355,16 @@ public class IntakeLogService {
 			tag = "intake-taken-group-" + representative.getId();
 		}
 
+		boolean allNonOral = !sortedLogs.isEmpty() && sortedLogs.stream()
+				.allMatch(logItem -> logItem.getMedication() != null
+						&& AdministrationRoute.isNonOral(logItem.getMedication().getAdministrationRoute()));
+		String actionNoun = allNonOral ? "사용" : "복약";
+
 		String body = String.format(
-				"%s님의 %s 복약을 %s님이 완료 기록했습니다.",
+				"%s님의 %s %s을 %s님이 완료 기록했습니다.",
 				profile.getName(),
 				medicationLabel,
+				actionNoun,
 				checker.getName()
 		);
 		String url = "/profiles/" + profile.getId() + "/intake-logs";

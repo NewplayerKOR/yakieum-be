@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v1.8.0 (Phase 12 식약처 낱알 식별 검색 · 이메일 비밀번호 찾기/재설정 · 처방전·약봉투 OCR 초안 생성 포함)
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`
+- **문서 버전**: v1.9.0 (Phase 13 OCR 약물명 정규화·폴백 매칭 & 외용제 투여경로 `AdministrationRoute`·도포 단위 확장 포함)
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-20)
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~12 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵 전 기능 포함)는 백엔드 구현 및 독립 QA·실서버(`prod`, `ddl-auto: validate`) 스모크 검증(`75개 클래스 / 337개 테스트 통과`, Checkstyle 0건, JaCoCo Line 90.32%)이 완료되어 서버에 반영된 상태다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~12 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵 전 기능 포함)는 백엔드 구현 및 독립 QA·실서버(`prod`, `ddl-auto: validate`) 스모크 검증(`75개 클래스 / 337개 테스트 통과`, Checkstyle 0건, JaCoCo Line 90.32%)이 완료되어 서버에 반영된 상태다. **Phase 13 하위 호환 확장 사양(OCR 약물명 특수문자 정규화·3단계 폴백 매칭, 외용제 투여경로 `AdministrationRoute` 6종 및 `DosageUnit` `APPLY`/`GRAM` 확장, 비경구 약물 Web Push `"사용"` 문구 맥락화 — 엔드포인트·에러 코드 수 변화 없음)은 `TASK-P13-PM-01`에서 사전 확정된 계약이며, `TASK-P13-DEV-01`~`DEV-02` 및 `TASK-P13-QA-01` 구현·검증 예정**이다.
 
 ---
 
@@ -686,7 +686,8 @@
 }
 ```
   - `itemSeq`: 선택 (식약처 검색 연동 약물일 때 전달하며, 수기 입력 약물/영양제는 `null` 허용. **Phase 07 Tier 2 경량 동기화**: `itemSeq` 전달 시 등록 응답 및 DUR 평가에 필요한 품목 기본정보(`DrugCache`)와 `DrugDurCache`(DUR 8종 병렬)만 선택 조회하며, 장문 허가 상세 XML 4종 및 `e약은요` 상세 API 호출은 생략한다.)
-  - `displayName`, `dosageAmount`(> 0), `dosageUnit`: 필수
+  - `displayName`, `dosageAmount`(> 0), `dosageUnit`: 필수 (`DosageUnit`: `TABLET`, `CAPSULE`, `PACKET`, `ML`, `DROP`, `PUFF`, `PATCH`, `APPLY`(Phase 13, 회 도포), `GRAM`(Phase 13, g), `OTHER`)
+  - `administrationRoute` (Phase 13 선택, 기본 `ORAL`): 투여경로 (`ORAL` | `TOPICAL` | `OPHTHALMIC` | `INHALATION` | `PATCH` | `OTHER`). 미전달 시 `ORAL`로 저장되며, 응답(`MedicationResponse`, `IntakeLogItemResponse`, `IntakeScheduleResponse`, `PrnIntakeLogResponse`, `MedicalSummaryReportResponse.ActiveMedicationItem`)에 함께 반환된다.
   - `groupName`: 선택 (최대 50자; 복용 목적/처방 묶음명 예: `"비염약"`, `"고혈압약"`; 앞뒤 공백은 제거하며 `null` 또는 공백 문자열 입력 시 `null` 저장)
 - **Response (`201 Created`)**:
 ```json
@@ -739,7 +740,7 @@
     - 비어 있지 않은 문자열 전달 시 `.trim()` 기준 해당 그룹 약물만 필터 반환
     - 빈 문자열(`""`) 또는 공백 전달 시 그룹 미지정(`groupName == null`) 약물만 필터 반환
 - **DUR 교차 경고 연동 (`7.1`~`7.2` 공통)**: 목록·상세 조회 및 등록/수정 응답의 `warnings`에는 해당 프로필 내 다른 활성 복용 약물(`active = true`)과의 병용금기·효능군중복 DUR 교차 경고가 N+1 없이 배치 조회(`drug_dur_caches`)로 함께 반환된다. **`groupName`으로 목록을 필터링하더라도 교차 경고는 필터링되지 않은 프로필 전체 활성 약물 기준으로 평가한다.**
-- **`PATCH`**: `displayName`, `groupName`, `dosageAmount`, `dosageUnit`, `totalQuantity`, `remainingQuantity`, `instructionsMemo`, `active` 부분 수정.
+- **`PATCH`**: `displayName`, `groupName`, `dosageAmount`, `dosageUnit`, `administrationRoute`(Phase 13 선택, `null`이면 기존 값 유지), `totalQuantity`, `remainingQuantity`, `instructionsMemo`, `active` 부분 수정.
   - `groupName`을 요청 본문에서 생략하거나 `null`로 전달하면 기존 그룹명을 유지하며, 빈 문자열(`""` 또는 공백 문자열)을 전달하면 `null`로 초기화해 그룹 지정을 해제한다(`@Size(max = 50)`).
 - **`DELETE`**: 복용 기록(`IntakeLog`) 이력 보존을 위해 Soft Delete(`active = false` 및 연결된 활성 스케줄 `active = false` 전환)를 기본으로 수행한다.
 
@@ -1894,6 +1895,7 @@
 - **동작**:
   - 업로드 이미지는 디스크·DB에 저장하지 않고 메모리에서 `PrescriptionOcrClient`(`Mock`/외부 Vision 어댑터)로 추출 직후 폐기한다.
   - 추출 항목마다 `DrugService` 식약처 매칭(`matchedDrug`) 및 매칭된 `itemSeq` 목록에 대한 `MedicationService.checkDurSafety`(`durCheck`)를 자동 수행하여 초안 반환. 외부 장애 시 `502 OCR_EXTERNAL_API_ERROR`.
+  - **(Phase 13 고도화)**: `rawMedicationName` 원본은 응답에 그대로 보존하되, 식약처 매칭 시 `_`, `/`, `\`, `-`, `·`, `,` 특수 구분자를 공백으로 치환·연속 공백 축소 후 ① 정규화 전체 문자열 → ② 괄호·함량/단위(`500mg`, `10ml`, `0.5g`, `100mcg`, `%`, `IU` 등) 제거 핵심 품목명 → ③ 첫 의미 토큰(2자 이상) 순으로 중복 없이 3단계 폴백 검색을 수행한다.
 - **Response (`200 OK`)**:
 ```json
 {

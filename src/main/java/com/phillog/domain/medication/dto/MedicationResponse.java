@@ -1,6 +1,7 @@
 package com.phillog.domain.medication.dto;
 
 import com.phillog.domain.drug.dto.DrugWarningResponse;
+import com.phillog.domain.medication.entity.AdministrationRoute;
 import com.phillog.domain.medication.entity.DosageUnit;
 import com.phillog.domain.medication.entity.Medication;
 import java.math.BigDecimal;
@@ -18,6 +19,7 @@ public record MedicationResponse(
 		String groupName,
 		BigDecimal dosageAmount,
 		DosageUnit dosageUnit,
+		AdministrationRoute administrationRoute,
 		BigDecimal totalQuantity,
 		BigDecimal remainingQuantity,
 		boolean lowStockWarning,
@@ -60,6 +62,7 @@ public record MedicationResponse(
 				groupName,
 				dosageAmount,
 				dosageUnit,
+				AdministrationRoute.ORAL,
 				totalQuantity,
 				remainingQuantity,
 				lowStockWarning,
@@ -71,6 +74,54 @@ public record MedicationResponse(
 				null,
 				null,
 				null,
+				warnings
+		);
+	}
+
+	/**
+	 * Phase 10~12 하위 호환용 생성자(투여경로 기본값 ORAL 적용).
+	 */
+	public MedicationResponse(
+			Long medicationId,
+			Long profileId,
+			MedicationDrugInfoResponse drugInfo,
+			String displayName,
+			String groupName,
+			BigDecimal dosageAmount,
+			DosageUnit dosageUnit,
+			BigDecimal totalQuantity,
+			BigDecimal remainingQuantity,
+			boolean lowStockWarning,
+			String instructionsMemo,
+			boolean active,
+			boolean prn,
+			Integer minIntervalHours,
+			Integer maxDailyDoses,
+			BigDecimal estimatedDailyConsumption,
+			Integer daysRemaining,
+			LocalDate estimatedDepletionDate,
+			List<DrugWarningResponse> warnings
+	) {
+		this(
+				medicationId,
+				profileId,
+				drugInfo,
+				displayName,
+				groupName,
+				dosageAmount,
+				dosageUnit,
+				AdministrationRoute.ORAL,
+				totalQuantity,
+				remainingQuantity,
+				lowStockWarning,
+				instructionsMemo,
+				active,
+				prn,
+				minIntervalHours,
+				maxDailyDoses,
+				estimatedDailyConsumption,
+				daysRemaining,
+				estimatedDepletionDate,
 				warnings
 		);
 	}
@@ -94,6 +145,9 @@ public record MedicationResponse(
 				medication.getGroupName(),
 				medication.getDosageAmount(),
 				medication.getDosageUnit(),
+				medication.getAdministrationRoute() != null
+						? medication.getAdministrationRoute()
+						: AdministrationRoute.ORAL,
 				medication.getTotalQuantity(),
 				medication.getRemainingQuantity(),
 				isLowStock(medication.getRemainingQuantity(), medication.getDosageAmount()),

@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.8.0
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-19)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`
+- **문서 버전**: v1.9.0
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-20)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -765,6 +765,21 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
 4. **처방전·약봉투 OCR 초안 생성 (`POST /api/v1/profiles/{profileId}/medications/ocr-draft`, F5)**:
    - `EDITOR` 이상 권한자가 `multipart/form-data`로 이미지(`image/jpeg`, `image/png`, `image/webp`, 최대 `10MB`; 위반 시 `400 OCR_INVALID_IMAGE`)를 업로드하면, 디스크·DB에 이미지를 영구 저장하지 않고 메모리에서 `PrescriptionOcrClient`로 추출 직후 즉시 폐기한다(개인정보 무저장 원칙).
    - 추출된 약품 후보마다 기존 `DrugService.searchDrugs`로 식약처 매칭(`matchedDrug`)을 수행하고, 매칭된 `itemSeq` 목록에 대해 기존 `MedicationService.checkDurSafety`를 자동 실행해 `durCheck` 결과와 함께 등록 초안(`PrescriptionOcrDraftResponse`)을 반환한다. 외부 Vision/OCR 장애 시 `502 OCR_EXTERNAL_API_ERROR`를 반환한다.
+
+### 5.15 OCR 약물명 정규화 매칭 및 외용제 투여경로·단위 확장 규칙 (Phase 13 확정)
+1. **처방전 OCR 추출 약물명 특수문자 정규화 및 단계적 폴백 매칭**:
+   - `MedicationOcrService`는 OCR 엔진이 추출한 `rawMedicationName` 원본 텍스트를 응답에 그대로 보존하되, 식약처 매칭(`DrugService.searchDrugs`) 호출 전 아래 단계적 후보 리스트(`LinkedHashSet` 중복 제거)로 순차 조회하여 매칭률과 DUR 사전 점검 커버리지를 높인다.
+     - **사전 정규화**: `_`, `/`, `\`, `-`, `·`, `,` 특수 구분자를 공백으로 치환하고 연속 공백을 단일 공백으로 축소한다(예: `"타이레놀정_500mg"` → `"타이레놀정 500mg"`).
+     - **1차 후보**: 정규화된 전체 문자열.
+     - **2차 후보 (핵심 품목명 폴백)**: 1차 결과가 0건일 때 괄호 구문(`(...)`, `[...]`) 및 함량·단위 토큰(`500mg`, `10ml`, `0.5g`, `100mcg`, `1%`, `1000IU` 등)을 제거한 핵심 품목명(예: `"타이레놀정"`, `"코싹엘정"`).
+     - **3차 후보 (첫 의미 토큰 폴백)**: 2차도 실패 시 정규화된 첫 토큰(2자 이상).
+2. **외용제 투여경로(`AdministrationRoute`) 및 도포 단위(`DosageUnit`) 확장**:
+   - 신규 Enum `AdministrationRoute` 6종을 도입한다: `ORAL`(경구, 기본값), `TOPICAL`(외용·도포: 연고·크림·겔·로션), `OPHTHALMIC`(점안·안연고), `INHALATION`(흡입·스프레이), `PATCH`(부착·패치), `OTHER`(기타).
+   - `DosageUnit`을 기존 8종에서 **`APPLY`(회 도포)**, **`GRAM`(g)** 2종을 추가한 **총 10종**으로 하위 호환 확장한다.
+   - Flyway `V4__phase13_medication_administration_route.sql`로 `medications` 테이블에 `administration_route VARCHAR(30) NOT NULL DEFAULT 'ORAL'` 컬럼을 추가(`@ColumnDefault("'ORAL'")` 병행)하며, 기존 데이터는 모두 `ORAL`로 무손실 마이그레이션된다.
+   - `MedicationCreateRequest`/`MedicationUpdateRequest`에 선택 필드 `administrationRoute`를 추가하고(생성 미지정 시 `ORAL`, 수정 `null` 시 기존 값 유지), `MedicationResponse`, `IntakeLogItemResponse`, `IntakeScheduleResponse`, `PrnIntakeLogResponse`, `MedicalSummaryReportResponse.ActiveMedicationItem`에 `administrationRoute`를 전파한다.
+3. **Web Push 알림 문구 맥락화**:
+   - 정시 알림(`INTAKE_REMINDER`), 다시 알림(`INTAKE_SNOOZE_REMINDER`), 미복용 케어 알림(`CAREGIVER_MISSED_ALERT`), 가족 대리 완료 알림(`CAREGIVER_TAKEN_ALERT`) 발송 시 대상 약물(또는 묶음 그룹 내 전체 약물)이 모두 비경구(`administrationRoute != ORAL`)인 경우 알림 본문 동사를 `"복용"` 대신 `"사용"`으로 분기한다(경구 단독 및 경구+외용 혼재 그룹은 기존 `"복용"` 유지).
 
 ---
 

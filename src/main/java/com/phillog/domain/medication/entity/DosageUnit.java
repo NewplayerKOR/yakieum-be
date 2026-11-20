@@ -11,5 +11,7 @@ public enum DosageUnit {
 	DROP,
 	PUFF,
 	PATCH,
+	APPLY,
+	GRAM,
 	OTHER
 }
