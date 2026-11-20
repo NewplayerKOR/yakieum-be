@@ -104,6 +104,8 @@
 - **Phase 12: 외부 연동 & 계정 복구 확장 (완료)**
   - 식약처 낱알 식별 검색(`GET /api/v1/drugs/identify`, `Mock`/실 OpenAPI 어댑터 + Redis 6h Fail-Open 캐시), 이메일 기반 비밀번호 찾기/재설정(`POST /api/v1/auth/password-reset/request`·`confirm`, Redis 15분 1회용 토큰·계정 열거 방지·`Mock`/`SMTP` 어댑터·IP Rate Limit `429`·기존 세션 즉시 `401` 무효화), 처방전·약봉투 OCR 초안 생성(`POST /api/v1/profiles/{profileId}/medications/ocr-draft`, 10MB·MIME 검증·디스크/DB 무저장 메모리 분석·`Mock`/Vision 어댑터 + 식약처 매칭·DUR 자동 점검) 및 33개 표준 `ErrorCode` 확장을 DB 스키마 변경 없이 구현 (`TASK-P12-PM-01`, `TASK-P12-DEV-01` ~ `TASK-P12-DEV-03`)
   - 통합 E2E 회귀(`75개 테스트 클래스 / 337개 케이스`, Checkstyle 0건, JaCoCo Line `90.32%`)·로컬 PostgreSQL 18/Redis 7 `prod`(`ddl-auto: validate`) 실서버 스모크 검증 및 F1~F12 마스터 로드맵 릴리스 문서 최종 동기화 (`TASK-P12-QA-01`, `TASK-P12-PM-02`)
+- **Phase 13: OCR 약물명 정규화 매칭 & 외용제 투여경로·단위 확장 (진행 중 — 명세 확정)**
+  - 프론트엔드 권장 사항([BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 6~7절) 수용: OCR 추출 약물명 특수문자(`_`, `-`, `/` 등) 정규화 및 3단계 폴백 식약처 매칭, Flyway `V4` 기반 `AdministrationRoute`(6종)·`DosageUnit`(`APPLY`, `GRAM` 추가 총 10종) 하위 호환 확장 및 비경구 약물 Web Push `"사용"` 문구 맥락화 (`TASK-P13-PM-01` 완료, `TASK-P13-DEV-01`~`PM-02` 진행 예정)
 
 ---
 

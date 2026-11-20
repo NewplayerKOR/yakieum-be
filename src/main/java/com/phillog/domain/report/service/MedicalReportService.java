@@ -10,6 +10,7 @@ import com.phillog.domain.intake.entity.IntakeStatus;
 import com.phillog.domain.intake.entity.PrnIntakeLog;
 import com.phillog.domain.intake.repository.IntakeLogRepository;
 import com.phillog.domain.intake.repository.PrnIntakeLogRepository;
+import com.phillog.domain.medication.entity.AdministrationRoute;
 import com.phillog.domain.medication.entity.Medication;
 import com.phillog.domain.medication.repository.MedicationRepository;
 import com.phillog.domain.medication.service.MedicationDepletionCalculator;
@@ -137,6 +138,9 @@ public class MedicalReportService {
 					medication.getDrugCache() != null ? medication.getDrugCache().getMainIngredient() : null,
 					medication.getDosageAmount(),
 					medication.getDosageUnit(),
+					medication.getAdministrationRoute() != null
+							? medication.getAdministrationRoute()
+							: AdministrationRoute.ORAL,
 					medication.isPrn(),
 					medication.getRemainingQuantity(),
 					estimate.daysRemaining(),

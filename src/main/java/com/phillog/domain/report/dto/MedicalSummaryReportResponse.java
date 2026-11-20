@@ -1,6 +1,7 @@
 package com.phillog.domain.report.dto;
 
 import com.phillog.domain.drug.dto.DrugWarningResponse;
+import com.phillog.domain.medication.entity.AdministrationRoute;
 import com.phillog.domain.medication.entity.DosageUnit;
 import com.phillog.domain.profile.entity.Gender;
 import com.phillog.domain.profile.entity.RelationshipType;
@@ -52,12 +53,45 @@ public record MedicalSummaryReportResponse(
 			String mainIngredient,
 			BigDecimal dosageAmount,
 			DosageUnit dosageUnit,
+			AdministrationRoute administrationRoute,
 			boolean prn,
 			BigDecimal remainingQuantity,
 			Integer daysRemaining,
 			List<String> scheduleSummaries,
 			List<DrugWarningResponse> warnings
 	) {
+
+		/**
+		 * Phase 11~12 하위 호환용 생성자(투여경로 기본값 ORAL 적용).
+		 */
+		public ActiveMedicationItem(
+				Long medicationId,
+				String displayName,
+				String groupName,
+				String mainIngredient,
+				BigDecimal dosageAmount,
+				DosageUnit dosageUnit,
+				boolean prn,
+				BigDecimal remainingQuantity,
+				Integer daysRemaining,
+				List<String> scheduleSummaries,
+				List<DrugWarningResponse> warnings
+		) {
+			this(
+					medicationId,
+					displayName,
+					groupName,
+					mainIngredient,
+					dosageAmount,
+					dosageUnit,
+					AdministrationRoute.ORAL,
+					prn,
+					remainingQuantity,
+					daysRemaining,
+					scheduleSummaries,
+					warnings
+			);
+		}
 	}
 
 	/**

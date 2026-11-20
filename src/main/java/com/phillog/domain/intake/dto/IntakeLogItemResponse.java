@@ -2,6 +2,7 @@ package com.phillog.domain.intake.dto;
 
 import com.phillog.domain.intake.entity.IntakeLog;
 import com.phillog.domain.intake.entity.IntakeStatus;
+import com.phillog.domain.medication.entity.AdministrationRoute;
 import com.phillog.domain.medication.entity.DosageUnit;
 import com.phillog.domain.schedule.entity.MealTiming;
 import com.phillog.domain.schedule.entity.TimeSlot;
@@ -19,6 +20,7 @@ public record IntakeLogItemResponse(
 		String medicationGroupName,
 		BigDecimal dosageAmount,
 		DosageUnit dosageUnit,
+		AdministrationRoute administrationRoute,
 		TimeSlot timeSlot,
 		MealTiming mealTiming,
 		OffsetDateTime scheduledDateTime,
@@ -30,6 +32,48 @@ public record IntakeLogItemResponse(
 		String note
 ) {
 
+	/**
+	 * Phase 01~12 하위 호환용 생성자(투여경로 기본값 ORAL 적용).
+	 */
+	public IntakeLogItemResponse(
+			Long logId,
+			Long scheduleId,
+			Long medicationId,
+			String medicationDisplayName,
+			String medicationGroupName,
+			BigDecimal dosageAmount,
+			DosageUnit dosageUnit,
+			TimeSlot timeSlot,
+			MealTiming mealTiming,
+			OffsetDateTime scheduledDateTime,
+			IntakeStatus status,
+			OffsetDateTime actualTakenAt,
+			String checkedByUserName,
+			int snoozeCount,
+			OffsetDateTime nextSnoozeAt,
+			String note
+	) {
+		this(
+				logId,
+				scheduleId,
+				medicationId,
+				medicationDisplayName,
+				medicationGroupName,
+				dosageAmount,
+				dosageUnit,
+				AdministrationRoute.ORAL,
+				timeSlot,
+				mealTiming,
+				scheduledDateTime,
+				status,
+				actualTakenAt,
+				checkedByUserName,
+				snoozeCount,
+				nextSnoozeAt,
+				note
+		);
+	}
+
 	public static IntakeLogItemResponse from(IntakeLog log) {
 		return new IntakeLogItemResponse(
 				log.getId(),
@@ -39,6 +83,9 @@ public record IntakeLogItemResponse(
 				log.getMedication().getGroupName(),
 				log.getMedication().getDosageAmount(),
 				log.getMedication().getDosageUnit(),
+				log.getMedication().getAdministrationRoute() != null
+						? log.getMedication().getAdministrationRoute()
+						: AdministrationRoute.ORAL,
 				log.getSchedule().getTimeSlot(),
 				log.getSchedule().getMealTiming(),
 				log.getScheduledDateTime(),

@@ -81,6 +81,7 @@ public class MedicationService {
 				.groupName(normalizeNullableText(request.groupName()))
 				.dosageAmount(request.dosageAmount())
 				.dosageUnit(request.dosageUnit())
+				.administrationRoute(request.administrationRoute())
 				.totalQuantity(request.totalQuantity())
 				.remainingQuantity(request.remainingQuantity())
 				.instructionsMemo(normalizeNullableText(request.instructionsMemo()))
@@ -224,6 +225,7 @@ public class MedicationService {
 				request.active()
 		);
 		medication.patchGroupName(request.groupName());
+		medication.updateAdministrationRoute(request.administrationRoute());
 		medication.updatePrnSettings(
 				request.prn(),
 				request.minIntervalHours(),

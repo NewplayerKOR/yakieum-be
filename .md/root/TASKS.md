@@ -27,15 +27,37 @@
 
 ### [QA / DevOps]
 
-(현재 대기 중인 QA / DevOps 작업 없음)
+- [ ] `TASK-P13-QA-01` Phase 13 OCR 약물명 정규화 매칭·외용제 투여경로·Flyway `V4` 통합 E2E QA 검증
+  - **Phase**: Phase 13 | **담당**: QA / DevOps | **우선순위**: P1
+  - **목표**: `TASK-P13-DEV-01`~`DEV-02` 구현물을 `SRS.md`/`API_SPEC.md` v1.9.0 계약과 대조하고 독립 E2E 통합 테스트(`Phase13QaEndToEndVerificationTest`), Flyway `V1`~`V4` `prod`(`ddl-auto: validate`) 실서버 스모크 검증 완료 후 `FEATURES.md`를 갱신한다.
+  - **완료 기준 (DoD)**:
+    - `Phase13QaEndToEndVerificationTest` 신설: OCR 특수문자 정규화·3단계 폴백·`durCheck` 연동, 외용제(`TOPICAL`/`APPLY`/`GRAM`) CRUD 및 5종 응답 DTO 전파·하위 호환 `ORAL` 기본값, 비경구/혼재 Web Push 문구 분기 검증.
+    - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` 100% 통과(Checkstyle 0건), 로컬 PostgreSQL 18 + Redis 7 `prod` Flyway `V4` 기동·실 API 스모크 통과 및 `FEATURES.md` 갱신.
 
 ### [PM]
 
-(현재 대기 중인 PM 작업 없음)
+- [ ] `TASK-P13-PM-02` Phase 13 최종 검수, `BACKEND_RECOMMENDATIONS.md` 6~7절 완료 전환 및 릴리스·프론트엔드 문서 최종 동기화
+  - **Phase**: Phase 13 | **담당**: PM | **우선순위**: P1
+  - **목표**: `TASK-P13-DEV-01`~`DEV-02`, `TASK-P13-QA-01` 완료 산출물과 명세-구현 정합성을 최종 검수하고, `API_SPEC.md`·`README.md`·`FEATURES.md` 릴리스 반영 및 `front/.md/docs/*`(`BACKEND_RECOMMENDATIONS.md` 6~7절 `완료(Resolved)` 전환 포함) 최종 동기화를 완료한다.
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P13-DEV-02` 외용제 투여경로(`AdministrationRoute`)·도포 단위(`DosageUnit` `APPLY`/`GRAM`) 확장, Flyway `V4` 및 Web Push 문구 맥락화 구현 (완료일: 2026-11-20)
+  - 핵심 결과: `AdministrationRoute` 6종, `DosageUnit` `APPLY`/`GRAM`(총 10종), Flyway `V4__phase13_medication_administration_route.sql`(`administration_route` 추가 및 `medications_dosage_unit_check` 10종 갱신), `Medication` 엔티티·요청/응답 DTO 7종 하위 호환 전파 및 `IntakeNotificationBatchService`·`IntakeLogService`·`PrnIntakeLogService` 비경구 약물 Web Push `"사용"` 문구 분기를 구현함.
+  - 검증 범위: `Phase13OcrRouteIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 79개 클래스 / 349개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `89.96%`, UTF-8 무결성 확인).
+  - 원문 링크: [TASKS_PHASE_13.md](archive/TASKS_PHASE_13.md)
+
+- [x] `TASK-P13-DEV-01` 처방전 OCR 추출 약물명 특수문자 정규화 및 3단계 폴백 식약처 매칭 개선 구현 (완료일: 2026-11-20)
+  - 핵심 결과: `MedicationOcrService`에 특수 구분자(`_`, `/`, `\`, `-`, `·`, `,`) 공백 치환 정규화 및 `LinkedHashSet` 기반 3단계 순차 폴백(정규화 전체 → 괄호·함량/단위 제거 핵심 품목명 → 첫 의미 토큰) 매칭을 구현하고 원본 `rawMedicationName` 보존 및 `durCheck` 자동 연동을 검증함.
+  - 검증 범위: `MedicationOcrServiceTest`, `Phase13OcrRouteIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 79개 클래스 / 349개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `89.96%`, UTF-8 무결성 확인).
+  - 원문 링크: [TASKS_PHASE_13.md](archive/TASKS_PHASE_13.md)
+
+- [x] `TASK-P13-PM-01` Phase 13(OCR 약물명 정규화·폴백 매칭 & 외용제 투여경로·단위 확장) `SRS.md`/`API_SPEC.md` v1.9.0 개정, WBS 할당 및 프론트엔드 문서 동기화 (완료일: 2026-11-20)
+  - 핵심 결과: 프론트엔드 개선 권장 사항(`BACKEND_RECOMMENDATIONS.md` 6~7절)을 수용해 OCR 특수문자 정규화·3단계 폴백 식약처 매칭, `AdministrationRoute` 6종·`DosageUnit` 10종(`APPLY`, `GRAM` 추가)·Flyway `V4`·Web Push `"사용"` 문구 맥락화를 `SRS.md`/`API_SPEC.md` v1.9.0에 확정 반영하고 Phase 13 WBS 4건(`DEV-01`~`DEV-02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
+  - 검증 범위: 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_13.md` 보관·`Recent Completions` 5건 제한(`OPEN_BACKLOG=4`) 및 `src/main/` 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_13.md](archive/TASKS_PHASE_13.md)
 
 - [x] `TASK-P12-PM-02` Phase 12 최종 검수(F1~F12 마스터 로드맵 완결), `FEATURES.md`·`README.md` 릴리스 반영 및 프론트엔드 문서 최종 동기화 (완료일: 2026-11-19)
   - 핵심 결과: Phase 12 신규 컨트롤러 3종·DTO·`ErrorCode`(33종)와 `SRS.md`/`API_SPEC.md` v1.8.0(총 64개 API) 명세 정합성을 최종 검수하고, `API_SPEC.md`·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_12.md` 및 `front/.md/docs/*` 3종을 Phase 01~12 전체 구현·검증 완료 상태로 동기화하여 F1~F12 마스터 확장 로드맵을 완결함.
@@ -45,21 +67,6 @@
 - [x] `TASK-P12-QA-01` Phase 12 낱알식별·이메일 비밀번호 재설정·처방전 OCR 초안 통합 E2E QA 검증 (완료일: 2026-11-19)
   - 핵심 결과: 독립 QA 통합 E2E 테스트(`Phase12QaEndToEndVerificationTest`)를 신설하여 `F9` 낱알식별(미인증 `401`·공백/페이지 경계 `400`·`size=50` 페이징·Redis 6시간 정규화 캐시 Hit·외부 장애 `502`), `F11` 이메일 비밀번호 재설정(형식 `400`·미가입/소셜 계정 열거 방지 `200`·짧은 비밀번호 토큰 미소비·1회용 재사용 `400`·구 Access Token 즉시 `401`·IP Rate Limit `429` 헤더), `F5` 처방전 OCR 초안(MIME 3종·빈파일/비허용/`10MB` 초과 `400`·기존 약물 병용금기 DUR `DANGER` 자동 충돌·외부 `502`·`OWNER`/`EDITOR`/`VIEWER`/`PENDING`/제3자 RBAC)을 교차 검증하고, 로컬 PostgreSQL 18 + Redis 7 `prod`(`ddl-auto: validate`) 실 API 라이브 스모크 및 `FEATURES.md` 갱신을 완료함.
   - 검증 범위: `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` 전체 75개 클래스 / 337개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `90.32%` / Instruction `91.28%`), 로컬 PostgreSQL 18 + Redis 7 `prod` 기동·실 API 스모크 통과(잔여 임시 유저 0건), `src/main/` 무변경 및 UTF-8 무결성 확인.
-  - 원문 링크: [TASKS_PHASE_12.md](archive/TASKS_PHASE_12.md)
-
-- [x] `TASK-P12-DEV-03` `F5` 처방전·약봉투 OCR 초안 생성 API (`POST /api/v1/profiles/{profileId}/medications/ocr-draft`) 구현 (완료일: 2026-11-19)
-  - 핵심 결과: `PrescriptionOcrClient`(`MockPrescriptionOcrClient` 기본 / `ExternalVisionOcrClient` 실연동·`502 OCR_EXTERNAL_API_ERROR`), `MedicationOcrService`, `MedicationOcrController`를 신설하여 `EDITOR` 이상 권한자 대상 `image/jpeg`·`image/png`·`image/webp` 및 `10MB` 제한 검증(`400 OCR_INVALID_IMAGE`), 디스크/DB 무저장 메모리 분석, `DrugService` 식약처 매칭(`matchedDrug`) 및 `MedicationService.checkDurSafety`(`durCheck`) 자동 실행을 구현함.
-  - 검증 범위: `MedicationOcrServiceTest`, `Phase12ExternalIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 74개 클래스 / 334개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `90.38%`, UTF-8 무결성 확인).
-  - 원문 링크: [TASKS_PHASE_12.md](archive/TASKS_PHASE_12.md)
-
-- [x] `TASK-P12-DEV-02` `F11` 이메일 기반 비밀번호 찾기·재설정 API (`POST /api/v1/auth/password-reset/request`, `confirm`) 구현 (완료일: 2026-11-19)
-  - 핵심 결과: `PasswordResetMailSender`(`Mock`/`SMTP`), `RedisPasswordResetTokenRepository`(`auth:password-reset:{token}`, TTL 15분, 원자적 1회 소비), `PasswordResetService`, `PasswordResetController`를 신설하고 `SecurityConfig`·`RateLimitFilter`를 확장하여 계정 열거 방지 동일 `200 OK`, IP별 `429`, 1회용 토큰 재사용 차단(`400 AUTH_PASSWORD_RESET_TOKEN_INVALID`), `BCrypt` 갱신 및 `RefreshTokenRevokeEvent`(`AFTER_COMMIT`) 기반 구 Access Token 즉시 `401` 차단을 구현함.
-  - 검증 범위: `PasswordResetServiceTest`, `Phase12ExternalIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 74개 클래스 / 334개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `90.38%`, UTF-8 무결성 확인).
-  - 원문 링크: [TASKS_PHASE_12.md](archive/TASKS_PHASE_12.md)
-
-- [x] `TASK-P12-DEV-01` `ErrorCode` 3종 확장(총 33종) 및 `F9` 식약처 낱알 식별 검색 API (`GET /api/v1/drugs/identify`) 구현 (완료일: 2026-11-19)
-  - 핵심 결과: `ErrorCode` 3종(`AUTH_PASSWORD_RESET_TOKEN_INVALID`, `OCR_INVALID_IMAGE`, `OCR_EXTERNAL_API_ERROR` — 총 33종) 및 `GlobalExceptionHandler`(`MaxUploadSizeExceededException` → `400 OCR_INVALID_IMAGE`)을 확장하고, `PillIdentificationClient`(`Mock`/`Mfds` 어댑터 분리), `PillIdentificationCacheService`(Redis 6시간 Fail-Open), `PillIdentificationService`, `PillIdentificationController`로 `GET /api/v1/drugs/identify`(조건 누락 `400`, `size` 최대 50, 외부 장애 `502`)를 구현함.
-  - 검증 범위: `GlobalExceptionHandlerTest`, `PillIdentificationServiceTest`, `Phase12ExternalIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 74개 클래스 / 334개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `90.38%`, UTF-8 무결성 확인).
   - 원문 링크: [TASKS_PHASE_12.md](archive/TASKS_PHASE_12.md)
 
 ---
@@ -78,3 +85,4 @@
 - [Phase 10 완료 보관 기록 (TASKS_PHASE_10.md)](archive/TASKS_PHASE_10.md)
 - [Phase 11 완료 보관 기록 (TASKS_PHASE_11.md)](archive/TASKS_PHASE_11.md)
 - [Phase 12 완료 보관 기록 (TASKS_PHASE_12.md)](archive/TASKS_PHASE_12.md)
+- [Phase 13 완료 보관 기록 (TASKS_PHASE_13.md)](archive/TASKS_PHASE_13.md)

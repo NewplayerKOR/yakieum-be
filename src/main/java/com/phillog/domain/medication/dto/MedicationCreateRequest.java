@@ -1,5 +1,6 @@
 package com.phillog.domain.medication.dto;
 
+import com.phillog.domain.medication.entity.AdministrationRoute;
 import com.phillog.domain.medication.entity.DosageUnit;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -47,11 +48,13 @@ public record MedicationCreateRequest(
 
 		@Min(value = 1, message = "PRN 1일 최대 복용 횟수는 1회 이상이어야 합니다.")
 		@Max(value = 24, message = "PRN 1일 최대 복용 횟수는 24회 이하여야 합니다.")
-		Integer maxDailyDoses
+		Integer maxDailyDoses,
+
+		AdministrationRoute administrationRoute
 ) {
 
 	/**
-	 * Phase 01~09 하위 호환용 생성자(PRN 필드 미지정 시 기본값 적용).
+	 * Phase 01~09 하위 호환용 생성자(PRN·투여경로 필드 미지정 시 기본값 적용).
 	 */
 	public MedicationCreateRequest(
 			String itemSeq,
@@ -74,6 +77,39 @@ public record MedicationCreateRequest(
 				instructionsMemo,
 				false,
 				null,
+				null,
+				null
+		);
+	}
+
+	/**
+	 * Phase 10~12 하위 호환용 생성자(투여경로 미지정 시 기본값 ORAL 적용).
+	 */
+	public MedicationCreateRequest(
+			String itemSeq,
+			String displayName,
+			String groupName,
+			BigDecimal dosageAmount,
+			DosageUnit dosageUnit,
+			BigDecimal totalQuantity,
+			BigDecimal remainingQuantity,
+			String instructionsMemo,
+			Boolean prn,
+			Integer minIntervalHours,
+			Integer maxDailyDoses
+	) {
+		this(
+				itemSeq,
+				displayName,
+				groupName,
+				dosageAmount,
+				dosageUnit,
+				totalQuantity,
+				remainingQuantity,
+				instructionsMemo,
+				prn,
+				minIntervalHours,
+				maxDailyDoses,
 				null
 		);
 	}
