@@ -18,11 +18,16 @@ import com.phillog.domain.medication.client.MockPrescriptionOcrClient;
 import com.phillog.domain.medication.client.PrescriptionOcrClient;
 import com.phillog.domain.medication.dto.MedicationDurCheckRequest;
 import com.phillog.domain.medication.dto.MedicationDurCheckResponse;
+import com.phillog.domain.medication.dto.OcrExtractedMedication;
+import com.phillog.domain.medication.dto.OcrExtractionResult;
 import com.phillog.domain.medication.dto.PrescriptionOcrDraftResponse;
+import com.phillog.domain.medication.entity.DosageUnit;
 import com.phillog.domain.profile.service.ProfileAccessValidator;
+import com.phillog.domain.schedule.entity.TimeSlot;
 import com.phillog.global.common.PageResponse;
 import com.phillog.global.error.BusinessException;
 import com.phillog.global.error.ErrorCode;
+import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -134,6 +139,8 @@ class MedicationOcrServiceTest {
 				null,
 				DrugDataSource.PERMIT_INFO
 		);
+		when(drugService.searchDrugs(eq("타이레놀정 500mg"), eq("ALL"), eq(false), anyInt(), eq(1)))
+				.thenReturn(new PageResponse<>(List.of(), 0, 1, 0, 0, false));
 		when(drugService.searchDrugs(eq("타이레놀정"), eq("ALL"), eq(false), anyInt(), eq(1)))
 				.thenReturn(new PageResponse<>(List.of(matchedDrug), 0, 1, 1, 1, false));
 
@@ -162,5 +169,91 @@ class MedicationOcrServiceTest {
 		verify(medicationService).checkDurSafety(eq(1L), eq(10L), durCaptor.capture());
 		assertThat(durCaptor.getValue().itemSeqs()).containsExactly("202106092");
 		assertThat(durCaptor.getValue().resolveIncludeActiveMedications()).isTrue();
+	}
+
+	@Test
+	@DisplayName("특수문자·괄호·함량이 포함된 OCR 약물명을 3단계 후보로 정규화하고 중복 없이 생성한다")
+	void buildSearchCandidatesNormalizesAndDeduplicates() {
+		assertThat(medicationOcrService.buildSearchCandidates("타이레놀정_500mg"))
+				.containsExactly("타이레놀정 500mg", "타이레놀정");
+		assertThat(medicationOcrService.buildSearchCandidates("코싹엘정-10mg(함량)"))
+				.containsExactly("코싹엘정 10mg(함량)", "코싹엘정");
+		assertThat(medicationOcrService.buildSearchCandidates("아목시실린/클라불란산\u00b7정 625mg"))
+				.containsExactly("아목시실린 클라불란산 정 625mg", "아목시실린 클라불란산 정", "아목시실린");
+	}
+
+	@Test
+	@DisplayName("특수문자 포함 OCR 약물명이 1차 검색 실패 시 2·3차 폴백으로 매칭되고 원본명 유지 및 DUR 자동 점검에 연결된다")
+	void createOcrDraftMatchesSpecialCharMedicationsViaFallbackAndRunsDurCheck() {
+		PrescriptionOcrClient customClient = mock(PrescriptionOcrClient.class);
+		when(customClient.extract(any(), anyString(), any()))
+				.thenReturn(new OcrExtractionResult(
+						"GEMINI",
+						List.of(
+								new OcrExtractedMedication(
+										"타이레놀정_500mg",
+										new BigDecimal("1.00"),
+										DosageUnit.TABLET,
+										3,
+										3,
+										List.of(TimeSlot.MORNING, TimeSlot.LUNCH, TimeSlot.DINNER),
+										0.95
+								),
+								new OcrExtractedMedication(
+										"코싹엘정-10mg(함량)",
+										new BigDecimal("1.00"),
+										DosageUnit.TABLET,
+										1,
+										7,
+										List.of(TimeSlot.BEDTIME),
+										0.91
+								)
+						)
+				));
+
+		MedicationOcrService service = new MedicationOcrService(
+				profileAccessValidator,
+				customClient,
+				drugService,
+				medicationService
+		);
+
+		PageResponse<DrugSearchItemResponse> emptyPage = new PageResponse<>(List.of(), 0, 1, 0, 0, false);
+		DrugSearchItemResponse tylenol = new DrugSearchItemResponse(
+				100L, "202106092", "타이레놀정500밀리그람(아세트아미노펜)", "한국존슨앤드존슨판매(유)",
+				"일반의약품", "아세트아미노펜", null, null, null, DrugDataSource.PERMIT_INFO
+		);
+		DrugSearchItemResponse cossac = new DrugSearchItemResponse(
+				101L, "200805123", "코싹엘정", "유한양행",
+				"전문의약품", "레보세티리진", null, null, null, DrugDataSource.PERMIT_INFO
+		);
+
+		when(drugService.searchDrugs(eq("타이레놀정 500mg"), eq("ALL"), eq(false), eq(0), eq(1)))
+				.thenReturn(emptyPage);
+		when(drugService.searchDrugs(eq("타이레놀정"), eq("ALL"), eq(false), eq(0), eq(1)))
+				.thenReturn(new PageResponse<>(List.of(tylenol), 0, 1, 1, 1, false));
+		when(drugService.searchDrugs(eq("코싹엘정 10mg(함량)"), eq("ALL"), eq(false), eq(0), eq(1)))
+				.thenReturn(emptyPage);
+		when(drugService.searchDrugs(eq("코싹엘정"), eq("ALL"), eq(false), eq(0), eq(1)))
+				.thenReturn(new PageResponse<>(List.of(cossac), 0, 1, 1, 1, false));
+
+		MedicationDurCheckResponse durResponse = new MedicationDurCheckResponse(
+				10L, 2, 1, false, false, "안전 점검 완료", List.of(), List.of()
+		);
+		when(medicationService.checkDurSafety(eq(1L), eq(10L), any(MedicationDurCheckRequest.class)))
+				.thenReturn(durResponse);
+
+		MockMultipartFile file = new MockMultipartFile("file", "rx.jpg", "image/jpeg", new byte[]{1, 2, 3});
+		PrescriptionOcrDraftResponse response = service.createOcrDraft(1L, 10L, file);
+
+		assertThat(response.items()).hasSize(2);
+		assertThat(response.items().get(0).rawMedicationName()).isEqualTo("타이레놀정_500mg");
+		assertThat(response.items().get(0).matchedDrug().itemSeq()).isEqualTo("202106092");
+		assertThat(response.items().get(1).rawMedicationName()).isEqualTo("코싹엘정-10mg(함량)");
+		assertThat(response.items().get(1).matchedDrug().itemSeq()).isEqualTo("200805123");
+
+		ArgumentCaptor<MedicationDurCheckRequest> durCaptor = ArgumentCaptor.forClass(MedicationDurCheckRequest.class);
+		verify(medicationService).checkDurSafety(eq(1L), eq(10L), durCaptor.capture());
+		assertThat(durCaptor.getValue().itemSeqs()).containsExactly("202106092", "200805123");
 	}
 }
