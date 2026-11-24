@@ -104,7 +104,8 @@
      2. `Artifact Registry 작성자` (`roles/artifactregistry.writer`)
      3. `서비스 계정 사용자` (`roles/iam.serviceAccountUser`)
 2. 생성된 서비스 계정 클릭 -> **키(Keys)** 탭 -> **키 추가(Add key)** -> **새 키 만들기(Create new key)** -> **JSON** 선택 후 다운로드.
-   - 다운로드된 JSON 파일 내용은 Step 6의 GitHub Secret `GCP_SA_KEY`에 붙여넣은 뒤, 로컬 PC에서는 삭제하거나 안전하게 보관하세요.
+   - **주의**: 반드시 **JSON** 형식을 선택해야 합니다(**P12** 바이너리 키를 선택해 붙여넣으면 GitHub Actions에서 `failed to parse service account key JSON credentials` 오류가 발생합니다).
+   - 다운로드된 `*.json` 파일을 메모장/VS Code로 열어 `{`로 시작하고 `}`로 끝나는 평문 JSON(`"type": "service_account"` 포함) 전체를 Step 6의 GitHub Secret `GCP_SA_KEY`에 붙여넣은 뒤, 로컬 PC에서는 삭제하거나 안전하게 보관하세요.
 
 ---
 
@@ -125,7 +126,7 @@ GitHub Actions가 이미지를 배포하기 전에, Cloud Run 서비스 껍데�
      - **컨테이너 포트**: `8080`
      - **메모리**: **`1 GiB`**
      - **CPU**: **`1`**
-     - **요청 제한 시간**: `60`초
+     - **요청 제한 시간**: `90`초 (처방전 OCR 60초 타임아웃 대비 여유 확보)
      - **요청당 최대 동시 요청 수**: `40`
 2. 같은 화면의 **변수 및 보안 비밀(Variables & Secrets)** 탭에서 `.env.prod.example`을 참고하여 환경변수를 등록합니다.
    - **최소 필수 환경변수 목록**:
@@ -153,7 +154,7 @@ GitHub Actions가 이미지를 배포하기 전에, Cloud Run 서비스 껍데�
      | `KAKAO_REDIRECT_URI` | `https://phill-log.ttagyulab.com/auth/callback/kakao` |
      | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 값 |
      | `GOOGLE_REDIRECT_URI` | `https://phill-log.ttagyulab.com/auth/callback/google` |
-     | `PASSWORD_RESET_URL_BASE` | `https://phill-log.ttagyulab.com/auth/password-reset` |
+     | `PASSWORD_RESET_URL_BASE` | `https://phill-log.ttagyulab.com/reset-password` |
      | `OCR_PROVIDER` / `OCR_API_KEY` | `gemini` 및 Gemini API 키 (미사용 시 `mock`) |
    - **팁**: 비밀번호·API 키 등 민감 값은 추후 **GCP Secret Manager**로 옮겨 참조할 수도 있습니다(월 6개 시크릿 버전 무료).
 3. 하단 **만들기(Create)** 클릭.

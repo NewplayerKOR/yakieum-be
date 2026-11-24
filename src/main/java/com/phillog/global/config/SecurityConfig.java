@@ -64,8 +64,13 @@ public class SecurityConfig {
 			List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
 	private static final List<String> ALLOWED_CORS_HEADERS =
 			List.of("Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin");
-	private static final List<String> EXPOSED_CORS_HEADERS =
-			List.of("Set-Cookie", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining");
+	private static final List<String> EXPOSED_CORS_HEADERS = List.of(
+			"Set-Cookie",
+			"Retry-After",
+			"Content-Disposition",
+			"X-RateLimit-Limit",
+			"X-RateLimit-Remaining"
+	);
 
 	private final JwtAuthenticationFilter jwtAuthenticationFilter;
 	private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
