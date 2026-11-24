@@ -125,3 +125,12 @@ jobs:
           done
           echo "Health check failed after 5 attempts."
           exit 1
+
+      - name: Dump Cloud Run container logs on failure
+        if: failure()
+        run: |
+          echo "=== Recent Cloud Run container logs (stdout/stderr) ==="
+          gcloud logging read \
+            "resource.type=cloud_run_revision AND resource.labels.service_name=${{ env.CLOUD_RUN_SERVICE }} AND (logName:run.googleapis.com%2Fstdout OR logName:run.googleapis.com%2Fstderr)" \
+            --limit=40 \
+            --format="value(timestamp,severity,textPayload)" || true

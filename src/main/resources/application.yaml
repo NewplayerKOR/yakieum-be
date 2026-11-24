@@ -2,7 +2,9 @@ spring:
   application:
     name: phill-log-back
   config:
-    import: optional:file:.env[.properties]
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:/secrets/.env[.properties]
   profiles:
     default: local
   threads:
