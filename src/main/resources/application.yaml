@@ -105,11 +105,17 @@ mfds:
     cache-ttl-hours: ${MFDS_DUR_CACHE_TTL_HOURS:168}
   pill-identification:
     enabled: ${MFDS_PILL_ID_ENABLED:false}
-    base-url: ${MFDS_PILL_ID_API_BASE_URL:https://apis.data.go.kr/1471000/MdcinGrnIdntfcInfoService01}
+    base-url: ${MFDS_PILL_ID_API_BASE_URL:https://apis.data.go.kr/1471000/MdcinGrnIdntfcInfoService03}
     service-key: ${MFDS_PILL_ID_API_SERVICE_KEY:${MFDS_API_SERVICE_KEY:${MFDS_API_ServiceKey:local-mfds-service-key}}}
     connect-timeout-ms: ${MFDS_API_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${MFDS_API_READ_TIMEOUT_MS:3500}
     cache-ttl-hours: ${MFDS_PILL_ID_CACHE_TTL_HOURS:6}
+    sync-enabled: ${MFDS_PILL_ID_SYNC_ENABLED:true}
+    sync-on-startup: ${MFDS_PILL_ID_SYNC_ON_STARTUP:true}
+    sync-cron: ${MFDS_PILL_ID_SYNC_CRON:0 0 4 * * *}
+    sync-page-size: ${MFDS_PILL_ID_SYNC_PAGE_SIZE:100}
+    sync-concurrency: ${MFDS_PILL_ID_SYNC_CONCURRENCY:8}
+    sync-read-timeout-ms: ${MFDS_PILL_ID_SYNC_READ_TIMEOUT_MS:10000}
 
 web-push:
   vapid:
@@ -216,3 +222,8 @@ management:
 phillog:
   scheduling:
     enabled: false
+
+mfds:
+  pill-identification:
+    sync-enabled: false
+    sync-on-startup: false

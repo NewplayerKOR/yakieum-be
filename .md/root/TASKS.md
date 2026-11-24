@@ -27,15 +27,32 @@
 
 ### [QA / DevOps]
 
-(현재 대기 중인 QA / DevOps 작업 없음)
+- [ ] `TASK-P14-QA-01` Phase 14 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화·검색 및 Flyway `V5` 통합 E2E QA 검증
+  - **Phase**: Phase 14 | **담당**: QA / DevOps | **우선순위**: P1
+  - **목표**: `TASK-P14-DEV-01`~`DEV-02` 구현물을 검증하고 독립 E2E 통합 테스트(`Phase14QaEndToEndVerificationTest`), Flyway `V1`~`V5` `prod`(`ddl-auto: validate`) 및 실 식약처 `MdcinGrnIdntfcInfoService03` 동기화·검색 라이브 스모크 검증 완료 후 `FEATURES.md`를 갱신한다.
+  - **완료 기준 (DoD)**:
+    - `Phase14QaEndToEndVerificationTest` 신설: 4종 외형 조건 조합·`colorClass2` 매칭·빈 카탈로그 폴백·병렬 동기화 멱등 Upsert·Redis 캐시 검증.
+    - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` 100% 통과(Checkstyle 0건), PostgreSQL 18 신규 DB(`V1`~`V5`)·기존 `phillog` DB(`V5` 증분) `prod` 기동 및 실 식약처 낱알 검색 라이브 스모크 통과 후 `FEATURES.md` 갱신.
 
 ### [PM]
 
-(현재 대기 중인 PM 작업 없음)
+- [ ] `TASK-P14-PM-01` Phase 14 식약처 낱알식별 로컬 카탈로그 아키텍처 최종 검수, `SRS.md`/`API_SPEC.md`/`README.md`/`FEATURES.md` 반영 및 프론트엔드 문서 동기화
+  - **Phase**: Phase 14 | **담당**: PM | **우선순위**: P1
+  - **목표**: `TASK-P14-DEV-01`~`DEV-02`, `TASK-P14-QA-01` 완료 산출물과 명세-구현 정합성을 최종 검수하고, `SRS.md`·`API_SPEC.md`의 낱알 식별 `Service03` 로컬 카탈로그 동기화 동작 반영 및 `README.md`·`FEATURES.md`·`front/.md/docs/*` 동기화를 완료한다.
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P14-DEV-02` 식약처 낱알 마스터(약 25,519건) Virtual Threads 병렬 동기화 및 로컬 DB SQL 기반 `GET /api/v1/drugs/identify` 검색 전환 (완료일: 2026-11-24)
+  - 핵심 결과: `PillIdentificationSyncService`(Virtual Threads + `Semaphore` 병렬 수집, 배치 Upsert, Redis 분산 락·Fail-Open, 기동 시 빈 카탈로그 비동기 적재, 매일 04:00 KST 정기 갱신)를 구현하고, 실연동 모드(`MFDS_PILL_ID_ENABLED=true`)에서 `PillIdentificationService`가 로컬 DB `Specification` 기반 4종 조건(`shape`, `color`=`colorClass1`/`colorClass2`, `printFront`, `printBack`) 대소문자 무관 부분 일치 및 페이징 검색을 수행하도록 전환함(기존 API 계약·Redis 6시간 캐시·Mock 모드 하위 호환 유지).
+  - 검증 범위: `PillIdentificationSyncServiceTest`, `Phase14PillCatalogIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 83개 클래스 / 363개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `90.41%` / Instruction `91.54%`, UTF-8 무결성 확인).
+  - 원문 링크: [TASKS_PHASE_14.md](archive/TASKS_PHASE_14.md)
+
+- [x] `TASK-P14-DEV-01` 식약처 낱알식별 `MdcinGrnIdntfcInfoService03` 경로 동적화·환경설정 정정 및 Flyway `V5` 로컬 낱알 카탈로그 스키마 구축 (완료일: 2026-11-24)
+  - 핵심 결과: `.env.example`·`application.yaml`·`MfdsPillIdentificationProperties`의 `Service03` 기본값 및 동기화 프로퍼티를 정비하고, `MfdsPillIdentificationClient` 동적 경로 해석(`Service03`/`01`)·`fetchPage`, Flyway `V5__phase14_pill_identification_catalog.sql`(`pill_identification_items` + `pg_trgm` GIN 인덱스 5종), `PillIdentificationItem` 엔티티 및 `JdbcTemplate` 배치 Upsert 저장소를 구축함.
+  - 검증 범위: `MfdsPillIdentificationClientTest` 및 `.\gradlew.bat clean check --no-daemon` 전체 통과(Checkstyle 0건, UTF-8 무결성 확인).
+  - 원문 링크: [TASKS_PHASE_14.md](archive/TASKS_PHASE_14.md)
 
 - [x] `TASK-P13-PM-02` Phase 13 최종 검수, `BACKEND_RECOMMENDATIONS.md` 6~7절 완료 전환 및 릴리스·프론트엔드 문서 최종 동기화 (완료일: 2026-11-20)
   - 핵심 결과: Phase 13 `AdministrationRoute` 6종·`DosageUnit` 10종·Flyway `V4`·OCR 3단계 폴백 매칭 구현과 `SRS.md`/`API_SPEC.md` v1.9.0 정합성을 최종 검수하고, `API_SPEC.md`·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_13.md` 및 `front/.md/docs/*` 4종(`BACKEND_RECOMMENDATIONS.md` 6~7절 `완료(Resolved)` 전환 포함)을 Phase 01~13 전체 구현·검증 완료 상태로 최종 동기화함.
@@ -50,16 +67,6 @@
 - [x] `TASK-P13-DEV-02` 외용제 투여경로(`AdministrationRoute`)·도포 단위(`DosageUnit` `APPLY`/`GRAM`) 확장, Flyway `V4` 및 Web Push 문구 맥락화 구현 (완료일: 2026-11-20)
   - 핵심 결과: `AdministrationRoute` 6종, `DosageUnit` `APPLY`/`GRAM`(총 10종), Flyway `V4__phase13_medication_administration_route.sql`(`administration_route` 추가 및 `medications_dosage_unit_check` 10종 갱신), `Medication` 엔티티·요청/응답 DTO 7종 하위 호환 전파 및 `IntakeNotificationBatchService`·`IntakeLogService`·`PrnIntakeLogService` 비경구 약물 Web Push `"사용"` 문구 분기를 구현함.
   - 검증 범위: `Phase13OcrRouteIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 79개 클래스 / 349개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `89.96%`, UTF-8 무결성 확인).
-  - 원문 링크: [TASKS_PHASE_13.md](archive/TASKS_PHASE_13.md)
-
-- [x] `TASK-P13-DEV-01` 처방전 OCR 추출 약물명 특수문자 정규화 및 3단계 폴백 식약처 매칭 개선 구현 (완료일: 2026-11-20)
-  - 핵심 결과: `MedicationOcrService`에 특수 구분자(`_`, `/`, `\`, `-`, `·`, `,`) 공백 치환 정규화 및 `LinkedHashSet` 기반 3단계 순차 폴백(정규화 전체 → 괄호·함량/단위 제거 핵심 품목명 → 첫 의미 토큰) 매칭을 구현하고 원본 `rawMedicationName` 보존 및 `durCheck` 자동 연동을 검증함.
-  - 검증 범위: `MedicationOcrServiceTest`, `Phase13OcrRouteIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 79개 클래스 / 349개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `89.96%`, UTF-8 무결성 확인).
-  - 원문 링크: [TASKS_PHASE_13.md](archive/TASKS_PHASE_13.md)
-
-- [x] `TASK-P13-PM-01` Phase 13(OCR 약물명 정규화·폴백 매칭 & 외용제 투여경로·단위 확장) `SRS.md`/`API_SPEC.md` v1.9.0 개정, WBS 할당 및 프론트엔드 문서 동기화 (완료일: 2026-11-20)
-  - 핵심 결과: 프론트엔드 개선 권장 사항(`BACKEND_RECOMMENDATIONS.md` 6~7절)을 수용해 OCR 특수문자 정규화·3단계 폴백 식약처 매칭, `AdministrationRoute` 6종·`DosageUnit` 10종(`APPLY`, `GRAM` 추가)·Flyway `V4`·Web Push `"사용"` 문구 맥락화를 `SRS.md`/`API_SPEC.md` v1.9.0에 확정 반영하고 Phase 13 WBS 4건(`DEV-01`~`DEV-02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
-  - 검증 범위: 수정 문서 전체 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_13.md` 보관·`Recent Completions` 5건 제한(`OPEN_BACKLOG=4`) 및 `src/main/` 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_13.md](archive/TASKS_PHASE_13.md)
 
 ---
@@ -79,3 +86,4 @@
 - [Phase 11 완료 보관 기록 (TASKS_PHASE_11.md)](archive/TASKS_PHASE_11.md)
 - [Phase 12 완료 보관 기록 (TASKS_PHASE_12.md)](archive/TASKS_PHASE_12.md)
 - [Phase 13 완료 보관 기록 (TASKS_PHASE_13.md)](archive/TASKS_PHASE_13.md)
+- [Phase 14 완료 보관 기록 (TASKS_PHASE_14.md)](archive/TASKS_PHASE_14.md)
