@@ -156,7 +156,11 @@ GitHub Actions가 이미지를 배포하기 전에, Cloud Run 서비스 껍데�
      | `GOOGLE_REDIRECT_URI` | `https://phill-log.ttagyulab.com/auth/callback/google` |
      | `PASSWORD_RESET_URL_BASE` | `https://phill-log.ttagyulab.com/reset-password` |
      | `OCR_PROVIDER` / `OCR_API_KEY` | `gemini` 및 Gemini API 키 (미사용 시 `mock`) |
-   - **팁**: 비밀번호·API 키 등 민감 값은 추후 **GCP Secret Manager**로 옮겨 참조할 수도 있습니다(월 6개 시크릿 버전 무료).
+   - **팁 (Secret Manager 1개 파일로 간편 관리 — 추천)**:
+     - `.env.prod` 파일 전체를 GCP **Secret Manager**의 단일 시크릿(예: `phill-log-secrets-key`)으로 저장한 뒤, Cloud Run 콘솔에서 **환경 변수로 참조하지 말고** 반드시 **볼륨으로 마운트(Mount as volume)** 하세요:
+       1. Cloud Run **볼륨(Volumes)** 탭 -> **볼륨 추가** -> 유형: `보안 비밀(Secret)` -> 시크릿 `phill-log-secrets-key`, 버전 `latest` (또는 최신 버전), 경로: `.env`
+       2. **컨테이너 -> 볼륨 마운트(Volume mounts)** -> 마운트 경로: **`/secrets`** (최종 파일 경로: `/secrets/.env`, `/app`에 직접 마운트하면 `app.jar`가 가려지므로 금지!)
+       3. **변수 및 보안 비밀** 탭 -> 일반 환경변수로 **`SPRING_PROFILES_ACTIVE` = `prod`** 단 1개만 추가 (`DB_URL` 끝에 `&channel_binding=require`가 있다면 제거하고 `?sslmode=require`만 남기세요)
 3. 하단 **만들기(Create)** 클릭.
 
 ---
