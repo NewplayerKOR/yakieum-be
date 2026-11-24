@@ -1,0 +1,243 @@
+# 필로그(phill-log) GCP Cloud Run 운영 배포 상세 가이드
+
+본 문서는 `phill-log-back`을 **월 $0 ~ $1 미만**의 포트폴리오 운영 환경으로 직접 구축하기 위한 단계별 체크리스트 가이드입니다.
+
+- **백엔드 API**: `https://phill-log-api.ttagyulab.com` (GCP Cloud Run · 서울 리전 `asia-northeast3`)
+- **프론트엔드**: `https://phill-log.ttagyulab.com` (Vercel)
+- **데이터베이스**: Neon PostgreSQL (무료 티어 · 0.5GB · `pg_trgm` 지원)
+- **캐시/토큰 저장소**: Upstash Redis (무료 티어 · 월 50만 커맨드 · TLS)
+- **자동 배포(CD)**: GitHub Actions (`.github/workflows/deploy-cloudrun.yml`) -> GCP Artifact Registry -> Cloud Run
+
+---
+
+## 전체 구축 순서 (예상 소요 시간: 약 40~60분)
+
+1. **Neon PostgreSQL** 프로젝트 생성 및 JDBC URL 확보
+2. **Upstash Redis** 생성 및 호스트·포트·비밀번호 확보
+3. **GCP 프로젝트 생성 + 무료 유지 안전장치(예산 경보 & Artifact Registry 정리 정책)**
+4. **GCP API 활성화 + Artifact Registry + 배포용 Service Account 생성**
+5. **Cloud Run 서비스 최초 생성 및 환경변수 등록**
+6. **GitHub Secrets 등록 및 첫 자동 배포 실행**
+7. **커스텀 도메인 연결 (`phill-log-api.ttagyulab.com` & `phill-log.ttagyulab.com`)**
+8. **외부 서비스 운영 Redirect URI 등록 (Kakao / Google OAuth2)**
+9. **식약처 낱알 카탈로그(약 25,500건) Neon DB 최초 1회 적재 및 최종 검증**
+
+---
+
+## Step 1. Neon PostgreSQL 생성 (무료)
+
+1. [https://neon.tech](https://neon.tech) 접속 후 GitHub 또는 Google 계정으로 로그인합니다.
+2. **Create a project** 클릭:
+   - **Project name**: `phill-log-prod`
+   - **Postgres version**: 최신 버전(17 또는 18; `pg_trgm` 기본 지원)
+   - **Cloud provider / Region**: **AWS Asia Pacific (Singapore) `ap-southeast-1`** (한국과 가장 가까운 무료 리전)
+   - **Database name**: `neondb` (기본값 유지 가능)
+3. 생성 후 대시보드의 **Connect** 버튼을 클릭합니다.
+   - **중요**: 상단 토글에서 **Connection pooling** 옵션을 **끄고(Direct connection)** 또는 켠 상태의 호스트를 확인합니다.
+   - Flyway 마이그레이션 안정성을 위해 **Direct connection** URL 사용을 권장합니다.
+   - 예시 형식:
+     ```text
+     postgresql://neondb_owner:PASSWORD@ep-xxxx-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+     ```
+4. 위 값을 Spring Boot용 3개 값으로 분리해 메모장에 정리해 둡니다(절대 Git에 저장 금지):
+   - `DB_URL`: `jdbc:postgresql://ep-xxxx-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require` (앞에 `jdbc:` 추가, `user:pass@` 부분 제거!)
+   - `DB_USERNAME`: `neondb_owner`
+   - `DB_PASSWORD`: `(발급된 비밀번호)`
+
+---
+
+## Step 2. Upstash Redis 생성 (무료)
+
+1. [https://upstash.com](https://upstash.com) 접속 후 로그인합니다.
+2. **Redis** 탭 -> **Create Database** 클릭:
+   - **Name**: `phill-log-redis`
+   - **Type**: **Regional**
+   - **Region**: **ap-northeast-1 (Tokyo)** 또는 **ap-southeast-1 (Singapore)**
+   - **Plan**: **Free**
+3. 생성 완료 후 데이터베이스 상세 화면의 **Connect** -> **Redis CLI / Details**에서 아래 3개 값을 메모합니다:
+   - `REDIS_HOST`: `xxxx-xxxx.upstash.io` (호스트명만)
+   - `REDIS_PORT`: `6379` (보통 6379)
+   - `REDIS_PASSWORD`: `(Password 복사 버튼 클릭)`
+   - `REDIS_SSL_ENABLED`: `true` (**필수!** Upstash는 TLS 연결을 요구합니다.)
+
+---
+
+## Step 3. GCP 프로젝트 생성 및 비용 안전장치 설정
+
+1. [https://console.cloud.google.com](https://console.cloud.google.com) 접속 및 Google 계정 로그인.
+2. 상단 프로젝트 선택 드롭다운 -> **새 프로젝트(New Project)**:
+   - **프로젝트 이름**: `phill-log-prod`
+   - **프로젝트 ID**: 자동 생성되거나 `phill-log-prod-xxxx` 형태로 지정 -> **`GCP_PROJECT_ID`로 메모**
+3. **결제(Billing) 연결**:
+   - Cloud Run 사용을 위해서는 결제 계정(카드) 등록이 필요하지만, 무료 할당량 내에서는 요금이 청구되지 않습니다.
+4. **예산 경보(Budget Alert) 설정 (필수 안전장치)**:
+   - 좌측 메뉴 -> **결제(Billing)** -> **예산 및 알림(Budgets & alerts)** -> **예산 만들기(Create budget)**
+   - 이름: `phill-log-monthly-guard`
+   - 금액: **$5** (또는 원화 7,000원)
+   - 알림 기준: **20% ($1), 50% ($2.5), 100% ($5)** 도달 시 이메일 알림 체크 -> 저장.
+   - 이렇게 해두면 예상치 못한 과금이 발생하기 전에 즉시 메일로 인지할 수 있습니다.
+
+---
+
+## Step 4. GCP API 활성화 · Artifact Registry · Service Account 생성
+
+### 4-1. 필수 API 3개 활성화
+좌측 메뉴 -> **API 및 서비스(APIs & Services)** -> **라이브러리(Library)** 에서 아래 3개를 검색해 **사용(Enable)** 클릭:
+1. **Cloud Run Admin API**
+2. **Artifact Registry API**
+3. **Cloud Build API** (선택, Cloud Run 콘솔 편의용)
+
+### 4-2. Artifact Registry 저장소 생성 (Docker 이미지 저장소)
+1. 좌측 메뉴 -> **Artifact Registry** -> **저장소 만들기(Create repository)**:
+   - **이름**: `phill-log` (`.github/workflows/deploy-cloudrun.yml`의 `ARTIFACT_REGISTRY_REPO`와 일치해야 함)
+   - **형식**: `Docker`
+   - **위치 유형**: `리전(Region)` -> **`asia-northeast3 (서울)`**
+   - **정리 정책(Cleanup policies)** (무료 0.5GB 유지 핵심!):
+     - 생성 후 저장소 클릭 -> **정리 정책 수정(Edit cleanup policies)** -> **정책 추가**:
+       - 정책 유형: **최신 버전 유지(Keep most recent versions)** -> **유지 개수 `2`** (항상 최신 2개 이미지만 남기고 이전 이미지 자동 삭제하여 스토리지 비용 $0 유지!)
+
+### 4-3. GitHub Actions 배포용 Service Account 생성
+1. 좌측 메뉴 -> **IAM 및 관리자(IAM & Admin)** -> **서비스 계정(Service Accounts)** -> **서비스 계정 만들기**:
+   - **이름**: `github-actions-deployer`
+   - **역할(Roles)** 3개 부여:
+     1. `Cloud Run 관리자` (`roles/run.admin`)
+     2. `Artifact Registry 작성자` (`roles/artifactregistry.writer`)
+     3. `서비스 계정 사용자` (`roles/iam.serviceAccountUser`)
+2. 생성된 서비스 계정 클릭 -> **키(Keys)** 탭 -> **키 추가(Add key)** -> **새 키 만들기(Create new key)** -> **JSON** 선택 후 다운로드.
+   - 다운로드된 JSON 파일 내용은 Step 6의 GitHub Secret `GCP_SA_KEY`에 붙여넣은 뒤, 로컬 PC에서는 삭제하거나 안전하게 보관하세요.
+
+---
+
+## Step 5. Cloud Run 서비스 최초 생성 및 환경변수 등록
+
+GitHub Actions가 이미지를 배포하기 전에, Cloud Run 서비스 껍데기와 환경변수를 콘솔에서 1회 생성해 두면 이후 배포 시 환경변수가 그대로 유지됩니다.
+
+1. 좌측 메뉴 -> **Cloud Run** -> **서비스 만들기(Create service)** 클릭:
+   - **컨테이너 이미지 URL**: 일단 `us-docker.pkg.dev/cloudrun/container/hello` (샘플 이미지로 서비스 틀만 먼저 생성, Step 6에서 실제 `phill-log-back` 이미지로 교체됨)
+   - **서비스 이름**: `phill-log-back` (`.github/workflows/deploy-cloudrun.yml`의 `CLOUD_RUN_SERVICE`와 일치해야 함)
+   - **리전**: **`asia-northeast3 (서울)`**
+   - **인증**: **인증되지 않은 호출 허용(Allow unauthenticated invocations)** 선택 (공개 API 서버이므로 필수)
+   - **CPU 할당 및 가격 책정**: **요청 처리 중에만 CPU 할당(CPU is only allocated during request processing)** 선택 (무료 티어 유지 핵심!)
+   - **자동 확장(Autoscaling)**:
+     - 최소 인스턴스 수: **`0`** (1 이상으로 설정하면 상시 과금됨!)
+     - 최대 인스턴스 수: **`2`** (트래픽 폭주 과금 방지)
+   - **컨테이너, 네트워킹, 보안** 펼쳐서 설정:
+     - **컨테이너 포트**: `8080`
+     - **메모리**: **`1 GiB`**
+     - **CPU**: **`1`**
+     - **요청 제한 시간**: `60`초
+     - **요청당 최대 동시 요청 수**: `40`
+2. 같은 화면의 **변수 및 보안 비밀(Variables & Secrets)** 탭에서 `.env.prod.example`을 참고하여 환경변수를 등록합니다.
+   - **최소 필수 환경변수 목록**:
+     | 변수명 | 예시 값 / 설명 |
+     | :--- | :--- |
+     | `SPRING_PROFILES_ACTIVE` | `prod` |
+     | `FORWARD_HEADERS_STRATEGY` | `framework` |
+     | `DB_URL` | Step 1의 `jdbc:postgresql://...neondb?sslmode=require` |
+     | `DB_USERNAME` | Step 1의 Neon 사용자명 |
+     | `DB_PASSWORD` | Step 1의 Neon 비밀번호 |
+     | `DB_POOL_MAX_SIZE` | `5` |
+     | `DB_POOL_MIN_IDLE` | `0` |
+     | `REDIS_HOST` | Step 2의 Upstash 호스트 |
+     | `REDIS_PORT` | `6379` |
+     | `REDIS_PASSWORD` | Step 2의 Upstash 비밀번호 |
+     | `REDIS_SSL_ENABLED` | `true` |
+     | `JWT_SECRET` | 32바이트 이상 랜덤 문자열 (PowerShell: `[Convert]::ToBase64String((1..48 \| ForEach-Object { Get-Random -Max 256 }))`) |
+     | `JWT_COOKIE_SECURE` | `true` |
+     | `CORS_ALLOWED_ORIGINS` | `https://phill-log.ttagyulab.com` |
+     | `SCHEDULING_ENABLED` | `false` |
+     | `MFDS_API_SERVICE_KEY` | 식약처 공공데이터포털 인증키 |
+     | `MFDS_PILL_ID_ENABLED` | `true` |
+     | `MFDS_PILL_ID_SYNC_ON_STARTUP` | `false` (Step 9에서 초기 1회 동기화 안내 참고) |
+     | `KAKAO_CLIENT_ID` / `KAKAO_CLIENT_SECRET` | 카카오 개발자 콘솔 값 |
+     | `KAKAO_REDIRECT_URI` | `https://phill-log.ttagyulab.com/auth/callback/kakao` |
+     | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 값 |
+     | `GOOGLE_REDIRECT_URI` | `https://phill-log.ttagyulab.com/auth/callback/google` |
+     | `PASSWORD_RESET_URL_BASE` | `https://phill-log.ttagyulab.com/auth/password-reset` |
+     | `OCR_PROVIDER` / `OCR_API_KEY` | `gemini` 및 Gemini API 키 (미사용 시 `mock`) |
+   - **팁**: 비밀번호·API 키 등 민감 값은 추후 **GCP Secret Manager**로 옮겨 참조할 수도 있습니다(월 6개 시크릿 버전 무료).
+3. 하단 **만들기(Create)** 클릭.
+
+---
+
+## Step 6. GitHub Secrets 등록 및 첫 자동 배포
+
+1. GitHub 백엔드 저장소 (`NewplayerKOR/phill-log-be`) -> **Settings** -> **Secrets and variables** -> **Actions** -> **New repository secret**:
+   - `GCP_PROJECT_ID`: Step 3에서 메모한 GCP 프로젝트 ID (예: `phill-log-prod-123456`)
+   - `GCP_SA_KEY`: Step 4-3에서 다운로드한 JSON 파일 **전체 내용** 복사·붙여넣기
+   - `DEPLOY_HEALTH_BASE_URL` (선택): 도메인 연결 전에는 비워두면 Cloud Run 기본 URL로 자동 검증하며, Step 7 완료 후 `https://phill-log-api.ttagyulab.com`으로 설정
+2. 배포 브랜치를 `main`에 머지하거나, GitHub 저장소 **Actions** 탭 -> **Deploy Backend to GCP Cloud Run** -> **Run workflow** 클릭.
+3. 약 3~5분 후 `Health check passed!` 로그가 뜨면 1차 백엔드 배포 성공입니다!
+   - Cloud Run 콘솔에서 발급된 기본 URL(`https://phill-log-back-xxxx-du.a.run.app/api/health`)을 브라우저로 열어 `200 OK`를 확인합니다.
+
+---
+
+## Step 7. 커스텀 도메인 연결 (`ttagyulab.com`)
+
+### 7-1. 백엔드 도메인 (`phill-log-api.ttagyulab.com`) -> GCP Cloud Run
+1. GCP 콘솔 -> **Cloud Run** -> 상단 **도메인 매핑 관리(Manage custom domains)** -> **매핑 추가(Add mapping)**:
+   - **서비스 선택**: `phill-log-back`
+   - **도메인 선택**: **새 도메인 확인(Verify a new domain)** -> `ttagyulab.com` 입력
+   - Google Search Console(Webmaster Central)이 열리면 안내되는 **TXT 레코드**를 `ttagyulab.com` DNS 관리 페이지(가비아/Cloudflare/도메인 구매처)에 추가 후 **확인(Verify)** 클릭.
+   - 소유권 확인 완료 후 하위 도메인에 **`phill-log-api`** 입력 -> `phill-log-api.ttagyulab.com` 매핑 생성.
+2. Cloud Run이 표시하는 **DNS 레코드**(보통 `CNAME` `phill-log-api` -> `ghs.googlehosted.com.`)를 `ttagyulab.com` DNS에 추가합니다.
+   - Cloudflare DNS 사용 시: Cloud Run SSL 인증서가 최초 발급되는 동안은 프록시 구름을 **회색(DNS only)** 으로 두어야 Google 관리형 SSL이 정상 발급됩니다.
+3. 약 10~30분 후 Cloud Run 도메인 매핑 상태에 **녹색 체크(인증서 활성)** 가 표시되면 `https://phill-log-api.ttagyulab.com/api/health` 접속을 확인합니다.
+
+### 7-2. 프론트엔드 도메인 (`phill-log.ttagyulab.com`) -> Vercel
+1. Vercel 프로젝트 -> **Settings** -> **Domains** -> `phill-log.ttagyulab.com` 추가.
+2. Vercel이 안내하는 **CNAME 레코드**(`phill-log` -> `cname.vercel-dns.com.`)를 `ttagyulab.com` DNS에 추가합니다.
+3. Vercel 프로젝트 **Environment Variables**에 백엔드 API 주소(`https://phill-log-api.ttagyulab.com`)를 등록하고 재배포합니다.
+
+---
+
+## Step 8. 외부 서비스 운영 Redirect URI 등록
+
+1. **Kakao Developers** ([https://developers.kakao.com](https://developers.kakao.com)):
+   - 내 애플리케이션 -> **카카오 로그인** -> **Redirect URI** 추가:
+     - `https://phill-log.ttagyulab.com/auth/callback/kakao`
+   - **플랫폼** -> Web 사이트 도메인 추가:
+     - `https://phill-log.ttagyulab.com`
+2. **Google Cloud Console (OAuth2 클라이언트)**:
+   - **API 및 서비스** -> **사용자 인증 정보** -> OAuth 2.0 클라이언트 ID 편집:
+     - 승인된 자바스크립트 원본: `https://phill-log.ttagyulab.com`
+     - 승인된 리디렉션 URI: `https://phill-log.ttagyulab.com/auth/callback/google`
+
+---
+
+## Step 9. 식약처 낱알 카탈로그(약 25,500건) Neon DB 최초 1회 적재
+
+Cloud Run은 요청이 없을 때 CPU를 절전(throttling)하므로, 최초 1회 약 25,500건의 낱알 데이터를 Neon DB에 적재할 때는 **로컬 PC에서 Neon DB를 바라보고 1회만 동기화**하는 방식이 가장 빠르고(약 20~40초) 안전합니다.
+
+1. 로컬 `back` 프로젝트에서 아래 PowerShell 명령으로 Neon DB에 직접 1회 기동하여 동기화(실제 값은 본인 Neon/Upstash/식약처 값 사용):
+   ```powershell
+   $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+   java -jar build\libs\phill-log-back-0.0.1-SNAPSHOT.jar `
+     --spring.profiles.active=prod `
+     --server.port=18099 `
+     --spring.datasource.url="jdbc:postgresql://<NEON_HOST>/neondb?sslmode=require" `
+     --spring.datasource.username="<NEON_USER>" `
+     --spring.datasource.password="<NEON_PASSWORD>" `
+     --spring.data.redis.host="<UPSTASH_HOST>" `
+     --spring.data.redis.port=6379 `
+     --spring.data.redis.password="<UPSTASH_PASSWORD>" `
+     --spring.data.redis.ssl.enabled=true `
+     --mfds.pill-identification.enabled=true `
+     --mfds.pill-identification.sync-on-startup=true `
+     --mfds.easy-drug.service-key="<MFDS_KEY>" `
+     --phillog.scheduling.enabled=false
+   ```
+2. 콘솔 로그에 `낱알식별 카탈로그 동기화 완료` (약 25,500건) 메시지가 출력되면 `Ctrl+C`로 로컬 프로세스를 종료합니다.
+3. 이후 Cloud Run에서는 `MFDS_PILL_ID_SYNC_ON_STARTUP=false` 상태로 유지하므로 Cold Start 지연 없이 Neon DB에서 즉시 낱알 검색이 동작합니다.
+
+---
+
+## Step 10. 배포 완료 후 최종 검증 체크리스트 (`TASK-P15-QA-01`)
+
+인프라 구축과 첫 배포가 끝나면 아래 5가지를 확인하세요:
+
+1. **기본 헬스체크**: `https://phill-log-api.ttagyulab.com/api/health` -> `200 OK`
+2. **Actuator 헬스**: `https://phill-log-api.ttagyulab.com/actuator/health` -> `{"status":"UP"}` (상세 정보 미노출)
+3. **Actuator 보안 차단**: `https://phill-log-api.ttagyulab.com/actuator/prometheus` -> **`403 Forbidden`**
+4. **프론트엔드 연동**: `https://phill-log.ttagyulab.com`에서 로그인·회원가입·새로고침(Refresh Cookie `Secure`/`HttpOnly` 유지)·약 검색·낱알 식별 동작 확인
+5. **GCP 결제 대시보드**: 24시간 뒤 요금 `$0` 유지 및 Artifact Registry 이미지 수 `<= 2` 확인
