@@ -1,12 +1,12 @@
 # 필로그 (phill-log) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v1.9.0 (Phase 13 OCR 약물명 정규화·폴백 매칭 & 외용제 투여경로 `AdministrationRoute`·도포 단위 확장 포함)
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-20)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`
+- **문서 버전**: v1.10.0 (Phase 14 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화 및 SQL 검색 전환 포함)
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-24)
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~13 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵 및 Phase 13 OCR 약물명 3단계 폴백 매칭·외용제 `AdministrationRoute` 6종·`DosageUnit` 10종·Flyway `V4`·비경구 Web Push 문구 맥락화 포함)는 백엔드 구현 및 독립 QA·실서버(`prod`, `ddl-auto: validate`) 스모크 검증(`80개 클래스 / 352개 테스트 통과`, Checkstyle 0건, JaCoCo Line 90.07%)이 완료되어 서버에 반영된 상태다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~14 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵, Phase 13 OCR 3단계 폴백·외용제 `AdministrationRoute` 6종·`DosageUnit` 10종·Flyway `V4`, Phase 14 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화·SQL 검색·Flyway `V5` 포함)는 백엔드 구현 및 독립 QA·실서버(`prod`, `ddl-auto: validate`) 스모크 검증(`84개 클래스 / 366개 테스트 통과`, Checkstyle 0건, JaCoCo Line 90.34%)이 완료되어 서버에 반영된 상태다.
 
 ---
 
@@ -1819,7 +1819,7 @@
   - `printBack` (`String`, 선택, 뒷면 각인 문자)
   - `page` (`int`, 선택, 기본 `0`), `size` (`int`, 선택, 기본 `20`, 최대 `50`)
   - **필수 제약**: `shape`, `color`, `printFront`, `printBack` 중 최소 1개 이상 non-blank 입력 필수 (모두 비어 있으면 `400 COMMON_INVALID_INPUT`).
-- **동작**: Redis 6시간 캐시 조회(Fail-Open) → 미캐시 시 식약처 낱알식별정보 OpenAPI(`MdcinGrnIdntfcInfoService01`, 키 미설정/로컬·테스트 시 `MockPillIdentificationClient`) 호출. 외부 장애 시 `502 DRUG_EXTERNAL_API_ERROR`.
+- **동작**: Redis 6시간 캐시 조회(Fail-Open) → 미캐시 시 실연동 모드(`MFDS_PILL_ID_ENABLED=true`)에서는 식약처 `MdcinGrnIdntfcInfoService03` 마스터(약 25,500건, 매일 `04:00 KST`·기동 시 비동기 병렬 동기화)를 적재한 로컬 PostgreSQL 카탈로그(`pill_identification_items`, Flyway `V5`, `pg_trgm` GIN 인덱스 5종)에서 `shape`·`color`(`colorClass1` OR `colorClass2`)·`printFront`·`printBack` 대소문자 무관 부분 일치(LIKE 특수문자 이스케이프, `itemName ASC, itemSeq ASC`) SQL 정밀 검색을 수행한다. 카탈로그 초기 적재 전에는 비동기 적재를 트리거하고 외부 클라이언트 폴백 응답을 반환하며(캐시 미저장), 외부 장애 시 `502 DRUG_EXTERNAL_API_ERROR`를 반환한다(키 미설정/로컬·테스트 시 `MockPillIdentificationClient` 하위 호환).
 - **Response (`200 OK`)**: `PageResponse<PillIdentifyItemResponse>`
 ```json
 {

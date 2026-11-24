@@ -1,8 +1,8 @@
 # 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.9.0
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-20)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`
+- **문서 버전**: v1.10.0
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-24)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`
 - **대상 패키지 루트**: `com.phillog`
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -780,6 +780,17 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - `MedicationCreateRequest`/`MedicationUpdateRequest`에 선택 필드 `administrationRoute`를 추가하고(생성 미지정 시 `ORAL`, 수정 `null` 시 기존 값 유지), `MedicationResponse`, `IntakeLogItemResponse`, `IntakeScheduleResponse`, `PrnIntakeLogResponse`, `MedicalSummaryReportResponse.ActiveMedicationItem`에 `administrationRoute`를 전파한다.
 3. **Web Push 알림 문구 맥락화**:
    - 정시 알림(`INTAKE_REMINDER`), 다시 알림(`INTAKE_SNOOZE_REMINDER`), 미복용 케어 알림(`CAREGIVER_MISSED_ALERT`), 가족 대리 완료 알림(`CAREGIVER_TAKEN_ALERT`) 발송 시 대상 약물(또는 묶음 그룹 내 전체 약물)이 모두 비경구(`administrationRoute != ORAL`)인 경우 알림 본문 동사를 `"복용"` 대신 `"사용"`으로 분기한다(경구 단독 및 경구+외용 혼재 그룹은 기존 `"복용"` 유지).
+
+### 5.16 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화 및 SQL 검색 전환 규칙 (Phase 14 확정)
+1. **로컬 카탈로그 스키마 (`Flyway V5`)**:
+   - `V5__phase14_pill_identification_catalog.sql`로 `pill_identification_items` 테이블(`item_seq` 유니크 제약, B-tree 인덱스 2종 및 `drug_shape`/`color_class1`/`color_class2`/`print_front`/`print_back` 대상 `LOWER(...) gin_trgm_ops` GIN 인덱스 5종)을 구축한다.
+2. **식약처 `MdcinGrnIdntfcInfoService03` 병렬 동기화 (`PillIdentificationSyncService`)**:
+   - `MfdsPillIdentificationClient`는 `Service03`(기본값)/`Service01`/풀 URL 동적 경로 해석과 마스터 페이지 수집(`fetchPage`)을 지원한다.
+   - 1페이지 조회로 전체 건수를 파악한 뒤 2..N페이지를 Java 25 Virtual Threads + `Semaphore(concurrency)`로 병렬 수집(페이지당 1회 재시도 및 부분 실패 내성)하고, `PillIdentificationBatchRepository`(`JdbcTemplate` PostgreSQL `ON CONFLICT DO UPDATE` / H2 `MERGE INTO`)로 멱등 배치 Upsert 한다.
+   - JVM 내 `AtomicBoolean` + Redis `SET NX EX`/Lua 분산 락(장애 시 Fail-Open)으로 중복 동기화를 방지하며, 서버 기동 시(`ApplicationReadyEvent`) 빈 카탈로그 비동기 초기 적재 및 매일 `04:00 KST` 정기 갱신을 수행한다.
+3. **로컬 DB SQL 정밀 검색 및 하위 호환 (`PillIdentificationService`)**:
+   - 실연동 모드(`MFDS_PILL_ID_ENABLED=true`)에서는 기존 API 계약(`GET /api/v1/drugs/identify`)과 Redis 6시간 Fail-Open 캐시를 그대로 유지하면서, 로컬 DB `Specification`으로 4종 외형 조건(`shape`, `color`=`colorClass1` OR `colorClass2`, `printFront`, `printBack`) 대소문자 무관 부분 일치(LIKE 와일드카드 `%`/`_` 이스케이프) 및 `itemName ASC, itemSeq ASC` 페이징 검색을 수행한다.
+   - 초기 기동 직후 카탈로그가 비어 있는 경우 비동기 초기 적재를 트리거하고 외부 클라이언트 폴백 응답을 반환하되(Redis 캐시 미저장), `Mock` 모드(`MFDS_PILL_ID_ENABLED=false`)는 기존 동작을 100% 유지한다.
 
 ---
 

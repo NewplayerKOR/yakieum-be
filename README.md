@@ -107,6 +107,9 @@
 - **Phase 13: OCR 약물명 정규화 매칭 & 외용제 투여경로·단위 확장 (완료)**
   - 프론트엔드 권장 사항([BACKEND_RECOMMENDATIONS.md](file:///C:/dev/work/phil-log/front/.md/docs/BACKEND_RECOMMENDATIONS.md) 6~7절) 수용: OCR 추출 약물명 특수문자(`_`, `-`, `/` 등) 정규화 및 3단계 폴백 식약처 매칭, Flyway `V4` 기반 `AdministrationRoute`(6종)·`DosageUnit`(`APPLY`, `GRAM` 추가 총 10종) 하위 호환 확장·5종 응답 DTO 전파 및 비경구 약물 Web Push `"사용"` 문구 맥락화 구현 (`TASK-P13-PM-01`, `TASK-P13-DEV-01`, `TASK-P13-DEV-02`)
   - 통합 E2E 회귀(`80개 테스트 클래스 / 352개 케이스`, Checkstyle 0건, JaCoCo Line `90.07%`)·로컬 PostgreSQL 18 Flyway `V1`~`V4` `prod`(`ddl-auto: validate`) 실서버 스모크 검증 및 프론트엔드 전달 문서(`BACKEND_RECOMMENDATIONS.md` 6~7절 완료 전환 포함) 최종 동기화 (`TASK-P13-QA-01`, `TASK-P13-PM-02`)
+- **Phase 14: 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화 및 SQL 검색 전환 (완료)**
+  - 식약처 `MdcinGrnIdntfcInfoService03` 동적 경로 해석(`MfdsPillIdentificationClient`), Flyway `V5__phase14_pill_identification_catalog.sql`(`pill_identification_items` + `pg_trgm` GIN 인덱스 5종), Java 25 Virtual Threads + `Semaphore` 병렬 마스터 수집·배치 Upsert(`PillIdentificationSyncService`, Redis 분산 락·기동 시 비동기 적재·매일 `04:00 KST` 갱신) 및 실연동 모드 로컬 DB SQL 기반 4종 외형 조건 정밀 검색 전환 구현 (`TASK-P14-DEV-01`, `TASK-P14-DEV-02`)
+  - 통합 E2E 회귀(`84개 테스트 클래스 / 366개 케이스`, Checkstyle 0건, JaCoCo Line `90.34%`)·로컬 PostgreSQL 18 Flyway `V1`~`V5` `prod`(`ddl-auto: validate`) 실 식약처 25,502건 동기화·검색 라이브 스모크 검증 및 `SRS.md`/`API_SPEC.md` v1.10.0·프론트엔드 전달 문서 최종 동기화 (`TASK-P14-QA-01`, `TASK-P14-PM-01`)
 
 ---
 
