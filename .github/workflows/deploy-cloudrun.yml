@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GCP_REGION: asia-northeast3
+  GCP_REGION: asia-northeast1
   ARTIFACT_REGISTRY_REPO: phill-log
   CLOUD_RUN_SERVICE: phill-log-back
   JAVA_VERSION: "25"

@@ -2,7 +2,7 @@
 
 본 문서는 `phill-log-back`을 **월 $0 ~ $1 미만**의 포트폴리오 운영 환경으로 직접 구축하기 위한 단계별 체크리스트 가이드입니다.
 
-- **백엔드 API**: `https://phill-log-api.ttagyulab.com` (GCP Cloud Run · 서울 리전 `asia-northeast3`)
+- **백엔드 API**: `https://phill-log-api.ttagyulab.com` (GCP Cloud Run · 도쿄 리전 `asia-northeast1` — Cloud Run 무료 커스텀 도메인 매핑 지원 리전)
 - **프론트엔드**: `https://phill-log.ttagyulab.com` (Vercel)
 - **데이터베이스**: Neon PostgreSQL (무료 티어 · 0.5GB · `pg_trgm` 지원)
 - **캐시/토큰 저장소**: Upstash Redis (무료 티어 · 월 50만 커맨드 · TLS)
@@ -91,7 +91,7 @@
 1. 좌측 메뉴 -> **Artifact Registry** -> **저장소 만들기(Create repository)**:
    - **이름**: `phill-log` (`.github/workflows/deploy-cloudrun.yml`의 `ARTIFACT_REGISTRY_REPO`와 일치해야 함)
    - **형식**: `Docker`
-   - **위치 유형**: `리전(Region)` -> **`asia-northeast3 (서울)`**
+   - **위치 유형**: `리전(Region)` -> **`asia-northeast1 (도쿄)`**
    - **정리 정책(Cleanup policies)** (무료 0.5GB 유지 핵심!):
      - 생성 후 저장소 클릭 -> **정리 정책 수정(Edit cleanup policies)** -> **정책 추가**:
        - 정책 유형: **최신 버전 유지(Keep most recent versions)** -> **유지 개수 `2`** (항상 최신 2개 이미지만 남기고 이전 이미지 자동 삭제하여 스토리지 비용 $0 유지!)
@@ -116,7 +116,7 @@ GitHub Actions가 이미지를 배포하기 전에, Cloud Run 서비스 껍데�
 1. 좌측 메뉴 -> **Cloud Run** -> **서비스 만들기(Create service)** 클릭:
    - **컨테이너 이미지 URL**: 일단 `us-docker.pkg.dev/cloudrun/container/hello` (샘플 이미지로 서비스 틀만 먼저 생성, Step 6에서 실제 `phill-log-back` 이미지로 교체됨)
    - **서비스 이름**: `phill-log-back` (`.github/workflows/deploy-cloudrun.yml`의 `CLOUD_RUN_SERVICE`와 일치해야 함)
-   - **리전**: **`asia-northeast3 (서울)`**
+   - **리전**: **`asia-northeast1 (도쿄)`** (주의: 서울 `asia-northeast3`은 무료 커스텀 도메인 매핑 미지원)
    - **인증**: **인증되지 않은 호출 허용(Allow unauthenticated invocations)** 선택 (공개 API 서버이므로 필수)
    - **CPU 할당 및 가격 책정**: **요청 처리 중에만 CPU 할당(CPU is only allocated during request processing)** 선택 (무료 티어 유지 핵심!)
    - **자동 확장(Autoscaling)**:
