@@ -27,7 +27,10 @@
 
 ### [QA / DevOps]
 
-(현재 대기 중인 QA / DevOps 작업 없음)
+- [ ] `TASK-P15-QA-01` (Phase 15 / QA / DevOps / P1) `https://phill-log-api.ttagyulab.com` 실 운영 배포 E2E 스모크 및 보안·CORS 검증
+  - 목표: 사용자가 GCP Cloud Run·Neon·Upstash·도메인 인프라를 구축하고 첫 배포를 완료한 뒤, 운영 API 헬스체크·TLS·Actuator 차단(`403`)·Vercel CORS/Same-Site 쿠키·Flyway `V1`~`V5` 및 식약처 낱알 카탈로그 적재를 최종 검증한다.
+  - 선행 조건: `TASK-P15-DEV-01`, `TASK-P15-OPS-01` 완료 및 사용자 수동 인프라 구축 완료.
+  - 완료 기준(DoD): `/api/health` 200, `/actuator/health` `UP`(상세 미노출), `/actuator/prometheus` 외부 403 차단, `phill-log.ttagyulab.com` CORS/로그인 쿠키 왕복 및 Neon DB 스키마·낱알 카탈로그 정상 동작 확인.
 
 ### [PM]
 
@@ -36,6 +39,16 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P15-OPS-01` GCP Cloud Run · Neon · Upstash · DNS(`ttagyulab.com`) · Vercel 수동 인프라 구축 상세 가이드 작성 (완료일: 2026-11-24)
+  - 핵심 결과: 사용자가 직접 콘솔에 접속해 월 $0~$1 수준의 포트폴리오 운영 인프라를 구축할 수 있도록 `.md/docs/DEPLOYMENT_GUIDE.md`(Step 1~10: Neon DB, Upstash TLS Redis, GCP 예산 경보·Artifact Registry 정리 정책·Service Account, Cloud Run 서비스·환경변수, GitHub Secrets, `ttagyulab.com` DNS·SSL 매핑, OAuth2 Redirect URI, 낱알 카탈로그 초기 적재 및 검증 체크리스트)를 작성함.
+  - 검증 범위: `.md/docs/DEPLOYMENT_GUIDE.md` UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
+  - 원문 링크: [TASKS_PHASE_15.md](archive/TASKS_PHASE_15.md)
+
+- [x] `TASK-P15-DEV-01` GCP Cloud Run · Neon PostgreSQL · Upstash Redis 호환 백엔드 설정 및 GitHub Actions CD 워크플로우 구축 (완료일: 2026-11-24)
+  - 핵심 결과: `application.yaml`(`PORT`, `forward-headers-strategy`, `DB_URL`, HikariCP 서버리스 풀 기본값, `REDIS_SSL_ENABLED`), `Dockerfile`(`PORT` 호환), `.env.prod.example`, `.github/workflows/deploy-cloudrun.yml`(테스트 -> Artifact Registry 푸시 -> Cloud Run 무중단 배포 -> `/api/health` 검증)을 구축함.
+  - 검증 범위: `.\gradlew.bat check jacocoTestReport --no-daemon`(전체 84개 클래스 / 366개 테스트 통과, Checkstyle 0건), `docker build` 멀티스테이지 이미지 빌드 성공 및 UTF-8 무결성 확인 완료.
+  - 원문 링크: [TASKS_PHASE_15.md](archive/TASKS_PHASE_15.md)
 
 - [x] `TASK-P14-PM-01` Phase 14 식약처 낱알식별 로컬 카탈로그 아키텍처 최종 검수, `SRS.md`/`API_SPEC.md`/`README.md`/`FEATURES.md` 반영 및 프론트엔드 문서 동기화 (완료일: 2026-11-24)
   - 핵심 결과: Phase 14 식약처 `MdcinGrnIdntfcInfoService03` 로컬 카탈로그 동기화·SQL 검색 전환 및 Flyway `V5` 구현 정합성을 최종 검수하고, `SRS.md`/`API_SPEC.md` v1.10.0(`5.16`절·`14.1`절)·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_14.md` 및 `front/.md/docs/*` 3종을 최종 완료 상태로 동기화함.
@@ -51,16 +64,6 @@
   - 핵심 결과: `PillIdentificationSyncService`(Virtual Threads + `Semaphore` 병렬 수집, 배치 Upsert, Redis 분산 락·Fail-Open, 기동 시 빈 카탈로그 비동기 적재, 매일 04:00 KST 정기 갱신)를 구현하고, 실연동 모드(`MFDS_PILL_ID_ENABLED=true`)에서 `PillIdentificationService`가 로컬 DB `Specification` 기반 4종 조건(`shape`, `color`=`colorClass1`/`colorClass2`, `printFront`, `printBack`) 대소문자 무관 부분 일치 및 페이징 검색을 수행하도록 전환함(기존 API 계약·Redis 6시간 캐시·Mock 모드 하위 호환 유지).
   - 검증 범위: `PillIdentificationSyncServiceTest`, `Phase14PillCatalogIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 83개 클래스 / 363개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `90.41%` / Instruction `91.54%`, UTF-8 무결성 확인).
   - 원문 링크: [TASKS_PHASE_14.md](archive/TASKS_PHASE_14.md)
-
-- [x] `TASK-P14-DEV-01` 식약처 낱알식별 `MdcinGrnIdntfcInfoService03` 경로 동적화·환경설정 정정 및 Flyway `V5` 로컬 낱알 카탈로그 스키마 구축 (완료일: 2026-11-24)
-  - 핵심 결과: `.env.example`·`application.yaml`·`MfdsPillIdentificationProperties`의 `Service03` 기본값 및 동기화 프로퍼티를 정비하고, `MfdsPillIdentificationClient` 동적 경로 해석(`Service03`/`01`)·`fetchPage`, Flyway `V5__phase14_pill_identification_catalog.sql`(`pill_identification_items` + `pg_trgm` GIN 인덱스 5종), `PillIdentificationItem` 엔티티 및 `JdbcTemplate` 배치 Upsert 저장소를 구축함.
-  - 검증 범위: `MfdsPillIdentificationClientTest` 및 `.\gradlew.bat clean check --no-daemon` 전체 통과(Checkstyle 0건, UTF-8 무결성 확인).
-  - 원문 링크: [TASKS_PHASE_14.md](archive/TASKS_PHASE_14.md)
-
-- [x] `TASK-P13-PM-02` Phase 13 최종 검수, `BACKEND_RECOMMENDATIONS.md` 6~7절 완료 전환 및 릴리스·프론트엔드 문서 최종 동기화 (완료일: 2026-11-20)
-  - 핵심 결과: Phase 13 `AdministrationRoute` 6종·`DosageUnit` 10종·Flyway `V4`·OCR 3단계 폴백 매칭 구현과 `SRS.md`/`API_SPEC.md` v1.9.0 정합성을 최종 검수하고, `API_SPEC.md`·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_13.md` 및 `front/.md/docs/*` 4종(`BACKEND_RECOMMENDATIONS.md` 6~7절 `완료(Resolved)` 전환 포함)을 Phase 01~13 전체 구현·검증 완료 상태로 최종 동기화함.
-  - 검증 범위: `.\gradlew.bat check --no-daemon` 재실행(`80개 클래스 / 352개 테스트 통과`, Checkstyle 0건), 수정 문서 9종 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`OPEN_BACKLOG=0`·`RECENT=5`·`src/main/` 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_13.md](archive/TASKS_PHASE_13.md)
 
 ---
 
@@ -80,3 +83,4 @@
 - [Phase 12 완료 보관 기록 (TASKS_PHASE_12.md)](archive/TASKS_PHASE_12.md)
 - [Phase 13 완료 보관 기록 (TASKS_PHASE_13.md)](archive/TASKS_PHASE_13.md)
 - [Phase 14 완료 보관 기록 (TASKS_PHASE_14.md)](archive/TASKS_PHASE_14.md)
+- [Phase 15 완료 보관 기록 (TASKS_PHASE_15.md)](archive/TASKS_PHASE_15.md)
