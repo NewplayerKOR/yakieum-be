@@ -113,7 +113,7 @@ class UserServiceTest {
 	@DisplayName("내 계정 정보 조회 시 User 엔티티 정보를 UserMeResponse로 변환하여 반환한다")
 	void getMeSuccess() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
 				.pushEnabled(true)
@@ -126,7 +126,7 @@ class UserServiceTest {
 		UserMeResponse response = userService.getMe(1L);
 
 		assertThat(response.userId()).isEqualTo(1L);
-		assertThat(response.email()).isEqualTo("user@phillog.com");
+		assertThat(response.email()).isEqualTo("user@yakieum.com");
 		assertThat(response.name()).isEqualTo("홍길동");
 		assertThat(response.authProvider()).isEqualTo(AuthProvider.LOCAL);
 		assertThat(response.pushEnabled()).isTrue();
@@ -137,7 +137,7 @@ class UserServiceTest {
 	@DisplayName("내 계정 정보 부분 수정 요청 시 지정한 필드만 업데이트하여 반환한다")
 	void updateMeSuccess() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
 				.pushEnabled(true)
@@ -172,7 +172,7 @@ class UserServiceTest {
 	@DisplayName("LOCAL 계정 비밀번호 변경 시 현재 비밀번호가 일치하면 새 해시로 갱신하고 Redis Refresh Token을 폐기한다")
 	void changePasswordSuccessForLocalUser() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.passwordHash("encoded-old-pw")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
@@ -196,7 +196,7 @@ class UserServiceTest {
 	@DisplayName("소셜 계정(KAKAO/GOOGLE)이 비밀번호 변경 요청 시 USER_PASSWORD_CHANGE_NOT_ALLOWED 예외가 발생한다")
 	void changePasswordForSocialUserThrowsNotAllowed() {
 		User kakaoUser = User.builder()
-				.email("kakao@phillog.com")
+				.email("kakao@yakieum.com")
 				.name("김카카오")
 				.authProvider(AuthProvider.KAKAO)
 				.providerId("kakao-100")
@@ -220,7 +220,7 @@ class UserServiceTest {
 	@DisplayName("비밀번호 변경 시 현재 비밀번호가 일치하지 않으면 USER_PASSWORD_MISMATCH 예외가 발생한다")
 	void changePasswordMismatchThrowsException() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.passwordHash("encoded-old-pw")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
@@ -246,7 +246,7 @@ class UserServiceTest {
 	@DisplayName("회원탈퇴(옵션 A) 시 타인 프로필 checkedByUser 해제 -> 소유 프로필 하위 삭제 -> 공유·구독·회원 삭제 및 Redis 토큰 폐기를 순서대로 수행한다")
 	void withdrawMeDeletesOwnedDataUnlinksCheckedByUserAndRevokesToken() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.passwordHash("encoded-pw")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
@@ -311,7 +311,7 @@ class UserServiceTest {
 	@DisplayName("LOCAL 계정 회원탈퇴 시 비밀번호가 누락되거나 불일치하면 USER_PASSWORD_MISMATCH 예외가 발생하고 삭제가 수행되지 않는다")
 	void withdrawMeLocalUserWithoutValidPasswordThrowsMismatch() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.passwordHash("encoded-pw")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
@@ -333,7 +333,7 @@ class UserServiceTest {
 	@DisplayName("소셜 계정 회원탈퇴 시 비밀번호 요청 바디 없이도 정상 탈퇴된다")
 	void withdrawMeSocialUserWithoutPasswordSucceeds() {
 		User socialUser = User.builder()
-				.email("google@phillog.com")
+				.email("google@yakieum.com")
 				.name("이구글")
 				.authProvider(AuthProvider.GOOGLE)
 				.providerId("google-200")

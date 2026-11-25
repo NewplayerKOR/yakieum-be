@@ -78,7 +78,7 @@ class NotificationControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/notifications/subscriptions 호출 시 201 Created와 구독 정보를 반환한다")
 	void registerSubscriptionReturns201() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		when(pushSubscriptionService.registerSubscription(eq(1L), any()))
 				.thenReturn(new PushSubscriptionResponse(701L, "https://fcm.googleapis.com/fcm/send/abc", true));
 
@@ -104,7 +104,7 @@ class NotificationControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/notifications/subscriptions에서 필수 값이 누락되면 400 Bad Request를 반환한다")
 	void registerSubscriptionReturns400OnInvalidInput() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		mockMvc.perform(post("/api/v1/notifications/subscriptions")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
@@ -123,7 +123,7 @@ class NotificationControllerTest {
 	@Test
 	@DisplayName("DELETE /api/v1/notifications/subscriptions 호출 시 200 OK를 반환한다")
 	void unregisterSubscriptionReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		doNothing().when(pushSubscriptionService).unregisterSubscription(eq(1L), any());
 
 		mockMvc.perform(delete("/api/v1/notifications/subscriptions")
@@ -143,7 +143,7 @@ class NotificationControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/notifications/preferences 호출 시 200 OK와 알림 세부 설정을 반환한다")
 	void getPreferencesReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		when(notificationPreferenceService.getPreferences(1L)).thenReturn(
 				new NotificationPreferencesResponse(
 						true,
@@ -173,7 +173,7 @@ class NotificationControllerTest {
 	@Test
 	@DisplayName("PATCH /api/v1/notifications/preferences에서 방해 금지 시각 오류 시 400 COMMON_INVALID_INPUT을 반환한다")
 	void updatePreferencesReturns400OnInvalidQuietHours() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		when(notificationPreferenceService.updatePreferences(eq(1L), any()))
 				.thenThrow(new BusinessException(ErrorCode.COMMON_INVALID_INPUT));
 
@@ -195,7 +195,7 @@ class NotificationControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/notifications 호출 시 미읽음 건수와 페이지네이션 알림 이력을 반환한다")
 	void getNotificationsReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		NotificationLogResponse item = new NotificationLogResponse(
 				9001L,
 				12L,
@@ -232,7 +232,7 @@ class NotificationControllerTest {
 	@Test
 	@DisplayName("PATCH /api/v1/notifications/{id}/read 호출 시 단건 읽음 200 및 타인/미존재 404 NOTIFICATION_NOT_FOUND를 반환한다")
 	void markAsReadReturns200And404() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		when(notificationHistoryService.markAsRead(1L, 9001L))
 				.thenReturn(new NotificationReadResponse(9001L, true, OffsetDateTime.parse("2026-11-19T12:00:00+09:00")));
 		when(notificationHistoryService.markAsRead(1L, 9999L))
@@ -256,7 +256,7 @@ class NotificationControllerTest {
 	@Test
 	@DisplayName("PATCH /api/v1/notifications/read-all 호출 시 updatedCount와 200 OK를 반환한다")
 	void markAllAsReadReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		when(notificationHistoryService.markAllAsRead(1L)).thenReturn(new NotificationReadAllResponse(3));
 
 		mockMvc.perform(patch("/api/v1/notifications/read-all")

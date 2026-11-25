@@ -70,7 +70,7 @@ class IntakeScheduleControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/schedules 호출 시 201 Created와 계산된 plannedTime을 반환한다")
 	void createScheduleReturns201() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		IntakeScheduleResponse response = new IntakeScheduleResponse(
 				301L,
 				12L,
@@ -122,7 +122,7 @@ class IntakeScheduleControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/schedules 호출 시 스케줄 설정이 맞지 않으면 400 SCHEDULE_INVALID_CONFIG를 반환한다")
 	void createScheduleWithInvalidConfigReturns400() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		when(intakeScheduleService.createSchedule(eq(1L), eq(12L), any(IntakeScheduleCreateRequest.class)))
 				.thenThrow(new BusinessException(ErrorCode.SCHEDULE_INVALID_CONFIG));
@@ -150,7 +150,7 @@ class IntakeScheduleControllerTest {
 	@Test
 	@DisplayName("GET, PATCH, DELETE /api/v1/profiles/{profileId}/schedules 엔드포인트가 정상 동작한다")
 	void getUpdateAndDeleteScheduleReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		IntakeScheduleResponse response = new IntakeScheduleResponse(
 				301L,
 				12L,
@@ -199,7 +199,7 @@ class IntakeScheduleControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/schedules/batch 호출 시 201 Created와 createdCount·schedules를 반환한다")
 	void createSchedulesBatchReturns201() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		IntakeScheduleResponse morning = new IntakeScheduleResponse(
 				301L, 12L, 201L, "해열진통제 (타이레놀 500mg)", "해열·진통약",
 				ScheduleType.TIME_SLOT, TimeSlot.MORNING, MealTiming.AFTER_MEAL, LocalTime.of(8, 0), null,
@@ -259,7 +259,7 @@ class IntakeScheduleControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/schedules/batch 호출 시 빈 배열 또는 30건 초과는 400 COMMON_INVALID_INPUT을 반환한다")
 	void createSchedulesBatchRejectsEmptyAndOverLimit() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		mockMvc.perform(post("/api/v1/profiles/12/schedules/batch")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
@@ -290,7 +290,7 @@ class IntakeScheduleControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/schedules/batch 호출 시 서비스 예외가 전파되면 표준 에러 코드를 반환한다")
 	void createSchedulesBatchPropagatesBusinessException() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		when(intakeScheduleService.createSchedulesBatch(eq(1L), eq(12L), any(IntakeScheduleBatchCreateRequest.class)))
 				.thenThrow(new BusinessException(ErrorCode.MEDICATION_NOT_FOUND));
 

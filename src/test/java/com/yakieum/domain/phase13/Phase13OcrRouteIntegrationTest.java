@@ -192,7 +192,7 @@ class Phase13OcrRouteIntegrationTest {
 		ownerUser = userRepository.save(User.builder()
 				.email("p13-owner@example.com")
 				.passwordHash("hashed")
-				.name("김필로그")
+				.name("김약이음")
 				.authProvider(AuthProvider.LOCAL)
 				.build());
 		editorUser = userRepository.save(User.builder()
@@ -204,7 +204,7 @@ class Phase13OcrRouteIntegrationTest {
 
 		ownerProfile = profileRepository.save(Profile.builder()
 				.ownerUser(ownerUser)
-				.name("김필로그")
+				.name("김약이음")
 				.relationship(RelationshipType.SELF)
 				.birthDate(LocalDate.of(1992, 4, 15))
 				.gender(Gender.FEMALE)

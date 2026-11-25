@@ -21,7 +21,7 @@ class HealthControllerTest {
 
 	@BeforeEach
 	void setUp() {
-		HealthController healthController = new HealthController("phill-log-back");
+		HealthController healthController = new HealthController("yakieum-back");
 		this.mockMvc = MockMvcBuilders.standaloneSetup(healthController)
 				.setControllerAdvice(new GlobalExceptionHandler())
 				.build();
@@ -36,7 +36,7 @@ class HealthControllerTest {
 				.andExpect(jsonPath("$.code").value("SUCCESS"))
 				.andExpect(jsonPath("$.message").value("OK"))
 				.andExpect(jsonPath("$.data.status").value("UP"))
-				.andExpect(jsonPath("$.data.service").value("phill-log-back"))
+				.andExpect(jsonPath("$.data.service").value("yakieum-back"))
 				.andExpect(jsonPath("$.timestamp").exists());
 	}
 }

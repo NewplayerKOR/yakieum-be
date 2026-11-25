@@ -15,7 +15,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 범용 외부 Vision/OCR 게이트웨이({@code phillog.ocr.provider=custom}) 어댑터.
+ * 범용 외부 Vision/OCR 게이트웨이({@code yakieum.ocr.provider=custom}) 어댑터.
  */
 public class ExternalVisionOcrClient implements PrescriptionOcrClient {
 

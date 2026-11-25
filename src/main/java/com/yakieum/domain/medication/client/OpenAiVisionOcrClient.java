@@ -17,7 +17,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * OpenAI Chat Completions Vision 및 OpenAI 호환 API({@code phillog.ocr.provider=openai}) 기반 처방전·약봉투 OCR 어댑터.
+ * OpenAI Chat Completions Vision 및 OpenAI 호환 API({@code yakieum.ocr.provider=openai}) 기반 처방전·약봉투 OCR 어댑터.
  */
 public class OpenAiVisionOcrClient implements PrescriptionOcrClient {
 

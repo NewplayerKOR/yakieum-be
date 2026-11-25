@@ -16,7 +16,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Google Gemini Vision API({@code phillog.ocr.provider=gemini}) 기반 처방전·약봉투 OCR 어댑터.
+ * Google Gemini Vision API({@code yakieum.ocr.provider=gemini}) 기반 처방전·약봉투 OCR 어댑터.
  */
 public class GeminiVisionOcrClient implements PrescriptionOcrClient {
 

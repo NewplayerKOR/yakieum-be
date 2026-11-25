@@ -82,7 +82,7 @@ class IntakeNotificationBatchServiceTest {
 	@Test
 	@DisplayName("자정 일괄 선생성 시 단일 배치 조회로 기생성 로그를 필터링하고 N+1 existsBy 호출 없이 미생성 스케줄만 생성한다")
 	void materializeDailyIntakeLogsCreatesOnlyMissingScheduledLogs() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
 		Profile profile = createProfile(10L, owner, "어머니", 60);
 		Medication medication = createMedication(20L, profile, "혈압약");
 
@@ -112,7 +112,7 @@ class IntakeNotificationBatchServiceTest {
 	@Test
 	@DisplayName("정시 알림 및 Snooze 재알림 도래 시 플래그를 마킹하고 소유자에게 비동기 Web Push를 발송한다")
 	void processDueRemindersMarksSentAndDispatchesPush() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
 		Profile profile = createProfile(10L, owner, "본인", 60);
 		Medication medication = createMedication(20L, profile, "비타민D");
 		IntakeSchedule schedule = createSchedule(100L, profile, medication, LocalTime.of(8, 0), "1111111");
@@ -165,9 +165,9 @@ class IntakeNotificationBatchServiceTest {
 	@Test
 	@DisplayName("유예 시간 경과 로그는 MISSED로 전환하고 receiveMissedAlert=true 보호자에게만 케어 알림을 발송한다")
 	void processMissedIntakeLogsTransitionsAndNotifiesAlertCaregivers() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
-		User caregiver1 = createUser(2L, "care1@phillog.com", "보호자1");
-		User caregiver2 = createUser(3L, "care2@phillog.com", "보호자2");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
+		User caregiver1 = createUser(2L, "care1@yakieum.com", "보호자1");
+		User caregiver2 = createUser(3L, "care2@yakieum.com", "보호자2");
 		Profile profile = createProfile(10L, owner, "어머니", 60);
 		Medication medication = createMedication(20L, profile, "혈압약");
 		IntakeSchedule schedule = createSchedule(100L, profile, medication, LocalTime.of(8, 0), "1111111");
@@ -232,7 +232,7 @@ class IntakeNotificationBatchServiceTest {
 	@Test
 	@DisplayName("정시 복약 알림 시 동일 시간·그룹 약물은 묶음 발송하고 미분류 약물은 개별 발송하며 복용 메모는 제외한다")
 	void processDueRemindersBundlesSameTimeGroupAndKeepsUncategorizedSingle() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
 		Profile profile = createProfile(10L, owner, "어머니", 60);
 		Medication allergyRep = createMedication(20L, profile, "코싹정", "비염약", "졸음 유발 주의");
 		Medication allergyTwo = createMedication(21L, profile, "나조넥스", "비염약", "식전 분무");
@@ -321,7 +321,7 @@ class IntakeNotificationBatchServiceTest {
 	@Test
 	@DisplayName("Snooze 재알림 시 프로필·그룹 단위로 묶어 최대 snoozeCount를 유지하고 모든 로그 플래그를 갱신한다")
 	void processDueRemindersBundlesSnoozedByProfileAndGroupWithMaxSnoozeCount() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
 		Profile profile = createProfile(10L, owner, "어머니", 60);
 		Medication med1 = createMedication(20L, profile, "암로디핀", "혈압약", "어지럼 주의");
 		Medication med2 = createMedication(21L, profile, "텔미사르탄", "혈압약", null);
@@ -377,8 +377,8 @@ class IntakeNotificationBatchServiceTest {
 	@Test
 	@DisplayName("미복용 케어 알림 시 전체 경과 로그를 MISSED로 전환하고 동시간대·그룹 단위로 묶어 보호자에게 발송한다")
 	void processMissedIntakeLogsMarksAllMissedAndBundlesCaregiverAlerts() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
-		User caregiver = createUser(2L, "care1@phillog.com", "보호자1");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
+		User caregiver = createUser(2L, "care1@yakieum.com", "보호자1");
 		Profile profile = createProfile(10L, owner, "어머니", 60);
 		Medication med1 = createMedication(20L, profile, "코싹정", "비염약", "식후 30분");
 		Medication med2 = createMedication(21L, profile, "나조넥스", "비염약", null);

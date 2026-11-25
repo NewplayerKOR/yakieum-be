@@ -48,7 +48,7 @@ public class IntakeExportController {
 			@RequestParam(value = "bom", defaultValue = "true") boolean bom
 	) {
 		ExportFormat exportFormat = intakeExportService.parseFormat(format);
-		String baseFilename = "phill-log-intake-" + profileId + "-" + startDate + "_" + endDate;
+		String baseFilename = "yakieum-intake-" + profileId + "-" + startDate + "_" + endDate;
 
 		if (exportFormat == ExportFormat.CSV) {
 			byte[] csvBytes = intakeExportService.exportAsCsv(

@@ -69,7 +69,7 @@ class MedicationRefillServiceTest {
 	@DisplayName("리필 등록 시 remainingQuantity/totalQuantity 가산, lastLowStockAlertDate 리셋 및 D-Day가 반환된다")
 	void refillMedicationUpdatesQuantitiesResetsAlertDateAndComputesDepletion() {
 		User owner = User.builder()
-				.email("owner@phillog.com")
+				.email("owner@yakieum.com")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
 				.timezone("Asia/Seoul")
@@ -141,7 +141,7 @@ class MedicationRefillServiceTest {
 	@DisplayName("updateTotalQuantity=false이면 remainingQuantity만 가산하고 totalQuantity는 변경하지 않는다")
 	void refillMedicationKeepsTotalQuantityWhenUpdateTotalQuantityFalse() {
 		User owner = User.builder()
-				.email("owner@phillog.com")
+				.email("owner@yakieum.com")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
 				.timezone("Asia/Seoul")

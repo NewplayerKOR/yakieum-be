@@ -162,9 +162,9 @@ class Phase10PrnRefillSymptomIntegrationTest {
 	@Test
 	@DisplayName("PRN 필요시 복용: 비-PRN 차단(400), 안전 가드(409/force=true), 수량 차감·복원, RBAC 및 대리 알림이 정상 동작한다")
 	void prnLifecycleSafetyGuardRbacAndCaregiverAlert() throws Exception {
-		User owner = saveUser("prn-owner@phillog.com", "홍길동", true);
-		User caregiver = saveUser("prn-caregiver@phillog.com", "김보호", true);
-		User viewer = saveUser("prn-viewer@phillog.com", "이열람", true);
+		User owner = saveUser("prn-owner@yakieum.com", "홍길동", true);
+		User caregiver = saveUser("prn-caregiver@yakieum.com", "김보호", true);
+		User viewer = saveUser("prn-viewer@yakieum.com", "이열람", true);
 		Profile profile = saveProfile(owner, "홍길동");
 		saveAcceptedShare(profile, caregiver, ShareRole.CAREGIVER_EDITOR, true);
 		saveAcceptedShare(profile, viewer, ShareRole.VIEWER, false);
@@ -326,9 +326,9 @@ class Phase10PrnRefillSymptomIntegrationTest {
 	@Test
 	@DisplayName("약물 리필·소진 D-Day 예측 및 09:00 KST LOW_STOCK_ALERT 중복 방지·수신 토글 필터링이 정상 동작한다")
 	void refillDepletionEstimateAndLowStockAlertScheduler() throws Exception {
-		User owner = saveUser("refill-owner@phillog.com", "소유자", true);
-		User caregiverEnabled = saveUser("refill-cg-on@phillog.com", "보호자ON", true);
-		User caregiverDisabled = saveUser("refill-cg-off@phillog.com", "보호자OFF", false);
+		User owner = saveUser("refill-owner@yakieum.com", "소유자", true);
+		User caregiverEnabled = saveUser("refill-cg-on@yakieum.com", "보호자ON", true);
+		User caregiverDisabled = saveUser("refill-cg-off@yakieum.com", "보호자OFF", false);
 		Profile profile = saveProfile(owner, "어머니");
 		saveAcceptedShare(profile, caregiverEnabled, ShareRole.CAREGIVER_EDITOR, true);
 		saveAcceptedShare(profile, caregiverDisabled, ShareRole.VIEWER, true);
@@ -415,9 +415,9 @@ class Phase10PrnRefillSymptomIntegrationTest {
 	@Test
 	@DisplayName("이상반응·증상 메모 CRUD·필터·소속 검증 및 Phase 10 3개 테이블 보유 회원탈퇴 FK 연쇄 정리가 정상 동작한다")
 	void symptomCrudAndWithdrawalPhase10FkCascadeCleanup() throws Exception {
-		User userA = saveUser("withdraw-a@phillog.com", "탈퇴회원A", true);
-		User userB = saveUser("keep-b@phillog.com", "유지회원B", true);
-		User viewer = saveUser("symptom-viewer@phillog.com", "열람자", true);
+		User userA = saveUser("withdraw-a@yakieum.com", "탈퇴회원A", true);
+		User userB = saveUser("keep-b@yakieum.com", "유지회원B", true);
+		User viewer = saveUser("symptom-viewer@yakieum.com", "열람자", true);
 
 		Profile profileA = saveProfile(userA, "A본인");
 		Profile profileB = saveProfile(userB, "B본인");

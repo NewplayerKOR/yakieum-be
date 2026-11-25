@@ -44,7 +44,7 @@ class PushSubscriptionServiceTest {
 	@DisplayName("신규 endpoint로 구독 등록 시 PushSubscription을 생성하고 활성 상태를 반환한다")
 	void registerNewSubscription() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
 				.build();
@@ -75,9 +75,9 @@ class PushSubscriptionServiceTest {
 	@Test
 	@DisplayName("비활성화된 동일 endpoint로 재구독 시 소유자와 키를 갱신하고 재활성화한다")
 	void registerExistingEndpointRefreshesAndReactivates() {
-		User oldUser = User.builder().email("old@phillog.com").name("이전").authProvider(AuthProvider.LOCAL).build();
+		User oldUser = User.builder().email("old@yakieum.com").name("이전").authProvider(AuthProvider.LOCAL).build();
 		ReflectionTestUtils.setField(oldUser, "id", 1L);
-		User newUser = User.builder().email("new@phillog.com").name("신규").authProvider(AuthProvider.LOCAL).build();
+		User newUser = User.builder().email("new@yakieum.com").name("신규").authProvider(AuthProvider.LOCAL).build();
 		ReflectionTestUtils.setField(newUser, "id", 2L);
 
 		PushSubscription existing = PushSubscription.builder()
@@ -130,7 +130,7 @@ class PushSubscriptionServiceTest {
 	@Test
 	@DisplayName("구독 해제 시 해당 회원의 endpoint를 비활성화하고 미존재 endpoint도 멱등하게 처리한다")
 	void unregisterSubscriptionDeactivatesOrIgnoresMissing() {
-		User user = User.builder().email("user@phillog.com").name("홍길동").authProvider(AuthProvider.LOCAL).build();
+		User user = User.builder().email("user@yakieum.com").name("홍길동").authProvider(AuthProvider.LOCAL).build();
 		PushSubscription subscription = PushSubscription.builder()
 				.user(user)
 				.endpoint("https://fcm.googleapis.com/fcm/send/token-1")

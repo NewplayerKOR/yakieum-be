@@ -140,6 +140,46 @@ class OAuth2ClientTest {
 	}
 
 	@Test
+	@DisplayName("카카오 프로필에 이메일과 닉네임이 누락되면 기본 닉네임(약이음 사용자)과 대체 이메일(@kakao.yakieum.local)을 생성한다")
+	void kakaoFetchUserProfileAppliesDefaultNicknameAndFallbackEmail() {
+		mockServer.expect(requestTo("https://kauth.kakao.com/oauth/token"))
+				.andExpect(method(HttpMethod.POST))
+				.andRespond(withSuccess("{\"access_token\":\"kakao-token\"}", MediaType.APPLICATION_JSON));
+
+		mockServer.expect(requestTo("https://kapi.kakao.com/v2/user/me"))
+				.andExpect(method(HttpMethod.GET))
+				.andRespond(withSuccess("{\"id\":123456,\"kakao_account\":{}}", MediaType.APPLICATION_JSON));
+
+		OAuth2UserProfile profile = kakaoOAuth2Client.fetchUserProfile("kakao-code", null);
+
+		assertThat(profile.provider()).isEqualTo(AuthProvider.KAKAO);
+		assertThat(profile.providerId()).isEqualTo("123456");
+		assertThat(profile.email()).isEqualTo("kakao_123456@kakao.yakieum.local");
+		assertThat(profile.name()).isEqualTo("약이음 사용자");
+		mockServer.verify();
+	}
+
+	@Test
+	@DisplayName("구글 프로필에 이메일과 이름이 누락되면 기본 닉네임(약이음 사용자)과 대체 이메일(@google.yakieum.local)을 생성한다")
+	void googleFetchUserProfileAppliesDefaultNicknameAndFallbackEmail() {
+		mockServer.expect(requestTo("https://oauth2.googleapis.com/token"))
+				.andExpect(method(HttpMethod.POST))
+				.andRespond(withSuccess("{\"access_token\":\"google-token\"}", MediaType.APPLICATION_JSON));
+
+		mockServer.expect(requestTo("https://www.googleapis.com/oauth2/v3/userinfo"))
+				.andExpect(method(HttpMethod.GET))
+				.andRespond(withSuccess("{\"sub\":\"sub-999\"}", MediaType.APPLICATION_JSON));
+
+		OAuth2UserProfile profile = googleOAuth2Client.fetchUserProfile("google-code", null);
+
+		assertThat(profile.provider()).isEqualTo(AuthProvider.GOOGLE);
+		assertThat(profile.providerId()).isEqualTo("sub-999");
+		assertThat(profile.email()).isEqualTo("google_sub-999@google.yakieum.local");
+		assertThat(profile.name()).isEqualTo("약이음 사용자");
+		mockServer.verify();
+	}
+
+	@Test
 	@DisplayName("외부 OAuth2 서버에서 토큰 교환 실패(400) 응답 시 AUTH_OAUTH2_EXCHANGE_FAILED 예외로 변환한다")
 	void oauth2ExchangeFailureThrowsBusinessException() {
 		mockServer.expect(requestTo("https://kauth.kakao.com/oauth/token"))

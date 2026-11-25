@@ -69,11 +69,11 @@ class ProfileShareControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/shares/invite 호출 시 201 Created와 초대 코드 정보를 반환한다")
 	void createInviteReturns201() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "owner@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "owner@yakieum.com");
 		ProfileShareInviteResponse inviteResponse = new ProfileShareInviteResponse(
 				50L,
 				12L,
-				"PL-9F8A-2C4B",
+				"YI-9F8A-2C4B",
 				ShareRole.CAREGIVER_EDITOR,
 				true,
 				OffsetDateTime.parse("2026-11-10T08:00:00+09:00"),
@@ -99,14 +99,14 @@ class ProfileShareControllerTest {
 				.andExpect(jsonPath("$.success").value(true))
 				.andExpect(jsonPath("$.message").value("초대 코드가 발급되었습니다."))
 				.andExpect(jsonPath("$.data.shareId").value(50))
-				.andExpect(jsonPath("$.data.inviteCode").value("PL-9F8A-2C4B"))
+				.andExpect(jsonPath("$.data.inviteCode").value("YI-9F8A-2C4B"))
 				.andExpect(jsonPath("$.data.status").value("PENDING"));
 	}
 
 	@Test
 	@DisplayName("POST /api/v1/profiles/shares/accept 호출 시 200 OK와 수락된 프로필 공유 정보를 반환한다")
 	void acceptInviteReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(2L, "caregiver@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(2L, "caregiver@yakieum.com");
 		ProfileShareAcceptResponse acceptResponse = new ProfileShareAcceptResponse(
 				50L,
 				12L,
@@ -122,7 +122,7 @@ class ProfileShareControllerTest {
 
 		String requestJson = """
 				{
-				  "inviteCode": "PL-9F8A-2C4B"
+				  "inviteCode": "YI-9F8A-2C4B"
 				}
 				""";
 
@@ -141,14 +141,14 @@ class ProfileShareControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/profiles/{profileId}/shares 호출 시 공유 보호자 목록을 반환한다")
 	void getProfileSharesReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "owner@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "owner@yakieum.com");
 		List<ProfileShareResponse> responses = List.of(
 				new ProfileShareResponse(
 						50L,
 						12L,
 						2L,
 						"김보호",
-						"caregiver@phillog.com",
+						"caregiver@yakieum.com",
 						ShareRole.CAREGIVER_EDITOR,
 						true,
 						ShareStatus.ACCEPTED,
@@ -172,13 +172,13 @@ class ProfileShareControllerTest {
 	@Test
 	@DisplayName("PATCH /api/v1/profiles/{profileId}/shares/{shareId} 호출 시 수정된 공유 설정을 반환하고 권한 위반 시 403을 반환한다")
 	void updateProfileShareSuccessAndForbidden() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "owner@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "owner@yakieum.com");
 		ProfileShareResponse updatedResponse = new ProfileShareResponse(
 				50L,
 				12L,
 				2L,
 				"김보호",
-				"caregiver@phillog.com",
+				"caregiver@yakieum.com",
 				ShareRole.VIEWER,
 				false,
 				ShareStatus.ACCEPTED,
@@ -206,7 +206,7 @@ class ProfileShareControllerTest {
 				.andExpect(jsonPath("$.data.shareRole").value("VIEWER"))
 				.andExpect(jsonPath("$.data.receiveMissedAlert").value(false));
 
-		String viewerToken = jwtTokenProvider.createAccessToken(2L, "viewer@phillog.com");
+		String viewerToken = jwtTokenProvider.createAccessToken(2L, "viewer@yakieum.com");
 		doThrow(new BusinessException(ErrorCode.PROFILE_OWNER_ONLY))
 				.when(profileShareService)
 				.updateProfileShare(eq(2L), eq(12L), eq(50L), any(ProfileShareUpdateRequest.class));
@@ -222,7 +222,7 @@ class ProfileShareControllerTest {
 	@Test
 	@DisplayName("DELETE /api/v1/profiles/{profileId}/shares/{shareId} 호출 시 200 OK를 반환한다")
 	void revokeOrLeaveShareReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "owner@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "owner@yakieum.com");
 		doNothing().when(profileShareService).revokeOrLeaveShare(1L, 12L, 50L);
 
 		mockMvc.perform(delete("/api/v1/profiles/12/shares/50")

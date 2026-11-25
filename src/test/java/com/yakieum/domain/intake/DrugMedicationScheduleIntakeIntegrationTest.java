@@ -157,7 +157,7 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 	@Test
 	@DisplayName("식약처 OpenAPI 격리 검증: 정상 응답 로컬 캐싱(JSONB), Fresh 캐시 Hit 외부 미호출, Stale 캐시 장애 폴백 및 미캐싱 502 예외 응답 검증")
 	void mfdsOpenApiCachingStaleFallbackAndFailureIsolation() throws Exception {
-		String ownerToken = signupAndGetAccessToken("drug_qa@phillog.com", "김검증");
+		String ownerToken = signupAndGetAccessToken("drug_qa@yakieum.com", "김검증");
 
 		// 고령자(SENIOR) + 알레르기 메모가 설정된 부모님 프로필 생성
 		MvcResult seniorProfileResult = mockMvc.perform(post("/api/v1/profiles")
@@ -319,8 +319,8 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 	@Test
 	@DisplayName("하이브리드 스케줄(TIME_SLOT 식전/식후, EXACT_TIME, INTERVAL_HOURS) 및 IntakeLog 상태 전이(PENDING -> SNOOZED -> TAKEN -> 롤백 -> SKIPPED)·잔여 수량 차감/복원 통합 검증")
 	void hybridSchedulesAndIntakeLogStateTransitionWithQuantitySync() throws Exception {
-		String ownerToken = signupAndGetAccessToken("schedule_owner@phillog.com", "이소유");
-		String editorToken = signupAndGetAccessToken("schedule_editor@phillog.com", "박보호");
+		String ownerToken = signupAndGetAccessToken("schedule_owner@yakieum.com", "이소유");
+		String editorToken = signupAndGetAccessToken("schedule_editor@yakieum.com", "박보호");
 
 		// 1. 프로필 생성 (아침 08:00, 점심 12:30, 저녁 18:30, 취침전 22:30 기준 시각)
 		MvcResult profileResult = mockMvc.perform(post("/api/v1/profiles")
@@ -607,8 +607,8 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 	@Test
 	@DisplayName("실제 약물·스케줄·복약기록 엔드포인트에 대한 VIEWER 403 차단 및 스케줄 비활성화 시 TAKEN 이력 보존·PENDING 로그 정리 검증")
 	void viewerWriteBlockAndDeactivationLogPreservation() throws Exception {
-		String ownerToken = signupAndGetAccessToken("phase3_owner@phillog.com", "최소유");
-		String viewerToken = signupAndGetAccessToken("phase3_viewer@phillog.com", "강열람");
+		String ownerToken = signupAndGetAccessToken("phase3_owner@yakieum.com", "최소유");
+		String viewerToken = signupAndGetAccessToken("phase3_viewer@yakieum.com", "강열람");
 
 		MvcResult profileResult = mockMvc.perform(post("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
@@ -813,8 +813,8 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 	@Test
 	@DisplayName("Phase 06 통합: 스케줄 일괄 등록 원자적 롤백(1건 실패 시 전체 미저장)·다건 일괄 생성·VIEWER 403 권한 제어를 검증한다")
 	void scheduleBatchCreateAtomicRollbackAndSuccess() throws Exception {
-		String ownerToken = signupAndGetAccessToken("batch-owner@phillog.com", "일괄등록소유자");
-		String viewerToken = signupAndGetAccessToken("batch-viewer@phillog.com", "조회자");
+		String ownerToken = signupAndGetAccessToken("batch-owner@yakieum.com", "일괄등록소유자");
+		String viewerToken = signupAndGetAccessToken("batch-viewer@yakieum.com", "조회자");
 
 		MvcResult profileResult = mockMvc.perform(post("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
@@ -944,8 +944,8 @@ class DrugMedicationScheduleIntakeIntegrationTest {
 	@Test
 	@DisplayName("TASK-P07-DEV-03: 오프라인 복약 체크 큐(Option 2-B) 재전송 시 과거 actualTakenAt 보존, MISSED -> TAKEN/SKIPPED 복구 전이 및 동일 상태 중복 재전송 400·수량 불변을 검증한다")
 	void offlineIntakeQueueReplayPreservesTimestampRecoversFromMissedAndPreventsDuplicateDeduction() throws Exception {
-		String ownerToken = signupAndGetAccessToken("p07_offline_owner@phillog.com", "김오프라인");
-		String caregiverToken = signupAndGetAccessToken("p07_offline_caregiver@phillog.com", "박공동보호자");
+		String ownerToken = signupAndGetAccessToken("p07_offline_owner@yakieum.com", "김오프라인");
+		String caregiverToken = signupAndGetAccessToken("p07_offline_caregiver@yakieum.com", "박공동보호자");
 
 		MvcResult profileResult = mockMvc.perform(post("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)

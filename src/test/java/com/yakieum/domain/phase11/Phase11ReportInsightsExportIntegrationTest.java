@@ -155,19 +155,19 @@ class Phase11ReportInsightsExportIntegrationTest {
 		userRepository.deleteAll();
 
 		owner = userRepository.save(User.builder()
-				.email("p11-owner@phillog.com")
+				.email("p11-owner@yakieum.com")
 				.name("김보호")
 				.authProvider(AuthProvider.LOCAL)
 				.timezone("Asia/Seoul")
 				.build());
 		viewer = userRepository.save(User.builder()
-				.email("p11-viewer@phillog.com")
+				.email("p11-viewer@yakieum.com")
 				.name("박열람")
 				.authProvider(AuthProvider.LOCAL)
 				.timezone("Asia/Seoul")
 				.build());
 		outsider = userRepository.save(User.builder()
-				.email("p11-outsider@phillog.com")
+				.email("p11-outsider@yakieum.com")
 				.name("외부인")
 				.authProvider(AuthProvider.LOCAL)
 				.timezone("Asia/Seoul")
@@ -406,7 +406,7 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.andExpect(content().contentType("text/csv;charset=UTF-8"))
 				.andExpect(header().string(
 						HttpHeaders.CONTENT_DISPOSITION,
-						"attachment; filename=\"phill-log-intake-" + profile.getId() + "-2026-11-01_2026-11-19.csv\""
+						"attachment; filename=\"yakieum-intake-" + profile.getId() + "-2026-11-01_2026-11-19.csv\""
 				))
 				.andReturn();
 
@@ -431,7 +431,7 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.andExpect(content().contentType("application/json;charset=UTF-8"))
 				.andExpect(header().string(
 						HttpHeaders.CONTENT_DISPOSITION,
-						"attachment; filename=\"phill-log-intake-" + profile.getId() + "-2026-11-01_2026-11-19.json\""
+						"attachment; filename=\"yakieum-intake-" + profile.getId() + "-2026-11-01_2026-11-19.json\""
 				))
 				.andExpect(jsonPath("$.success").value(true))
 				.andExpect(jsonPath("$.data.includePrn").value(false))

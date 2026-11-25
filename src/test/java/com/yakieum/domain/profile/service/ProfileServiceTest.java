@@ -74,7 +74,7 @@ class ProfileServiceTest {
 	@Test
 	@DisplayName("슬롯 시각과 유예 시간 미입력 시 기본값(08:00, 12:30, 18:30, 22:30, 120분)이 적용되고 고령자(SENIOR) 연령대가 계산된다")
 	void createProfileAppliesDefaultsAndCalculatesAgeGroup() {
-		User owner = createUser(1L, "user@phillog.com", "홍길동");
+		User owner = createUser(1L, "user@yakieum.com", "홍길동");
 		when(userRepository.findById(1L)).thenReturn(Optional.of(owner));
 		when(profileRepository.save(any(Profile.class))).thenAnswer(invocation -> {
 			Profile saved = invocation.getArgument(0);
@@ -116,7 +116,7 @@ class ProfileServiceTest {
 	@Test
 	@DisplayName("만 12세 미만 프로필 생성 시 CHILD, 생년월일 미입력 시 UNKNOWN 연령대로 판정한다")
 	void createProfileAgeGroupChildAndUnknown() {
-		User owner = createUser(1L, "user@phillog.com", "홍길동");
+		User owner = createUser(1L, "user@yakieum.com", "홍길동");
 		when(userRepository.findById(1L)).thenReturn(Optional.of(owner));
 		when(profileRepository.save(any(Profile.class))).thenAnswer(invocation -> {
 			Profile saved = invocation.getArgument(0);
@@ -165,8 +165,8 @@ class ProfileServiceTest {
 	@Test
 	@DisplayName("접근 가능한 프로필 목록 조회 시 내 소유 프로필과 공유 수락(ACCEPTED) 프로필을 함께 반환한다")
 	void getAccessibleProfilesReturnsOwnedAndAcceptedSharedProfiles() {
-		User me = createUser(1L, "me@phillog.com", "홍길동");
-		User sibling = createUser(2L, "sibling@phillog.com", "홍길순");
+		User me = createUser(1L, "me@yakieum.com", "홍길동");
+		User sibling = createUser(2L, "sibling@yakieum.com", "홍길순");
 
 		Profile selfProfile = Profile.builder()
 				.ownerUser(me)
@@ -224,7 +224,7 @@ class ProfileServiceTest {
 	@Test
 	@DisplayName("프로필 부분 수정(PATCH) 시 전달된 슬롯 시각과 정보만 변경된다")
 	void updateProfileUpdatesProvidedFieldsOnly() {
-		User owner = createUser(1L, "user@phillog.com", "홍길동");
+		User owner = createUser(1L, "user@yakieum.com", "홍길동");
 		Profile profile = Profile.builder()
 				.ownerUser(owner)
 				.name("어머니")
@@ -268,7 +268,7 @@ class ProfileServiceTest {
 	@Test
 	@DisplayName("기본 본인(SELF) 프로필 삭제 시도 시 PROFILE_SELF_DELETE_FORBIDDEN(400) 예외가 발생한다")
 	void deleteSelfProfileThrowsForbidden() {
-		User owner = createUser(1L, "user@phillog.com", "홍길동");
+		User owner = createUser(1L, "user@yakieum.com", "홍길동");
 		Profile selfProfile = Profile.builder()
 				.ownerUser(owner)
 				.name("홍길동")
@@ -287,7 +287,7 @@ class ProfileServiceTest {
 	@Test
 	@DisplayName("일반 가족 프로필(PARENT) 삭제 시 연관 데이터 정리 후 프로필이 삭제된다")
 	void deleteNonSelfProfileDeletesAssociatedRecordsAndProfile() {
-		User owner = createUser(1L, "user@phillog.com", "홍길동");
+		User owner = createUser(1L, "user@yakieum.com", "홍길동");
 		Profile parentProfile = Profile.builder()
 				.ownerUser(owner)
 				.name("어머니")

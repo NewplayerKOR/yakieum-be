@@ -5,7 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 
 /**
- * 필로그(phill-log) 전체 도메인의 표준 에러 코드 카탈로그.
+ * 약이음(yakieum) 전체 도메인의 표준 에러 코드 카탈로그.
  * API_SPEC.md 1.3절에 정의된 33개 표준 에러 코드를 관리한다.
  */
 @Getter

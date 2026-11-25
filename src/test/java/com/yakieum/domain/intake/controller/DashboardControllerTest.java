@@ -57,7 +57,7 @@ class DashboardControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/dashboard/today 호출 시 200 OK와 가족 전체 오늘 복약 대시보드 응답을 반환한다")
 	void getTodayDashboardReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		LocalDate targetDate = LocalDate.of(2026, 11, 19);
 		OffsetDateTime nextTime = OffsetDateTime.of(2026, 11, 19, 19, 30, 0, 0, ZoneOffset.ofHours(9));
 
@@ -126,7 +126,7 @@ class DashboardControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/dashboard/today에 date 파라미터 생략 시 null로 서비스에 위임한다")
 	void getTodayDashboardWithoutDateParam() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		LocalDate today = LocalDate.of(2026, 11, 19);
 
 		when(dashboardService.getTodayDashboard(1L, null))
@@ -142,7 +142,7 @@ class DashboardControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/dashboard/today에 잘못된 날짜 포맷을 전달하면 400 COMMON_INVALID_INPUT을 반환한다")
 	void invalidDateFormatReturns400() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		mockMvc.perform(get("/api/v1/dashboard/today")
 						.param("date", "2026-99-99")

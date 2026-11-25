@@ -24,7 +24,7 @@ import org.springframework.web.client.RestClientException;
 @Component
 public class GoogleOAuth2Client implements OAuth2Client {
 
-	private static final String DEFAULT_USER_NAME = "필로그 사용자";
+	private static final String DEFAULT_USER_NAME = "약이음 사용자";
 
 	private final RestClient restClient;
 	private final ProviderConfig googleConfig;
@@ -61,7 +61,7 @@ public class GoogleOAuth2Client implements OAuth2Client {
 			String providerId = userInfo.sub().trim();
 			String email = StringUtils.hasText(userInfo.email())
 					? userInfo.email().trim()
-					: "google_" + providerId + "@google.phillog.local";
+					: "google_" + providerId + "@google.yakieum.local";
 			String name = StringUtils.hasText(userInfo.name())
 					? userInfo.name().trim()
 					: DEFAULT_USER_NAME;

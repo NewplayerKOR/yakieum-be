@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * Spring Boot Actuator 관측 엔드포인트(/actuator/metrics, /actuator/prometheus 등)의 내부망 접근 허용 CIDR 설정.
  */
-@ConfigurationProperties(prefix = "phillog.security.actuator")
+@ConfigurationProperties(prefix = "yakieum.security.actuator")
 public record ActuatorSecurityProperties(
 		String allowedCidrs
 ) {

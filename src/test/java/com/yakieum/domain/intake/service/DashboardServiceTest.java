@@ -81,8 +81,8 @@ class DashboardServiceTest {
 	@Test
 	@DisplayName("소유(SELF 우선 → 기타 소유 id 오름차순) 및 공유(profileId 오름차순) 정렬, On-Demand 보정, 집계 및 미읽음 알림 수를 정확히 반환한다")
 	void getTodayDashboardAggregatesSortsAndMaterializes() {
-		User user = createUser(1L, "user@phillog.com", "홍길동", "Asia/Seoul");
-		User otherOwner = createUser(2L, "other@phillog.com", "김가족", "Asia/Seoul");
+		User user = createUser(1L, "user@yakieum.com", "홍길동", "Asia/Seoul");
+		User otherOwner = createUser(2L, "other@yakieum.com", "김가족", "Asia/Seoul");
 
 		Profile childOwned = createProfile(5L, user, "자녀", RelationshipType.CHILD);
 		Profile selfOwned = createProfile(10L, user, "홍길동", RelationshipType.SELF);
@@ -190,7 +190,7 @@ class DashboardServiceTest {
 	@Test
 	@DisplayName("과거 일자 조회 시 On-Demand IntakeLog 보정을 수행하지 않는다")
 	void pastDateSkipsOnDemandMaterialization() {
-		User user = createUser(1L, "user@phillog.com", "홍길동", "Asia/Seoul");
+		User user = createUser(1L, "user@yakieum.com", "홍길동", "Asia/Seoul");
 		Profile selfOwned = createProfile(10L, user, "홍길동", RelationshipType.SELF);
 		LocalDate pastDate = LocalDate.now(KST).minusDays(3);
 
@@ -216,7 +216,7 @@ class DashboardServiceTest {
 	@Test
 	@DisplayName("접근 가능한 프로필이 없으면 빈 목록과 0건 요약을 반환한다")
 	void returnsEmptyWhenNoAccessibleProfiles() {
-		User user = createUser(1L, "empty@phillog.com", "신규", "UTC");
+		User user = createUser(1L, "empty@yakieum.com", "신규", "UTC");
 		LocalDate utcToday = LocalDate.now(ZoneId.of("UTC"));
 
 		when(userRepository.findById(1L)).thenReturn(Optional.of(user));

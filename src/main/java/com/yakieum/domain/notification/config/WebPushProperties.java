@@ -15,7 +15,7 @@ public record WebPushProperties(
 ) {
 	public WebPushProperties {
 		if (subject == null || subject.isBlank()) {
-			subject = "mailto:admin@phillog.com";
+			subject = "mailto:admin@yakieum.com";
 		}
 		if (ttlSeconds <= 0) {
 			ttlSeconds = 3600;

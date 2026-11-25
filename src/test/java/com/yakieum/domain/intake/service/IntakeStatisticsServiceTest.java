@@ -58,7 +58,7 @@ class IntakeStatisticsServiceTest {
 		profileAccessValidator = mock(ProfileAccessValidator.class);
 		statisticsService = new IntakeStatisticsService(intakeLogRepository, profileAccessValidator);
 
-		User owner = User.builder().email("user@phillog.com").name("홍길동").authProvider(AuthProvider.LOCAL).build();
+		User owner = User.builder().email("user@yakieum.com").name("홍길동").authProvider(AuthProvider.LOCAL).build();
 		ReflectionTestUtils.setField(owner, "id", 1L);
 
 		profile = Profile.builder()

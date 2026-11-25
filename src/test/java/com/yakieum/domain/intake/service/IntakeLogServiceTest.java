@@ -571,7 +571,7 @@ class IntakeLogServiceTest {
 
 	private User createUser(Long id, String name) {
 		User user = User.builder()
-				.email("user" + id + "@phillog.com")
+				.email("user" + id + "@yakieum.com")
 				.name(name)
 				.authProvider(AuthProvider.LOCAL)
 				.timezone("Asia/Seoul")

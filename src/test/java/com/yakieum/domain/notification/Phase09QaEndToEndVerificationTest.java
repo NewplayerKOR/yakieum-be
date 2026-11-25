@@ -155,8 +155,8 @@ class Phase09QaEndToEndVerificationTest {
 	@Test
 	@DisplayName("QA-1: 주간 방해 금지 경계 시각(start 포함/end 미포함), 비-KST 타임존, pushEnabled=false 차단 및 미복용 알림 AND 조건을 검증한다")
 	void daytimeQuietHoursTimezoneAndMissedAlertAndCondition() throws Exception {
-		AuthSession owner = signup("qa-p09-ny@phillog.com", "Password123!", "뉴욕사용자");
-		AuthSession caregiver = signup("qa-p09-cg@phillog.com", "Password123!", "보호자");
+		AuthSession owner = signup("qa-p09-ny@yakieum.com", "Password123!", "뉴욕사용자");
+		AuthSession caregiver = signup("qa-p09-cg@yakieum.com", "Password123!", "보호자");
 
 		// 타임존을 America/New_York으로 변경
 		mockMvc.perform(patch("/api/v1/users/me")
@@ -323,9 +323,9 @@ class Phase09QaEndToEndVerificationTest {
 	@Test
 	@DisplayName("QA-2: CAREGIVER_TAKEN_ALERT × 유형 토글 × 인앱 이력함(size=50 상한 클램핑) × 대시보드 unreadNotificationCount 연동을 검증한다")
 	void caregiverTakenAlertPreferencesInboxAndDashboardSyncFlow() throws Exception {
-		AuthSession owner = signup("qa-p09-a@phillog.com", "Password123!", "어머니계정");
-		AuthSession editor = signup("qa-p09-b@phillog.com", "Password123!", "장남보호자");
-		AuthSession viewerMuted = signup("qa-p09-c@phillog.com", "Password123!", "차남보호자");
+		AuthSession owner = signup("qa-p09-a@yakieum.com", "Password123!", "어머니계정");
+		AuthSession editor = signup("qa-p09-b@yakieum.com", "Password123!", "장남보호자");
+		AuthSession viewerMuted = signup("qa-p09-c@yakieum.com", "Password123!", "차남보호자");
 
 		// 차남 보호자는 대리 복약 완료 알림 수신 비활성화
 		mockMvc.perform(patch("/api/v1/notifications/preferences")
@@ -457,8 +457,8 @@ class Phase09QaEndToEndVerificationTest {
 	@Test
 	@DisplayName("QA-3: 대시보드 과거/당일 On-Demand 경계, nextPendingTime 최소 시각 및 소멸, 회원탈퇴 시 타인 알림 격리를 검증한다")
 	void dashboardDateBoundaryNextPendingTimeAndWithdrawIsolation() throws Exception {
-		AuthSession owner = signup("qa-p09-dash@phillog.com", "Password123!", "대시보드사용자");
-		AuthSession bystander = signup("qa-p09-keep@phillog.com", "Password123!", "보존사용자");
+		AuthSession owner = signup("qa-p09-dash@yakieum.com", "Password123!", "대시보드사용자");
+		AuthSession bystander = signup("qa-p09-keep@yakieum.com", "Password123!", "보존사용자");
 
 		Profile profile = profileRepository.findByOwnerUserIdOrderByIdAsc(owner.userId()).getFirst();
 		User ownerEntity = userRepository.findById(owner.userId()).orElseThrow();

@@ -86,7 +86,7 @@ class AuthAndUserControllerSecurityTest {
 	void signupReturns201AndSetsRefreshCookie() throws Exception {
 		AuthTokenResponse tokenResponse = new AuthTokenResponse(
 				1L,
-				"user@phillog.com",
+				"user@yakieum.com",
 				"홍길동",
 				10L,
 				"sample-access-token",
@@ -97,7 +97,7 @@ class AuthAndUserControllerSecurityTest {
 
 		String requestJson = """
 				{
-				  "email": "user@phillog.com",
+				  "email": "user@yakieum.com",
 				  "password": "Password123!",
 				  "name": "홍길동",
 				  "birthDate": "1990-05-15",
@@ -132,7 +132,7 @@ class AuthAndUserControllerSecurityTest {
 	void loginReturns200AndSetsRefreshCookie() throws Exception {
 		AuthTokenResponse tokenResponse = new AuthTokenResponse(
 				1L,
-				"user@phillog.com",
+				"user@yakieum.com",
 				"홍길동",
 				10L,
 				"login-access-token",
@@ -143,7 +143,7 @@ class AuthAndUserControllerSecurityTest {
 
 		String requestJson = """
 				{
-				  "email": "user@phillog.com",
+				  "email": "user@yakieum.com",
 				  "password": "Password123!"
 				}
 				""";
@@ -262,11 +262,11 @@ class AuthAndUserControllerSecurityTest {
 	@Test
 	@DisplayName("유효한 Bearer Access Token으로 GET/PATCH /api/v1/users/me 및 POST /api/v1/auth/logout을 수행한다")
 	void authenticatedRequestsSucceed() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		UserMeResponse meResponse = new UserMeResponse(
 				1L,
-				"user@phillog.com",
+				"user@yakieum.com",
 				"홍길동",
 				AuthProvider.LOCAL,
 				true,
@@ -280,11 +280,11 @@ class AuthAndUserControllerSecurityTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.success").value(true))
 				.andExpect(jsonPath("$.data.userId").value(1))
-				.andExpect(jsonPath("$.data.email").value("user@phillog.com"));
+				.andExpect(jsonPath("$.data.email").value("user@yakieum.com"));
 
 		UserMeResponse updatedResponse = new UserMeResponse(
 				1L,
-				"user@phillog.com",
+				"user@yakieum.com",
 				"홍길동(보호자)",
 				AuthProvider.LOCAL,
 				false,
@@ -321,7 +321,7 @@ class AuthAndUserControllerSecurityTest {
 	@Test
 	@DisplayName("PATCH /api/v1/users/me/password 및 DELETE /api/v1/users/me 호출 시 비밀번호 변경, 회원탈퇴 쿠키 만료 및 에러 응답을 반환한다")
 	void changePasswordAndWithdrawMeEndpoints() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		// 1. 비밀번호 변경 성공 (200 OK, data: null)
 		mockMvc.perform(patch("/api/v1/users/me/password")
@@ -358,7 +358,7 @@ class AuthAndUserControllerSecurityTest {
 		// 3. 소셜 계정 비밀번호 변경 시도 시 400 USER_PASSWORD_CHANGE_NOT_ALLOWED
 		doThrow(new BusinessException(ErrorCode.USER_PASSWORD_CHANGE_NOT_ALLOWED))
 				.when(userService).changePassword(eq(2L), any(UserPasswordChangeRequest.class));
-		String socialToken = jwtTokenProvider.createAccessToken(2L, "kakao@phillog.com");
+		String socialToken = jwtTokenProvider.createAccessToken(2L, "kakao@yakieum.com");
 
 		mockMvc.perform(patch("/api/v1/users/me/password")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + socialToken)

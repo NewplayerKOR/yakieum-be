@@ -161,7 +161,7 @@ class AuthAndProfileRbacIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "owner@phillog.com",
+								  "email": "owner@yakieum.com",
 								  "password": "Password123!",
 								  "name": "홍길동",
 								  "birthDate": "1988-04-20",
@@ -171,7 +171,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isCreated())
 				.andExpect(header().exists(HttpHeaders.SET_COOKIE))
 				.andExpect(jsonPath("$.success").value(true))
-				.andExpect(jsonPath("$.data.email").value("owner@phillog.com"))
+				.andExpect(jsonPath("$.data.email").value("owner@yakieum.com"))
 				.andExpect(jsonPath("$.data.name").value("홍길동"))
 				.andExpect(jsonPath("$.data.defaultProfileId").isNumber())
 				.andExpect(jsonPath("$.data.accessToken").isNotEmpty())
@@ -184,7 +184,7 @@ class AuthAndProfileRbacIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "owner@phillog.com",
+								  "email": "owner@yakieum.com",
 								  "password": "Password123!"
 								}
 								"""))
@@ -229,7 +229,7 @@ class AuthAndProfileRbacIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "owner@phillog.com",
+								  "email": "owner@yakieum.com",
 								  "password": "Password123!"
 								}
 								"""))
@@ -315,7 +315,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.data.isNewUser").value(false));
 
 		// 7. 열람 전용 보호자(VIEWER 대상) 회원가입
-		String viewerAccessToken = signupAndGetAccessToken("viewer@phillog.com", "박동생");
+		String viewerAccessToken = signupAndGetAccessToken("viewer@yakieum.com", "박동생");
 
 		// 8. 소유자가 어머니 프로필에 대해 CAREGIVER_EDITOR 초대 코드와 VIEWER 초대 코드 발급 후 각각 수락
 		MvcResult editorInviteResult = mockMvc.perform(post("/api/v1/profiles/{profileId}/shares/invite", motherProfileId)
@@ -399,10 +399,10 @@ class AuthAndProfileRbacIntegrationTest {
 	@Test
 	@DisplayName("RBAC 통합 검증: OWNER, CAREGIVER_EDITOR, VIEWER, 무권한 제3자(STRANGER) 간 읽기/쓰기/소유자 전용 권한 및 403 FORBIDDEN 차단 검증")
 	void rbacEnforcementAcrossOwnerEditorViewerAndStranger() throws Exception {
-		String ownerToken = signupAndGetAccessToken("owner2@phillog.com", "김소유");
-		String editorToken = signupAndGetAccessToken("editor2@phillog.com", "이편집");
-		String viewerToken = signupAndGetAccessToken("viewer2@phillog.com", "박열람");
-		String strangerToken = signupAndGetAccessToken("stranger2@phillog.com", "최타인");
+		String ownerToken = signupAndGetAccessToken("owner2@yakieum.com", "김소유");
+		String editorToken = signupAndGetAccessToken("editor2@yakieum.com", "이편집");
+		String viewerToken = signupAndGetAccessToken("viewer2@yakieum.com", "박열람");
+		String strangerToken = signupAndGetAccessToken("stranger2@yakieum.com", "최타인");
 
 		// 소유자가 자녀(CHILD) 프로필 생성
 		MvcResult childProfileResult = mockMvc.perform(post("/api/v1/profiles")
@@ -631,7 +631,7 @@ class AuthAndProfileRbacIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "owner3@phillog.com",
+								  "email": "owner3@yakieum.com",
 								  "password": "Password123!",
 								  "name": "박소유"
 								}
@@ -641,8 +641,8 @@ class AuthAndProfileRbacIntegrationTest {
 		String ownerToken = readString(ownerSignup, "$.data.accessToken");
 		Long ownerSelfProfileId = readLong(ownerSignup, "$.data.defaultProfileId");
 
-		String caregiverToken = signupAndGetAccessToken("caregiver3@phillog.com", "정간병");
-		String anotherUserToken = signupAndGetAccessToken("another3@phillog.com", "한별도");
+		String caregiverToken = signupAndGetAccessToken("caregiver3@yakieum.com", "정간병");
+		String anotherUserToken = signupAndGetAccessToken("another3@yakieum.com", "한별도");
 
 		// 1. 기본 본인(SELF) 프로필 삭제 시도 및 relationship 변경 시도 차단(400 PROFILE_SELF_DELETE_FORBIDDEN)
 		mockMvc.perform(delete("/api/v1/profiles/{profileId}", ownerSelfProfileId)
@@ -759,7 +759,7 @@ class AuthAndProfileRbacIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "sec_user@phillog.com",
+								  "email": "sec_user@yakieum.com",
 								  "password": "Password123!",
 								  "name": "보안검증"
 								}
@@ -801,13 +801,13 @@ class AuthAndProfileRbacIntegrationTest {
 	@DisplayName("TASK-P08-DEV-01: LOCAL 비밀번호 변경(세션 폐기) 및 회원탈퇴(옵션 A Hard Delete + 타인 프로필 checkedByUser NULL 보존 + 소유 데이터 연쇄 삭제) E2E 검증")
 	void passwordChangeAndAccountWithdrawalHardDeleteWithFkCleanup() throws Exception {
 		// 1. 소유자(owner)와 보호자(caregiver) LOCAL 회원가입 + 소셜 회원(social) OAuth2 로그인
-		String ownerToken = signupAndGetAccessToken("p08_owner@phillog.com", "김소유자");
+		String ownerToken = signupAndGetAccessToken("p08_owner@yakieum.com", "김소유자");
 
 		MvcResult caregiverSignup = mockMvc.perform(post("/api/v1/auth/signup")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "p08_caregiver@phillog.com",
+								  "email": "p08_caregiver@yakieum.com",
 								  "password": "Password123!",
 								  "name": "이보호자"
 								}
@@ -888,7 +888,7 @@ class AuthAndProfileRbacIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "p08_caregiver@phillog.com",
+								  "email": "p08_caregiver@yakieum.com",
 								  "password": "Password123!"
 								}
 								"""))
@@ -899,7 +899,7 @@ class AuthAndProfileRbacIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "p08_caregiver@phillog.com",
+								  "email": "p08_caregiver@yakieum.com",
 								  "password": "NewPassword456!"
 								}
 								"""))

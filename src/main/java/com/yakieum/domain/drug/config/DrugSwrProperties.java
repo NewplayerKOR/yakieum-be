@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 의약품 캐시 Stale-While-Revalidate(SWR) 백그라운드 비동기 갱신 동시성 및 Graceful Shutdown 설정.
  */
-@ConfigurationProperties(prefix = "phillog.drug.swr")
+@ConfigurationProperties(prefix = "yakieum.drug.swr")
 public record DrugSwrProperties(
 		int maxConcurrency,
 		long shutdownAwaitSeconds

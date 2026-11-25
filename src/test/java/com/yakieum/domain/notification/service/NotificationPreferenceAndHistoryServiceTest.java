@@ -65,7 +65,7 @@ class NotificationPreferenceAndHistoryServiceTest {
 	@DisplayName("알림 세부 설정 수정 시 전달된 필드만 부분 수정하고 방해 금지 시간 유효성을 검증한다")
 	void updatePreferencesPartialPatchAndValidation() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
 				.timezone("Asia/Seoul")
@@ -110,7 +110,7 @@ class NotificationPreferenceAndHistoryServiceTest {
 	@Test
 	@DisplayName("인앱 알림 이력 조회 시 size 상한(50)을 보정하고 unreadCount와 payload 맵을 반환한다")
 	void getNotificationsClampsSizeAndDeserializesPayload() {
-		User user = User.builder().email("user@phillog.com").name("홍길동").authProvider(AuthProvider.LOCAL).build();
+		User user = User.builder().email("user@yakieum.com").name("홍길동").authProvider(AuthProvider.LOCAL).build();
 		NotificationLog log = NotificationLog.builder()
 				.recipientUser(user)
 				.profileId(12L)
@@ -142,7 +142,7 @@ class NotificationPreferenceAndHistoryServiceTest {
 	@Test
 	@DisplayName("단건 읽음 처리는 기 읽음 상태의 readAt을 보존하며(멱등), 타인/미존재 시 NOTIFICATION_NOT_FOUND를 던진다")
 	void markAsReadIsIdempotentAndRejectsUnknownOrOtherUsersNotification() {
-		User user = User.builder().email("user@phillog.com").name("홍길동").authProvider(AuthProvider.LOCAL).build();
+		User user = User.builder().email("user@yakieum.com").name("홍길동").authProvider(AuthProvider.LOCAL).build();
 		OffsetDateTime originalReadAt = OffsetDateTime.parse("2026-11-19T09:00:00+09:00");
 		NotificationLog alreadyReadLog = NotificationLog.builder()
 				.recipientUser(user)

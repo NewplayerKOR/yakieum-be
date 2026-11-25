@@ -14,8 +14,8 @@ concurrency:
 
 env:
   GCP_REGION: asia-northeast1
-  ARTIFACT_REGISTRY_REPO: phill-log
-  CLOUD_RUN_SERVICE: phill-log-back
+  ARTIFACT_REGISTRY_REPO: yakieum
+  CLOUD_RUN_SERVICE: yakieum-back
   JAVA_VERSION: "25"
   JAVA_DISTRIBUTION: "temurin"
 

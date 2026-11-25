@@ -55,7 +55,7 @@ class IntakeStatisticsControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/profiles/{profileId}/statistics/adherence 호출 시 전체 및 약물별 순응도 리포트를 반환한다")
 	void getAdherenceStatisticsReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		LocalDate startDate = LocalDate.of(2026, 11, 1);
 		LocalDate endDate = LocalDate.of(2026, 11, 9);
 
@@ -91,7 +91,7 @@ class IntakeStatisticsControllerTest {
 	@Test
 	@DisplayName("접근 권한이 없는 프로필의 순응도 통계 조회 시 403 Forbidden을 반환한다")
 	void getAdherenceStatisticsReturns403WhenAccessDenied() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		LocalDate startDate = LocalDate.of(2026, 11, 1);
 		LocalDate endDate = LocalDate.of(2026, 11, 9);
 

@@ -81,7 +81,7 @@ class IntakeLogControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/profiles/{profileId}/intake-logs 호출 시 일간 체크리스트와 상태 요약 정보를 반환한다")
 	void getDailyChecklistReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		DailyIntakeChecklistResponse response = new DailyIntakeChecklistResponse(
 				12L,
 				"어머니",
@@ -126,7 +126,7 @@ class IntakeLogControllerTest {
 	@Test
 	@DisplayName("PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status 호출 시 변경된 상태와 잔여 수량을 반환한다")
 	void updateIntakeStatusReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		IntakeStatusUpdateResponse response = new IntakeStatusUpdateResponse(
 				1001L,
 				IntakeStatus.PENDING,
@@ -163,7 +163,7 @@ class IntakeLogControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/intake-logs/{logId}/snooze 호출 시 재알림 시각과 횟수를 반환하고, 3회 초과 시 400 에러를 반환한다")
 	void snoozeIntakeLogReturns200Or400WhenExceeded() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		IntakeSnoozeResponse snoozeResponse = new IntakeSnoozeResponse(
 				1002L,
 				IntakeStatus.SNOOZED,
@@ -197,7 +197,7 @@ class IntakeLogControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/profiles/{profileId}/intake-logs/calendar 호출 시 월간 복약 캘린더 요약을 반환한다")
 	void getMonthlyCalendarReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		MonthlyIntakeCalendarResponse response = new MonthlyIntakeCalendarResponse(
 				12L,
 				2026,
@@ -230,7 +230,7 @@ class IntakeLogControllerTest {
 	@Test
 	@DisplayName("PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status 호출 시 일괄 변경 결과를 반환하고 빈 배열 요청은 400을 반환한다")
 	void batchUpdateIntakeStatusReturns200Or400WhenInvalid() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		IntakeBatchStatusUpdateResponse batchResponse = new IntakeBatchStatusUpdateResponse(
 				IntakeStatus.TAKEN,
 				2,

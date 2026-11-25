@@ -67,7 +67,7 @@ class YakieumBackApplicationTests {
 	void contextLoadsWithIsolatedTestEnvironment() {
 		assertThat(environment.getActiveProfiles()).contains("test");
 		assertThat(environment.getProperty("spring.threads.virtual.enabled", Boolean.class)).isTrue();
-		assertThat(environment.getProperty("spring.datasource.url")).contains("jdbc:h2:mem:phillog_test", "MODE=PostgreSQL");
+		assertThat(environment.getProperty("spring.datasource.url")).contains("jdbc:h2:mem:yakieum_test", "MODE=PostgreSQL");
 
 		Optional<TemporalAccessor> now = offsetDateTimeProvider.getNow();
 		assertThat(now).isPresent();
@@ -82,7 +82,7 @@ class YakieumBackApplicationTests {
 				.andExpect(jsonPath("$.code").value("SUCCESS"))
 				.andExpect(jsonPath("$.message").value("OK"))
 				.andExpect(jsonPath("$.data.status").value("UP"))
-				.andExpect(jsonPath("$.data.service").value("phill-log-back"))
+				.andExpect(jsonPath("$.data.service").value("yakieum-back"))
 				.andExpect(jsonPath("$.timestamp").isNotEmpty());
 	}
 

@@ -95,12 +95,12 @@ class Phase09FlywayAndActuatorIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.name").value("hikaricp.connections.active"));
 
-		mockMvc.perform(get("/actuator/metrics/phillog.drug.swr.permits.available").with(req -> {
+		mockMvc.perform(get("/actuator/metrics/yakieum.drug.swr.permits.available").with(req -> {
 					req.setRemoteAddr("10.0.1.25");
 					return req;
 				}))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.name").value("phillog.drug.swr.permits.available"));
+				.andExpect(jsonPath("$.name").value("yakieum.drug.swr.permits.available"));
 
 		mockMvc.perform(get("/actuator/prometheus").with(req -> {
 					req.setRemoteAddr("192.168.10.5");
@@ -123,7 +123,7 @@ class Phase09FlywayAndActuatorIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("식약처 OpenAPI 호출 시 phillog.mfds.api.duration 타이머가 기록되어 /actuator/metrics로 관측된다")
+	@DisplayName("식약처 OpenAPI 호출 시 yakieum.mfds.api.duration 타이머가 기록되어 /actuator/metrics로 관측된다")
 	void mfdsApiLatencyTimerIsRecordedAndExposed() throws Exception {
 		MfdsPermitListItem sample = new MfdsPermitListItem(
 				"202106092", "타이레놀정500밀리그람", "한국얀센", "일반의약품", null, "정상", "아세트아미노펜", null, null
@@ -133,18 +133,18 @@ class Phase09FlywayAndActuatorIntegrationTest {
 
 		drugSyncOrchestrator.searchPermitList("타이레놀", 1, 10);
 
-		Timer timer = meterRegistry.find("phillog.mfds.api.duration")
+		Timer timer = meterRegistry.find("yakieum.mfds.api.duration")
 				.tag("api", "permit_list")
 				.tag("outcome", "success")
 				.timer();
 		assertThat(timer).isNotNull();
 		assertThat(timer.count()).isGreaterThanOrEqualTo(1L);
 
-		mockMvc.perform(get("/actuator/metrics/phillog.mfds.api.duration").with(req -> {
+		mockMvc.perform(get("/actuator/metrics/yakieum.mfds.api.duration").with(req -> {
 					req.setRemoteAddr("127.0.0.1");
 					return req;
 				}))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.name").value("phillog.mfds.api.duration"));
+				.andExpect(jsonPath("$.name").value("yakieum.mfds.api.duration"));
 	}
 }

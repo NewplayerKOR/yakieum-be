@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 @ConditionalOnProperty(
-		prefix = "phillog.password-reset",
+		prefix = "yakieum.password-reset",
 		name = "mail-enabled",
 		havingValue = "false",
 		matchIfMissing = true

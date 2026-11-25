@@ -24,7 +24,7 @@ import org.springframework.web.client.RestClientException;
 @Component
 public class KakaoOAuth2Client implements OAuth2Client {
 
-	private static final String DEFAULT_USER_NAME = "필로그 사용자";
+	private static final String DEFAULT_USER_NAME = "약이음 사용자";
 
 	private final RestClient restClient;
 	private final ProviderConfig kakaoConfig;
@@ -108,7 +108,7 @@ public class KakaoOAuth2Client implements OAuth2Client {
 		if (userInfo.kakaoAccount() != null && StringUtils.hasText(userInfo.kakaoAccount().email())) {
 			return userInfo.kakaoAccount().email().trim();
 		}
-		return "kakao_" + providerId + "@kakao.phillog.local";
+		return "kakao_" + providerId + "@kakao.yakieum.local";
 	}
 
 	private String resolveName(KakaoUserInfoResponse userInfo) {

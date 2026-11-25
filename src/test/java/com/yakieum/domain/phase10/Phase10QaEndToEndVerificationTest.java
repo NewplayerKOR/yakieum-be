@@ -156,9 +156,9 @@ class Phase10QaEndToEndVerificationTest {
 	@Test
 	@DisplayName("QA-E2E-1: PRN 최소 간격 경계(3h59m/4h00m), America/New_York 타임존 당일 초기화, 수량 하한 0.00 및 삭제 404/RBAC·인앱 알림함 연동")
 	void prnBoundaryTimezoneQuantityFloorAndInboxIntegration() throws Exception {
-		User nyOwner = saveUser("qa-ny-owner@phillog.com", "뉴욕소유자", "America/New_York", true);
-		User caregiver = saveUser("qa-ny-cg@phillog.com", "뉴욕보호자", "Asia/Seoul", true);
-		User viewer = saveUser("qa-ny-viewer@phillog.com", "뉴욕열람자", "Asia/Seoul", true);
+		User nyOwner = saveUser("qa-ny-owner@yakieum.com", "뉴욕소유자", "America/New_York", true);
+		User caregiver = saveUser("qa-ny-cg@yakieum.com", "뉴욕보호자", "Asia/Seoul", true);
+		User viewer = saveUser("qa-ny-viewer@yakieum.com", "뉴욕열람자", "Asia/Seoul", true);
 		Profile nyProfile = saveProfile(nyOwner, "뉴욕본인");
 		saveAcceptedShare(nyProfile, caregiver, ShareRole.CAREGIVER_EDITOR, true);
 		saveAcceptedShare(nyProfile, viewer, ShareRole.VIEWER, false);
@@ -307,8 +307,8 @@ class Phase10QaEndToEndVerificationTest {
 	@Test
 	@DisplayName("QA-E2E-2: 리필(null 초기화·updateTotalQuantity=false), 혼합 스케줄 D-Day, PRN 제외 및 LOW_STOCK_ALERT 리셋 재발송·대시보드 연동")
 	void refillNullInitMixedScheduleDepletionAndLowStockAlertDashboardIntegration() throws Exception {
-		User owner = saveUser("qa-refill-owner@phillog.com", "리필소유자", "Asia/Seoul", true);
-		User viewer = saveUser("qa-refill-viewer@phillog.com", "리필열람자", "Asia/Seoul", false);
+		User owner = saveUser("qa-refill-owner@yakieum.com", "리필소유자", "Asia/Seoul", true);
+		User viewer = saveUser("qa-refill-viewer@yakieum.com", "리필열람자", "Asia/Seoul", false);
 		Profile profile = saveProfile(owner, "아버지");
 		saveAcceptedShare(profile, viewer, ShareRole.VIEWER, false);
 
@@ -444,8 +444,8 @@ class Phase10QaEndToEndVerificationTest {
 	@Test
 	@DisplayName("QA-E2E-3: 이상반응 태그 10개 초과 차단·정규화, 타 프로필 intakeLogId 404, size=50 클램핑 및 보호자 탈퇴 후 피보호자 Phase 10 API NPE 무결성")
 	void symptomValidationEdgeCasesAndPostWithdrawalReadResilience() throws Exception {
-		User caregiver = saveUser("qa-wd-cg@phillog.com", "탈퇴보호자", "Asia/Seoul", true);
-		User owner = saveUser("qa-wd-owner@phillog.com", "유지피보호자", "Asia/Seoul", true);
+		User caregiver = saveUser("qa-wd-cg@yakieum.com", "탈퇴보호자", "Asia/Seoul", true);
+		User owner = saveUser("qa-wd-owner@yakieum.com", "유지피보호자", "Asia/Seoul", true);
 
 		Profile caregiverProfile = saveProfile(caregiver, "보호자본인");
 		Profile ownerProfile = saveProfile(owner, "피보호자본인");
