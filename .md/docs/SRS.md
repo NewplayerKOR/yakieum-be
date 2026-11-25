@@ -1,9 +1,9 @@
-# 필로그 (phill-log) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
+# 약이음 (yakieum) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v1.10.0
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-24)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`
-- **대상 패키지 루트**: `com.phillog`
+- **문서 버전**: v2.0.0 (Phase 16 `약이음(yakieum)` Tier 3 전면 리브랜딩 사전 계약 반영)
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-25)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`
+- **대상 패키지 루트**: `com.yakieum` *(Phase 16 `TASK-P16-DEV-01`에서 `com.phillog` → `com.yakieum` 전면 이전 예정)*
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
 ---
@@ -791,6 +791,18 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
 3. **로컬 DB SQL 정밀 검색 및 하위 호환 (`PillIdentificationService`)**:
    - 실연동 모드(`MFDS_PILL_ID_ENABLED=true`)에서는 기존 API 계약(`GET /api/v1/drugs/identify`)과 Redis 6시간 Fail-Open 캐시를 그대로 유지하면서, 로컬 DB `Specification`으로 4종 외형 조건(`shape`, `color`=`colorClass1` OR `colorClass2`, `printFront`, `printBack`) 대소문자 무관 부분 일치(LIKE 와일드카드 `%`/`_` 이스케이프) 및 `itemName ASC, itemSeq ASC` 페이징 검색을 수행한다.
    - 초기 기동 직후 카탈로그가 비어 있는 경우 비동기 초기 적재를 트리거하고 외부 클라이언트 폴백 응답을 반환하되(Redis 캐시 미저장), `Mock` 모드(`MFDS_PILL_ID_ENABLED=false`)는 기존 동작을 100% 유지한다.
+
+### 5.17 `약이음 (yakieum)` Tier 3 전면 리브랜딩 규칙 (Phase 16 확정)
+1. **브랜드 및 식별자 표준 전환 (`phill-log` → `yakieum`)**:
+   - 서비스 국문명 `약이음`, 영문 슬러그 `yakieum`, 백엔드 프로젝트명 및 `/api/health` `service` 식별자 `yakieum-back`으로 통일한다.
+   - Gradle `group` 및 Java 루트 패키지를 `com.phillog` → `com.yakieum`으로 346개 Java 파일(`src/main`, `src/test`) 전면 이전하고, 메인 클래스를 `PhillLogBackApplication` → `YakieumBackApplication`으로 개명한다.
+2. **설정·인프라·메트릭 및 대외 노출 문자열 전환**:
+   - Spring `@ConfigurationProperties` / `@ConditionalOnProperty` 및 Micrometer 메트릭 prefix를 `phillog.*` → `yakieum.*`으로 통일한다.
+   - `docker-compose.yml`·`.env.example`·`application.yaml`의 로컬 인프라 식별자를 `yakieum-local`, `yakieum-postgres`, `yakieum-redis`, DB명 `yakieum`, 계정 `yakieum_user`, 볼륨 `yakieum_postgres_data`/`yakieum_redis_data`, H2 테스트 DB `yakieum_test`, 기본 발신자 `no-reply@yakieum.com` / `mailto:admin@yakieum.com`으로 전환한다.
+   - 대외 노출 문자열: OAuth2 기본 닉네임 `"약이음 사용자"`, 비밀번호 재설정 메일 `[약이음] 비밀번호 재설정 안내` (`약이음(yakieum)`), CSV/JSON 백업 파일명 `yakieum-intake-{profileId}-{startDate}_{endDate}.csv|json`, 프로필 공유 초대 코드 접두사 `YI-` (`YI-XXXX-XXXX`)로 전환한다.
+   - 실 운영 Cloud Run·Neon·커스텀 도메인(`ttagyulab.com`) 및 `.github/workflows/deploy-cloudrun.yml`·`.env.prod.example`·`DEPLOYMENT_GUIDE.md`의 운영 리소스명 전환 시 콘솔/DNS 변경 순서와 충돌하지 않도록 단계적으로 동기화한다.
+3. **과거 완료 아카이브 보존 원칙**:
+   - `archive/TASKS_PHASE_01.md`~`TASKS_PHASE_15.md`는 과거 완료 시점의 역사 기록이므로 원문을 유지하고, 현재 활성 명세(`SRS.md`, `API_SPEC.md`, `FEATURES.md`, `README.md`, `TASKS.md`, `front/.md/docs/*`)만 `약이음 (yakieum)` 기준으로 현행화한다.
 
 ---
 

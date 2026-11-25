@@ -110,6 +110,10 @@
 - **Phase 14: 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화 및 SQL 검색 전환 (완료)**
   - 식약처 `MdcinGrnIdntfcInfoService03` 동적 경로 해석(`MfdsPillIdentificationClient`), Flyway `V5__phase14_pill_identification_catalog.sql`(`pill_identification_items` + `pg_trgm` GIN 인덱스 5종), Java 25 Virtual Threads + `Semaphore` 병렬 마스터 수집·배치 Upsert(`PillIdentificationSyncService`, Redis 분산 락·기동 시 비동기 적재·매일 `04:00 KST` 갱신) 및 실연동 모드 로컬 DB SQL 기반 4종 외형 조건 정밀 검색 전환 구현 (`TASK-P14-DEV-01`, `TASK-P14-DEV-02`)
   - 통합 E2E 회귀(`84개 테스트 클래스 / 366개 케이스`, Checkstyle 0건, JaCoCo Line `90.34%`)·로컬 PostgreSQL 18 Flyway `V1`~`V5` `prod`(`ddl-auto: validate`) 실 식약처 25,502건 동기화·검색 라이브 스모크 검증 및 `SRS.md`/`API_SPEC.md` v1.10.0·프론트엔드 전달 문서 최종 동기화 (`TASK-P14-QA-01`, `TASK-P14-PM-01`)
+- **Phase 15: GCP Cloud Run · Neon PostgreSQL · Upstash Redis 실 운영 배포 및 E2E 검증 (완료)**
+  - `PORT`·`forward-headers-strategy`·서버리스 HikariCP·`REDIS_SSL_ENABLED`·`Dockerfile` 정비, GitHub Actions Cloud Run CD 워크플로우(`.github/workflows/deploy-cloudrun.yml`), 운영 구축 가이드(`.md/docs/DEPLOYMENT_GUIDE.md`), Neon 낱알 카탈로그 25,502건 적재 및 실 운영 E2E 보안·CORS·인증·검색 스모크 검증 완료 (`TASK-P15-DEV-01`, `TASK-P15-OPS-01`, `TASK-P15-QA-01`)
+- **Phase 16: `약이음 (yakieum)` Tier 3 전면 리브랜딩 (진행 중 — 명세 확정)**
+  - 서비스명을 `필로그(phill-log)`에서 `약이음(yakieum)`으로 전면 전환: Java 패키지 `com.yakieum` 346개 파일 이전·`YakieumBackApplication`, `yakieum.*` 설정/메트릭, Docker/DB(`yakieum`), 대외 문자열(`yakieum-back`, 초대코드 `YI-XXXX-XXXX`, 내보내기 파일명 `yakieum-intake-...`, 메일·OAuth2 기본 닉네임) 및 `SRS.md`/`API_SPEC.md` v2.0.0·프론트엔드 문서 동기화 (`TASK-P16-PM-01` 완료, `TASK-P16-DEV-01`~`PM-02` 진행 예정)
 
 ---
 
