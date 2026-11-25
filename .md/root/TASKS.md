@@ -27,10 +27,7 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P15-QA-01` (Phase 15 / QA / DevOps / P1) `https://phill-log-api.ttagyulab.com` 실 운영 배포 E2E 스모크 및 보안·CORS 검증
-  - 목표: 사용자가 GCP Cloud Run·Neon·Upstash·도메인 인프라를 구축하고 첫 배포를 완료한 뒤, 운영 API 헬스체크·TLS·Actuator 차단(`403`)·Vercel CORS/Same-Site 쿠키·Flyway `V1`~`V5` 및 식약처 낱알 카탈로그 적재를 최종 검증한다.
-  - 선행 조건: `TASK-P15-DEV-01`, `TASK-P15-OPS-01` 완료 및 사용자 수동 인프라 구축 완료.
-  - 완료 기준(DoD): `/api/health` 200, `/actuator/health` `UP`(상세 미노출), `/actuator/prometheus` 외부 403 차단, `phill-log.ttagyulab.com` CORS/로그인 쿠키 왕복 및 Neon DB 스키마·낱알 카탈로그 정상 동작 확인.
+(현재 대기 중인 QA / DevOps 작업 없음)
 
 ### [PM]
 
@@ -39,6 +36,11 @@
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P15-QA-01` `https://phill-log-api.ttagyulab.com` 실 운영 배포 E2E 스모크·보안·CORS 및 Neon 낱알 카탈로그(25,502건) 적재 검증 (완료일: 2026-11-25)
+  - 핵심 결과: 운영 Neon PostgreSQL에 식약처 낱알 카탈로그 **25,502건**을 적재하고 실측 용량(테이블+인덱스 9종 **20 MB**, 전체 DB **29 MB** / 무료 티어 500 MB의 5.8%)을 확인했으며, `https://phill-log-api.ttagyulab.com` 실 운영 환경에서 `/api/health`(200), `/actuator/health`(200 `UP`, 상세 미노출), `/actuator/prometheus`(미인증 401 / 인증 외부 403 차단), `https://phill-log.ttagyulab.com` CORS(`Allow-Credentials: true`, `Content-Disposition` 노출)·비허용 Origin(403), 회원가입·Refresh 쿠키(`Secure; HttpOnly; SameSite=Lax`) 왕복·로테이션, 낱알 식별 검색(`totalElements=7337`, 2회차 Redis 캐시 히트 `987ms -> 450ms`), 임시 QA 계정 탈퇴 정리(잔여 0건)를 최종 검증함.
+  - 검증 범위: 실 운영 Cloud Run(`asia-northeast1`) + Neon DB(`V1`~`V5`) + Upstash Redis 라이브 E2E 스모크 통과, `src/main/` 무변경, 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
+  - 원문 링크: [TASKS_PHASE_15.md](archive/TASKS_PHASE_15.md)
 
 - [x] `TASK-P15-OPS-01` GCP Cloud Run · Neon · Upstash · DNS(`ttagyulab.com`) · Vercel 수동 인프라 구축 상세 가이드 작성 (완료일: 2026-11-24)
   - 핵심 결과: 사용자가 직접 콘솔에 접속해 월 $0~$1 수준의 포트폴리오 운영 인프라를 구축할 수 있도록 `.md/docs/DEPLOYMENT_GUIDE.md`(Step 1~10: Neon DB, Upstash TLS Redis, GCP 예산 경보·Artifact Registry 정리 정책·Service Account, Cloud Run 서비스·환경변수, GitHub Secrets, `ttagyulab.com` DNS·SSL 매핑, OAuth2 Redirect URI, 낱알 카탈로그 초기 적재 및 검증 체크리스트)를 작성함.
@@ -58,11 +60,6 @@
 - [x] `TASK-P14-QA-01` Phase 14 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화·검색 및 Flyway `V5` 통합 E2E QA 검증 (완료일: 2026-11-24)
   - 핵심 결과: 독립 QA 통합 E2E 테스트(`Phase14QaEndToEndVerificationTest`)를 신설하여 4종 외형 조건 조합·`colorClass2` 매칭·LIKE 와일드카드(`%`/`_`) 이스케이프·Redis 6시간 캐시 Hit, 병렬 동기화 부분 실패 내성 및 재동기화 멱등 Upsert, 빈 카탈로그 폴백 시 캐시 미저장·외부 장애 `502`·입력 경계 `400`을 교차 검증하고, PostgreSQL 18 신규 DB(`V1`~`V5`, GIN 인덱스 5종)·기존 `phillog` DB(`V5` 증분) `prod`(`ddl-auto: validate`) 기동 및 실 식약처 `MdcinGrnIdntfcInfoService03` 25,502건 동기화·실 API 검색 라이브 스모크와 `FEATURES.md` 갱신을 완료함.
   - 검증 범위: 전체 84개 클래스 / 366개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `90.34%` / Instruction `91.49%`), PostgreSQL 18 + Redis 7 `prod` Flyway `V1`~`V5` 기동·실 식약처 낱알 검색 스모크 통과(임시 DB 정리·잔여 임시 유저 0건), `src/main/` 무변경 및 UTF-8 무결성 확인.
-  - 원문 링크: [TASKS_PHASE_14.md](archive/TASKS_PHASE_14.md)
-
-- [x] `TASK-P14-DEV-02` 식약처 낱알 마스터(약 25,519건) Virtual Threads 병렬 동기화 및 로컬 DB SQL 기반 `GET /api/v1/drugs/identify` 검색 전환 (완료일: 2026-11-24)
-  - 핵심 결과: `PillIdentificationSyncService`(Virtual Threads + `Semaphore` 병렬 수집, 배치 Upsert, Redis 분산 락·Fail-Open, 기동 시 빈 카탈로그 비동기 적재, 매일 04:00 KST 정기 갱신)를 구현하고, 실연동 모드(`MFDS_PILL_ID_ENABLED=true`)에서 `PillIdentificationService`가 로컬 DB `Specification` 기반 4종 조건(`shape`, `color`=`colorClass1`/`colorClass2`, `printFront`, `printBack`) 대소문자 무관 부분 일치 및 페이징 검색을 수행하도록 전환함(기존 API 계약·Redis 6시간 캐시·Mock 모드 하위 호환 유지).
-  - 검증 범위: `PillIdentificationSyncServiceTest`, `Phase14PillCatalogIntegrationTest` 및 `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 83개 클래스 / 363개 테스트 100% 통과(Checkstyle 0건, JaCoCo Line `90.41%` / Instruction `91.54%`, UTF-8 무결성 확인).
   - 원문 링크: [TASKS_PHASE_14.md](archive/TASKS_PHASE_14.md)
 
 ---
