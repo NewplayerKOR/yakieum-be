@@ -233,6 +233,7 @@ Cloud Run은 요청이 없을 때 CPU를 절전(throttling)하므로, 최초 1�
      --phillog.scheduling.enabled=false
    ```
 2. 콘솔 로그에 `낱알식별 카탈로그 동기화 완료` (약 25,500건) 메시지가 출력되면 `Ctrl+C`로 로컬 프로세스를 종료합니다.
+   - **실측 용량 참고 (무료 티어 안전)**: 25,502건 적재 시 Neon PostgreSQL 사용량은 테이블 약 8.1 MB + 인덱스 9종(`pg_trgm` GIN 포함) 약 12 MB = **약 20 MB**(전체 DB 약 29 MB, 무료 500 MB의 ~5.8%)이며, **Upstash Redis에는 카탈로그 원본이 저장되지 않습니다**(검색 결과 페이지만 6시간 TTL 캐싱).
 3. 이후 Cloud Run에서는 `MFDS_PILL_ID_SYNC_ON_STARTUP=false` 상태로 유지하므로 Cold Start 지연 없이 Neon DB에서 즉시 낱알 검색이 동작합니다.
 
 ---
@@ -243,6 +244,6 @@ Cloud Run은 요청이 없을 때 CPU를 절전(throttling)하므로, 최초 1�
 
 1. **기본 헬스체크**: `https://phill-log-api.ttagyulab.com/api/health` -> `200 OK`
 2. **Actuator 헬스**: `https://phill-log-api.ttagyulab.com/actuator/health` -> `{"status":"UP"}` (상세 정보 미노출)
-3. **Actuator 보안 차단**: `https://phill-log-api.ttagyulab.com/actuator/prometheus` -> **`403 Forbidden`**
+3. **Actuator 보안 차단**: `https://phill-log-api.ttagyulab.com/actuator/prometheus` -> 미인증 **`401 Unauthorized`**, 인증 외부 **`403 Forbidden`**
 4. **프론트엔드 연동**: `https://phill-log.ttagyulab.com`에서 로그인·회원가입·새로고침(Refresh Cookie `Secure`/`HttpOnly` 유지)·약 검색·낱알 식별 동작 확인
 5. **GCP 결제 대시보드**: 24시간 뒤 요금 `$0` 유지 및 Artifact Registry 이미지 수 `<= 2` 확인
