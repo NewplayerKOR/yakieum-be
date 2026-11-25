@@ -61,7 +61,7 @@ class PasswordResetServiceTest {
 				false,
 				15L,
 				"http://localhost:3000/auth/password-reset",
-				"no-reply@phillog.com"
+				"no-reply@yakieum.com"
 		);
 		this.passwordResetService = new PasswordResetService(
 				userRepository,

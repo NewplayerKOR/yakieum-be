@@ -9,6 +9,6 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  */
 @Configuration
 @EnableScheduling
-@ConditionalOnProperty(prefix = "phillog.scheduling", name = "enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "yakieum.scheduling", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class SchedulingConfig {
 }

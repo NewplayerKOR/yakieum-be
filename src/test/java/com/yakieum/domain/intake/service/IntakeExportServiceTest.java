@@ -72,7 +72,7 @@ class IntakeExportServiceTest {
 		);
 
 		owner = User.builder()
-				.email("owner@phillog.com")
+				.email("owner@yakieum.com")
 				.name("김보호")
 				.authProvider(AuthProvider.LOCAL)
 				.timezone("Asia/Seoul")

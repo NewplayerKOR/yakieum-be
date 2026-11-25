@@ -101,14 +101,14 @@ class AuthServiceTest {
 	@DisplayName("이메일 회원가입 시 비밀번호를 해싱하여 User와 기본 SELF Profile을 생성하고 토큰을 발급한다")
 	void signupCreatesUserAndDefaultSelfProfile() {
 		SignupRequest request = new SignupRequest(
-				"User@Phillog.com",
+				"User@Yakieum.com",
 				"Password123!",
 				"홍길동",
 				LocalDate.of(1990, 5, 15),
 				Gender.MALE
 		);
 
-		when(userRepository.existsByEmail("user@phillog.com")).thenReturn(false);
+		when(userRepository.existsByEmail("user@yakieum.com")).thenReturn(false);
 		when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
 			User saved = invocation.getArgument(0);
 			ReflectionTestUtils.setField(saved, "id", 1L);
@@ -123,7 +123,7 @@ class AuthServiceTest {
 		AuthResult result = authService.signup(request);
 
 		assertThat(result.response().userId()).isEqualTo(1L);
-		assertThat(result.response().email()).isEqualTo("user@phillog.com");
+		assertThat(result.response().email()).isEqualTo("user@yakieum.com");
 		assertThat(result.response().name()).isEqualTo("홍길동");
 		assertThat(result.response().defaultProfileId()).isEqualTo(10L);
 		assertThat(result.response().accessToken()).isNotBlank();
@@ -151,13 +151,13 @@ class AuthServiceTest {
 	@DisplayName("이미 가입된 이메일로 회원가입 요청 시 USER_EMAIL_DUPLICATED(409) 예외가 발생한다")
 	void signupWithDuplicateEmailThrowsException() {
 		SignupRequest request = new SignupRequest(
-				"duplicate@phillog.com",
+				"duplicate@yakieum.com",
 				"Password123!",
 				"홍길동",
 				null,
 				null
 		);
-		when(userRepository.existsByEmail("duplicate@phillog.com")).thenReturn(true);
+		when(userRepository.existsByEmail("duplicate@yakieum.com")).thenReturn(true);
 
 		assertThatThrownBy(() -> authService.signup(request))
 				.isInstanceOf(BusinessException.class)
@@ -171,7 +171,7 @@ class AuthServiceTest {
 	@DisplayName("올바른 이메일과 비밀번호로 로그인 시 토큰 쌍과 기본 SELF 프로필 ID를 반환한다")
 	void loginSuccess() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.passwordHash(passwordEncoder.encode("Password123!"))
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
@@ -185,11 +185,11 @@ class AuthServiceTest {
 				.build();
 		ReflectionTestUtils.setField(selfProfile, "id", 10L);
 
-		when(userRepository.findByEmail("user@phillog.com")).thenReturn(Optional.of(user));
+		when(userRepository.findByEmail("user@yakieum.com")).thenReturn(Optional.of(user));
 		when(profileRepository.findFirstByOwnerUserIdAndRelationshipOrderByIdAsc(1L, RelationshipType.SELF))
 				.thenReturn(Optional.of(selfProfile));
 
-		AuthResult result = authService.login(new LoginRequest("user@phillog.com", "Password123!"));
+		AuthResult result = authService.login(new LoginRequest("user@yakieum.com", "Password123!"));
 
 		assertThat(result.response().userId()).isEqualTo(1L);
 		assertThat(result.response().defaultProfileId()).isEqualTo(10L);
@@ -201,16 +201,16 @@ class AuthServiceTest {
 	@DisplayName("비밀번호가 일치하지 않으면 AUTH_INVALID_CREDENTIALS(401) 예외가 발생한다")
 	void loginWithWrongPasswordThrowsException() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.passwordHash(passwordEncoder.encode("Password123!"))
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
 				.build();
 		ReflectionTestUtils.setField(user, "id", 1L);
 
-		when(userRepository.findByEmail("user@phillog.com")).thenReturn(Optional.of(user));
+		when(userRepository.findByEmail("user@yakieum.com")).thenReturn(Optional.of(user));
 
-		assertThatThrownBy(() -> authService.login(new LoginRequest("user@phillog.com", "WrongPassword!")))
+		assertThatThrownBy(() -> authService.login(new LoginRequest("user@yakieum.com", "WrongPassword!")))
 				.isInstanceOf(BusinessException.class)
 				.extracting(ex -> ((BusinessException) ex).getErrorCode())
 				.isEqualTo(ErrorCode.AUTH_INVALID_CREDENTIALS);
@@ -306,7 +306,7 @@ class AuthServiceTest {
 	@DisplayName("유효한 Refresh Token으로 재발급 요청 시 새 Access/Refresh 토큰을 발급하고 Redis 토큰을 회전(Rotation)한다")
 	void refreshRotatesTokens() {
 		User user = User.builder()
-				.email("user@phillog.com")
+				.email("user@yakieum.com")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
 				.build();

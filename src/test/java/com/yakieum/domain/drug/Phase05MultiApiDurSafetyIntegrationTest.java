@@ -178,7 +178,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 	@Test
 	@DisplayName("시나리오 1: 통합 검색 필터(ALL/ETC/OTC, includeCanceled), 로컬 HYBRID 병합, Redis 6h 캐시 HIT·fail-open 및 입력 검증")
 	void integratedSearchFilteringHybridEnrichmentRedisCacheAndValidation() throws Exception {
-		String accessToken = signupAndGetAccessToken("search_qa@phillog.com", "검색테스터");
+		String accessToken = signupAndGetAccessToken("search_qa@yakieum.com", "검색테스터");
 
 		// 1. 일반의약품 1건(202106092)을 먼저 상세 동기화하여 로컬 HYBRID 캐시 생성 (e약은요 + 허가정보)
 		when(mfdsPermitClient.findPermitDetailByItemSeq("202106092")).thenReturn(Optional.of(
@@ -291,7 +291,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 	@Test
 	@DisplayName("시나리오 2: 전문의약품(PERMIT_INFO) XML 파싱·DUR 병렬 동기화, 임부금기 DANGER 판정 및 프로필 수정 해제, DUR 부분 실패 폴백")
 	void rxPermitSyncPregnantTabooDangerToggleAndPartialDurFallback() throws Exception {
-		String accessToken = signupAndGetAccessToken("rx_preg@phillog.com", "임부보호자");
+		String accessToken = signupAndGetAccessToken("rx_preg@yakieum.com", "임부보호자");
 
 		// 1. pregnantOrNursing = true 인 가임기 여성 프로필 생성
 		MvcResult createProfileResult = mockMvc.perform(post("/api/v1/profiles")
@@ -423,9 +423,9 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 	@Test
 	@DisplayName("시나리오 3: 활성 약물 병용금기/효능군중복 교차검사, 다건 dur-check API, 비활성 약물 제외, RBAC(VIEWER/타인 403) 및 입력·404 예외")
 	void activeMedicationsAndBatchDurCheckCrossValidationRbacAndErrors() throws Exception {
-		String ownerToken = signupAndGetAccessToken("dur_owner@phillog.com", "복약소유자");
-		String viewerToken = signupAndGetAccessToken("dur_viewer@phillog.com", "열람보호자");
-		String outsiderToken = signupAndGetAccessToken("dur_outsider@phillog.com", "외부인");
+		String ownerToken = signupAndGetAccessToken("dur_owner@yakieum.com", "복약소유자");
+		String viewerToken = signupAndGetAccessToken("dur_viewer@yakieum.com", "열람보호자");
+		String outsiderToken = signupAndGetAccessToken("dur_outsider@yakieum.com", "외부인");
 
 		// 1. 고령 + 임부·수유부 + 알레르기 복합 위험 프로필 생성
 		MvcResult profileResult = mockMvc.perform(post("/api/v1/profiles")

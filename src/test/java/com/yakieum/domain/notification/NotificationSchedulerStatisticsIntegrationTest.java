@@ -159,7 +159,7 @@ class NotificationSchedulerStatisticsIntegrationTest {
 	@DisplayName("PWA Web Push 구독 등록·Upsert·해제, 자정 선생성, 정시/Snooze 알림 및 GONE 만료 구독 자동 비활성화 E2E 검증")
 	void webPushSubscriptionLifecycleMaterializeDueRemindersAndGoneDeactivation() throws Exception {
 		// 1. 회원가입 시 생성된 기본 SELF 프로필 확인
-		SignupResult owner = signupAndGetInfo("p04_owner@phillog.com", "김복용");
+		SignupResult owner = signupAndGetInfo("p04_owner@yakieum.com", "김복용");
 
 		// 2. PWA Web Push 구독 2건 등록 (유효 단말 + 만료 예정 단말) 및 동일 endpoint Upsert 검증
 		String validEndpoint = "https://push.example.com/sub/valid-device";
@@ -277,11 +277,11 @@ class NotificationSchedulerStatisticsIntegrationTest {
 	@DisplayName("유예 시간(missedThresholdMinutes) 경과 시 MISSED 자동 전환 및 receiveMissedAlert=true 보호자 대상 케어 알림 필터링 검증")
 	void missedTransitionAfterThresholdAndCaregiverAlertFiltering() throws Exception {
 		// 1. 소유자, 수신동의 보호자, 수신거부 보호자, 공유회수 보호자, 제3자 계정 생성 및 Push 구독 등록
-		SignupResult owner = signupAndGetInfo("p04_missed_owner@phillog.com", "이부모");
-		SignupResult caregiverAlertOn = signupAndGetInfo("p04_cg_on@phillog.com", "박알림수신");
-		SignupResult caregiverAlertOff = signupAndGetInfo("p04_cg_off@phillog.com", "최알림거부");
-		SignupResult caregiverRevoked = signupAndGetInfo("p04_cg_revoked@phillog.com", "정공유회수");
-		SignupResult outsider = signupAndGetInfo("p04_outsider@phillog.com", "제3자");
+		SignupResult owner = signupAndGetInfo("p04_missed_owner@yakieum.com", "이부모");
+		SignupResult caregiverAlertOn = signupAndGetInfo("p04_cg_on@yakieum.com", "박알림수신");
+		SignupResult caregiverAlertOff = signupAndGetInfo("p04_cg_off@yakieum.com", "최알림거부");
+		SignupResult caregiverRevoked = signupAndGetInfo("p04_cg_revoked@yakieum.com", "정공유회수");
+		SignupResult outsider = signupAndGetInfo("p04_outsider@yakieum.com", "제3자");
 
 		registerPushSubscription(owner.accessToken(), "https://push.example.com/owner", "k1", "a1", "UA");
 		registerPushSubscription(caregiverAlertOn.accessToken(), "https://push.example.com/cg-on", "k2", "a2", "UA");
@@ -364,9 +364,9 @@ class NotificationSchedulerStatisticsIntegrationTest {
 	@Test
 	@DisplayName("월간 복약 캘린더 배지·달성률 및 기간별 전체·약물별 순응도 통계 정합성과 RBAC 접근 제어 검증")
 	void monthlyCalendarAndAdherenceStatisticsAccuracyWithRbac() throws Exception {
-		SignupResult owner = signupAndGetInfo("p04_stat_owner@phillog.com", "김통계");
-		SignupResult viewer = signupAndGetInfo("p04_stat_viewer@phillog.com", "박열람");
-		SignupResult outsider = signupAndGetInfo("p04_stat_outsider@phillog.com", "최외부");
+		SignupResult owner = signupAndGetInfo("p04_stat_owner@yakieum.com", "김통계");
+		SignupResult viewer = signupAndGetInfo("p04_stat_viewer@yakieum.com", "박열람");
+		SignupResult outsider = signupAndGetInfo("p04_stat_outsider@yakieum.com", "최외부");
 
 		inviteAndAccept(owner.accessToken(), viewer.accessToken(), owner.selfProfileId(), "VIEWER", false);
 

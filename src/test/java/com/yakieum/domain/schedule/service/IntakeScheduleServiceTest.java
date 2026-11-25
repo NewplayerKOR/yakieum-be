@@ -434,7 +434,7 @@ class IntakeScheduleServiceTest {
 
 	private User createUser(Long id) {
 		User user = User.builder()
-				.email("owner@phillog.com")
+				.email("owner@yakieum.com")
 				.name("홍길동")
 				.authProvider(AuthProvider.LOCAL)
 				.timezone("Asia/Seoul")

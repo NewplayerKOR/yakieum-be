@@ -44,7 +44,7 @@ class ProfileAccessValidatorTest {
 	@Test
 	@DisplayName("프로필 소유자(OWNER)는 VIEWER, EDITOR, OWNER 검증을 모두 통과한다")
 	void ownerPassesAllValidations() {
-		User owner = createUser(1L, "owner@phillog.com", "소유자");
+		User owner = createUser(1L, "owner@yakieum.com", "소유자");
 		Profile profile = createProfile(10L, owner, "어머니", RelationshipType.PARENT);
 
 		when(profileRepository.findWithOwnerById(10L)).thenReturn(Optional.of(profile));
@@ -61,8 +61,8 @@ class ProfileAccessValidatorTest {
 	@Test
 	@DisplayName("ACCEPTED 상태의 CAREGIVER_EDITOR는 VIEWER 및 EDITOR 검증을 통과하지만 OWNER 검증에서는 차단된다")
 	void caregiverEditorPassesViewerAndEditorButFailsOwner() {
-		User owner = createUser(1L, "owner@phillog.com", "소유자");
-		User caregiver = createUser(2L, "caregiver@phillog.com", "보호자");
+		User owner = createUser(1L, "owner@yakieum.com", "소유자");
+		User caregiver = createUser(2L, "caregiver@yakieum.com", "보호자");
 		Profile profile = createProfile(10L, owner, "어머니", RelationshipType.PARENT);
 		ProfileShare acceptedShare = ProfileShare.builder()
 				.profile(profile)
@@ -90,8 +90,8 @@ class ProfileAccessValidatorTest {
 	@Test
 	@DisplayName("ACCEPTED 상태의 VIEWER는 VIEWER 검증은 통과하지만 EDITOR 및 OWNER 검증에서는 403 예외가 발생한다")
 	void viewerPassesViewerOnlyAndFailsEditorAndOwner() {
-		User owner = createUser(1L, "owner@phillog.com", "소유자");
-		User viewer = createUser(3L, "viewer@phillog.com", "열람자");
+		User owner = createUser(1L, "owner@yakieum.com", "소유자");
+		User viewer = createUser(3L, "viewer@yakieum.com", "열람자");
 		Profile profile = createProfile(10L, owner, "어머니", RelationshipType.PARENT);
 		ProfileShare viewerShare = ProfileShare.builder()
 				.profile(profile)
@@ -121,7 +121,7 @@ class ProfileAccessValidatorTest {
 	@Test
 	@DisplayName("공유받지 않은 제3자가 프로필에 접근하면 PROFILE_ACCESS_DENIED(403) 예외가 발생한다")
 	void unauthorizedUserThrowsAccessDenied() {
-		User owner = createUser(1L, "owner@phillog.com", "소유자");
+		User owner = createUser(1L, "owner@yakieum.com", "소유자");
 		Profile profile = createProfile(10L, owner, "어머니", RelationshipType.PARENT);
 
 		when(profileRepository.findWithOwnerById(10L)).thenReturn(Optional.of(profile));

@@ -245,7 +245,7 @@ class Phase09DrugTransactionSwrIntegrationTest {
 	@DisplayName("Tier 2 배치 동기화 및 MedicationService.checkDurSafety·createMedication 경유 시에도 외부 API 호출 중 DB 트랜잭션이 열리지 않는다")
 	void tier2AndMedicationServiceDoNotHoldDbTransactionDuringExternalApiCall() {
 		User user = userRepository.save(User.builder()
-				.email("tx-check@phillog.com")
+				.email("tx-check@yakieum.com")
 				.passwordHash("encoded")
 				.name("테스터")
 				.authProvider(AuthProvider.LOCAL)

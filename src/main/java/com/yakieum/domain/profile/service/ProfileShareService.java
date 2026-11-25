@@ -35,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProfileShareService {
 
 	public static final int DEFAULT_INVITE_VALID_HOURS = 24;
-	private static final String INVITE_CODE_PREFIX = "PL-";
+	private static final String INVITE_CODE_PREFIX = "YI-";
 	private static final String INVITE_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 	private static final int MAX_CODE_GENERATION_ATTEMPTS = 10;
 

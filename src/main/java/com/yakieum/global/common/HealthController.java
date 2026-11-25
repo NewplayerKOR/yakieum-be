@@ -12,7 +12,7 @@ public class HealthController {
 
 	private final String serviceName;
 
-	public HealthController(@Value("${spring.application.name:phill-log-back}") String serviceName) {
+	public HealthController(@Value("${spring.application.name:yakieum-back}") String serviceName) {
 		this.serviceName = serviceName;
 	}
 

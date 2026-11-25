@@ -142,8 +142,8 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 	@Test
 	@DisplayName("트랜잭션 롤백 시 Web Push·인앱 알림 이력이 실행되지 않고, 커밋 시에만 발송 및 REQUIRES_NEW 이력 적재가 수행된다")
 	void afterCommitWebPushNotSentOnRollbackAndSentOnCommit() {
-		User owner = saveUser("owner-ac@phillog.com", "소유자", "Asia/Seoul");
-		User caregiver = saveUser("care-ac@phillog.com", "보호자", "Asia/Seoul");
+		User owner = saveUser("owner-ac@yakieum.com", "소유자", "Asia/Seoul");
+		User caregiver = saveUser("care-ac@yakieum.com", "보호자", "Asia/Seoul");
 
 		pushSubscriptionRepository.save(PushSubscription.builder()
 				.user(owner)
@@ -213,7 +213,7 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 	void afterCommitRefreshTokenNotDeletedOnRollbackAndDeletedOnCommit() {
 		String oldEncoded = passwordEncoder.encode("OldPassword123!");
 		User user = userRepository.save(User.builder()
-				.email("pw-ac@phillog.com")
+				.email("pw-ac@yakieum.com")
 				.passwordHash(oldEncoded)
 				.name("테스터")
 				.authProvider(AuthProvider.LOCAL)
@@ -248,7 +248,7 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 	@Test
 	@DisplayName("비동기 발송 중 410 GONE 응답 구독들은 외부 빈 REQUIRES_NEW 벌크 UPDATE로 실제 DB에서 비활성화된다")
 	void deactivateExpiredSubscriptionsExecutesBulkUpdateInRealTransaction() {
-		User user = saveUser("gone-bulk@phillog.com", "구독회원", "Asia/Seoul");
+		User user = saveUser("gone-bulk@yakieum.com", "구독회원", "Asia/Seoul");
 
 		PushSubscription activeKeep = pushSubscriptionRepository.save(PushSubscription.builder()
 				.user(user)
@@ -302,8 +302,8 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 	@Test
 	@DisplayName("자정 배치 materializeDailyIntakeLogs는 다중 타임존 환경에서도 N+1 existsBy 호출 없이 단일 배치 조회로 누락분만 생성한다")
 	void materializeDailyIntakeLogsEliminatesNPlusOneAndHandlesMultiTimezone() {
-		User seoulUser = saveUser("seoul-batch@phillog.com", "서울회원", "Asia/Seoul");
-		User nyUser = saveUser("ny-batch@phillog.com", "뉴욕회원", "America/New_York");
+		User seoulUser = saveUser("seoul-batch@yakieum.com", "서울회원", "Asia/Seoul");
+		User nyUser = saveUser("ny-batch@yakieum.com", "뉴욕회원", "America/New_York");
 
 		Profile seoulProfile = profileRepository.save(Profile.builder()
 				.ownerUser(seoulUser)

@@ -73,7 +73,7 @@ class PrnIntakeLogServiceTest {
 	@Test
 	@DisplayName("prn=false 정기 약물에 PRN 복용 기록 요청 시 400 MEDICATION_NOT_PRN 예외가 발생한다")
 	void createPrnIntakeLogRejectsNonPrnMedication() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
 		Profile profile = createProfile(10L, owner, "본인");
 		Medication regularMed = createMedication(100L, profile, "혈압약", false, null, null, "30.00");
 
@@ -93,7 +93,7 @@ class PrnIntakeLogServiceTest {
 	@Test
 	@DisplayName("최소 복용 간격 미경과 상태에서 force=false이면 409 PRN_SAFETY_GUARD_TRIGGERED로 차단된다")
 	void createPrnIntakeLogBlocksWhenMinIntervalNotElapsed() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
 		Profile profile = createProfile(10L, owner, "본인");
 		Medication prnMed = createMedication(101L, profile, "타이레놀정", true, 4, 4, "10.00");
 
@@ -125,8 +125,8 @@ class PrnIntakeLogServiceTest {
 	@Test
 	@DisplayName("1일 최대 횟수 도달 상태에서 force=true로 요청하면 safetyOverride=true로 저장되고 수량 차감 및 보호자 알림이 발행된다")
 	void createPrnIntakeLogAllowsForceOverrideAndPublishesAlert() {
-		User owner = createUser(1L, "owner@phillog.com", "어머니");
-		User caregiver = createUser(2L, "caregiver@phillog.com", "김보호");
+		User owner = createUser(1L, "owner@yakieum.com", "어머니");
+		User caregiver = createUser(2L, "caregiver@yakieum.com", "김보호");
 		Profile profile = createProfile(10L, owner, "어머니");
 		Medication prnMed = createMedication(101L, profile, "타이레놀정", true, 4, 2, "10.00");
 
@@ -178,7 +178,7 @@ class PrnIntakeLogServiceTest {
 	@Test
 	@DisplayName("PRN 기록 삭제 시 차감했던 복용량만큼 Medication.remainingQuantity가 복원된다")
 	void deletePrnIntakeLogRestoresRemainingQuantity() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
 		Profile profile = createProfile(10L, owner, "본인");
 		Medication prnMed = createMedication(101L, profile, "타이레놀정", true, 4, 4, "8.00");
 		PrnIntakeLog prnLog = PrnIntakeLog.builder()

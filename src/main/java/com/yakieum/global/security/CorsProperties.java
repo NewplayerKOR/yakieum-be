@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 환경변수(CORS_ALLOWED_ORIGINS) 기반 CORS 허용 출처 및 프리플라이트 캐시 설정 프로퍼티.
  */
-@ConfigurationProperties(prefix = "phillog.cors")
+@ConfigurationProperties(prefix = "yakieum.cors")
 public record CorsProperties(
 		List<String> allowedOrigins,
 		long maxAgeSeconds

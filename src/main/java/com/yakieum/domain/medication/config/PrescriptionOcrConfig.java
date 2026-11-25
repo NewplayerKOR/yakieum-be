@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code phillog.ocr.provider} 환경변수(mock | gemini | openai | custom)에 따라
+ * {@code yakieum.ocr.provider} 환경변수(mock | gemini | openai | custom)에 따라
  * 단일 {@link PrescriptionOcrClient} 구현체 빈을 선택·등록하는 설정 클래스.
  */
 @Slf4j

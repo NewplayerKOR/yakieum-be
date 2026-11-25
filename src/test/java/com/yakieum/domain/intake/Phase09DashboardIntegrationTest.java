@@ -106,13 +106,13 @@ class Phase09DashboardIntegrationTest {
 	@DisplayName("소유+공유 다중 프로필 정렬, On-Demand 당일 보정, 미수락/회수 제외, 저재고 경계값 및 미읽음 알림 수를 E2E 검증한다")
 	void getTodayDashboardFullFlow() throws Exception {
 		User caregiver = userRepository.save(User.builder()
-				.email("caregiver@phillog.com")
+				.email("caregiver@yakieum.com")
 				.passwordHash("encoded")
 				.name("홍길동")
 				.timezone("Asia/Seoul")
 				.build());
 		User familyOwner = userRepository.save(User.builder()
-				.email("family@phillog.com")
+				.email("family@yakieum.com")
 				.passwordHash("encoded")
 				.name("김부모")
 				.timezone("Asia/Seoul")

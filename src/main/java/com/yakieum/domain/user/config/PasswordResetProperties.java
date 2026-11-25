@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 이메일 기반 비밀번호 재설정 토큰 TTL 및 메일 발송 어댑터 프로퍼티 (SRS.md 5.14절).
  */
-@ConfigurationProperties(prefix = "phillog.password-reset")
+@ConfigurationProperties(prefix = "yakieum.password-reset")
 public record PasswordResetProperties(
 		Boolean mailEnabled,
 		long tokenTtlMinutes,
@@ -30,6 +30,6 @@ public record PasswordResetProperties(
 	public String resolvedMailFrom() {
 		return (mailFrom != null && !mailFrom.isBlank())
 				? mailFrom.trim()
-				: "no-reply@phillog.com";
+				: "no-reply@yakieum.com";
 	}
 }

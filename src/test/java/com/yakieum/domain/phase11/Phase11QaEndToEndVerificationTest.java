@@ -138,8 +138,8 @@ class Phase11QaEndToEndVerificationTest {
 	@Test
 	@DisplayName("QA-E2E-1: 진료 요약 리포트 days=0/1/365 경계, 비활성 약물 제외, 이상반응 50건 상한 절삭, 무경고 면책 고지 및 PENDING 공유자 403")
 	void medicalSummaryBoundarySymptomCapAndPendingShareRbac() throws Exception {
-		User owner = saveUser("qa-p11-f4-owner@phillog.com", "리포트소유자", "Asia/Seoul");
-		User pendingUser = saveUser("qa-p11-f4-pending@phillog.com", "미수락자", "Asia/Seoul");
+		User owner = saveUser("qa-p11-f4-owner@yakieum.com", "리포트소유자", "Asia/Seoul");
+		User pendingUser = saveUser("qa-p11-f4-pending@yakieum.com", "미수락자", "Asia/Seoul");
 		Profile profile = saveProfile(owner, "본인", LocalDate.of(1990, 5, 15));
 
 		profileShareRepository.save(ProfileShare.builder()
@@ -232,7 +232,7 @@ class Phase11QaEndToEndVerificationTest {
 	@Test
 	@DisplayName("QA-E2E-2: 인사이트 America/New_York 기본 30일, 오늘 100% 완료 포함 스트릭, 동률 시 missedCount 우선 및 OTHER 슬롯·경계 검증")
 	void insightsTimezoneTodayAchievedTieBreakerAndBoundaries() throws Exception {
-		User nyOwner = saveUser("qa-p11-f10-ny@phillog.com", "뉴욕사용자", "America/New_York");
+		User nyOwner = saveUser("qa-p11-f10-ny@yakieum.com", "뉴욕사용자", "America/New_York");
 		Profile nyProfile = saveProfile(nyOwner, "뉴욕본인", LocalDate.of(1985, 8, 20));
 		Profile emptyProfile = saveProfile(nyOwner, "빈프로필", LocalDate.of(1992, 1, 1));
 		String nyToken = bearerToken(nyOwner);
@@ -313,7 +313,7 @@ class Phase11QaEndToEndVerificationTest {
 	@Test
 	@DisplayName("QA-E2E-3: Export bom=false/true 바이트, CSV Injection 6종+RFC4180, 366일 경계, 대문자 JSON, 미지원 포맷 400 및 null 작성자 무결성")
 	void exportBomInjectionPayloadsBoundariesAndNullCheckerResilience() throws Exception {
-		User owner = saveUser("qa-p11-f12-owner@phillog.com", "백업소유자", "Asia/Seoul");
+		User owner = saveUser("qa-p11-f12-owner@yakieum.com", "백업소유자", "Asia/Seoul");
 		Profile profile = saveProfile(owner, "백업본인", LocalDate.of(1988, 3, 1));
 		String ownerToken = bearerToken(owner);
 

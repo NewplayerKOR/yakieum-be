@@ -68,15 +68,15 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
-		"phillog.cors.allowed-origins=http://localhost:3000,https://app.phillog.com",
-		"phillog.cors.max-age-seconds=3600",
-		"phillog.rate-limit.enabled=true",
-		"phillog.rate-limit.login-max-requests=2",
-		"phillog.rate-limit.login-window-seconds=60",
-		"phillog.rate-limit.signup-max-requests=2",
-		"phillog.rate-limit.signup-window-seconds=60",
-		"phillog.rate-limit.drug-search-max-requests=2",
-		"phillog.rate-limit.drug-search-window-seconds=60"
+		"yakieum.cors.allowed-origins=http://localhost:3000,https://app.yakieum.com",
+		"yakieum.cors.max-age-seconds=3600",
+		"yakieum.rate-limit.enabled=true",
+		"yakieum.rate-limit.login-max-requests=2",
+		"yakieum.rate-limit.login-window-seconds=60",
+		"yakieum.rate-limit.signup-max-requests=2",
+		"yakieum.rate-limit.signup-window-seconds=60",
+		"yakieum.rate-limit.drug-search-max-requests=2",
+		"yakieum.rate-limit.drug-search-window-seconds=60"
 })
 class Phase09SecurityHardeningIntegrationTest {
 
@@ -188,11 +188,11 @@ class Phase09SecurityHardeningIntegrationTest {
 	@DisplayName("CORS 프리플라이트(OPTIONS) 시 허용된 Origin에 Access-Control-Allow-Credentials=true와 허용 메서드/헤더를 반환하고 비허용 Origin은 거부한다")
 	void corsPreflightAllowsConfiguredOriginsAndRejectsUnknownOrigin() throws Exception {
 		mockMvc.perform(options("/api/v1/users/me")
-						.header(HttpHeaders.ORIGIN, "https://app.phillog.com")
+						.header(HttpHeaders.ORIGIN, "https://app.yakieum.com")
 						.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PATCH")
 						.header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization, Content-Type"))
 				.andExpect(status().isOk())
-				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "https://app.phillog.com"))
+				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "https://app.yakieum.com"))
 				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"))
 				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, containsString("PATCH")))
 				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS, containsString("Authorization")));
@@ -207,7 +207,7 @@ class Phase09SecurityHardeningIntegrationTest {
 	@Test
 	@DisplayName("로그아웃 직후 기존 Access Token은 즉시 401 차단되고, 재로그인한 새 Access Token은 정상 통과한다")
 	void logoutImmediatelyRevokesOldAccessTokenWhileNewLoginSucceeds() throws Exception {
-		String oldAccessToken = signupAndGetAccessToken("logout-sec@phillog.com", "Password123!", "10.0.0.1");
+		String oldAccessToken = signupAndGetAccessToken("logout-sec@yakieum.com", "Password123!", "10.0.0.1");
 
 		// 로그아웃 전 정상 접근
 		mockMvc.perform(get("/api/v1/users/me")
@@ -226,7 +226,7 @@ class Phase09SecurityHardeningIntegrationTest {
 				.andExpect(jsonPath("$.code").value("AUTH_UNAUTHORIZED"));
 
 		// 재로그인 후 발급된 새 Access Token은 정상 통과
-		String newAccessToken = loginAndGetAccessToken("logout-sec@phillog.com", "Password123!", "10.0.0.2");
+		String newAccessToken = loginAndGetAccessToken("logout-sec@yakieum.com", "Password123!", "10.0.0.2");
 		mockMvc.perform(get("/api/v1/users/me")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + newAccessToken))
 				.andExpect(status().isOk());
@@ -235,7 +235,7 @@ class Phase09SecurityHardeningIntegrationTest {
 	@Test
 	@DisplayName("비밀번호 변경 및 회원탈퇴 직후 기존 Access Token은 AFTER_COMMIT 무효화로 즉시 401 차단된다")
 	void passwordChangeAndWithdrawalImmediatelyRevokeOldAccessToken() throws Exception {
-		String accessToken = signupAndGetAccessToken("pw-sec@phillog.com", "OldPassword123!", "10.0.1.1");
+		String accessToken = signupAndGetAccessToken("pw-sec@yakieum.com", "OldPassword123!", "10.0.1.1");
 
 		// 1. 비밀번호 변경 -> AFTER_COMMIT 리스너에서 user:token-valid-after 기록
 		mockMvc.perform(patch("/api/v1/users/me/password")
@@ -256,7 +256,7 @@ class Phase09SecurityHardeningIntegrationTest {
 				.andExpect(jsonPath("$.code").value("AUTH_UNAUTHORIZED"));
 
 		// 2. 새 비밀번호로 재로그인 후 회원탈퇴 -> 직후 Access Token 즉시 401 차단
-		String refreshedToken = loginAndGetAccessToken("pw-sec@phillog.com", "NewPassword456!", "10.0.1.2");
+		String refreshedToken = loginAndGetAccessToken("pw-sec@yakieum.com", "NewPassword456!", "10.0.1.2");
 		mockMvc.perform(delete("/api/v1/users/me")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + refreshedToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -278,15 +278,15 @@ class Phase09SecurityHardeningIntegrationTest {
 	void rateLimitReturns429ForLoginSignupAndDrugSearch() throws Exception {
 		// 1. /api/v1/auth/signup (IP별 한도 2회)
 		String signupIp = "10.10.0.1";
-		signupAndGetAccessToken("rl-signup-1@phillog.com", "Password123!", signupIp);
-		signupAndGetAccessToken("rl-signup-2@phillog.com", "Password123!", signupIp);
+		signupAndGetAccessToken("rl-signup-1@yakieum.com", "Password123!", signupIp);
+		signupAndGetAccessToken("rl-signup-2@yakieum.com", "Password123!", signupIp);
 
 		mockMvc.perform(post("/api/v1/auth/signup")
 						.header("X-Forwarded-For", signupIp)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "rl-signup-3@phillog.com",
+								  "email": "rl-signup-3@yakieum.com",
 								  "password": "Password123!",
 								  "name": "초과회원"
 								}
@@ -300,15 +300,15 @@ class Phase09SecurityHardeningIntegrationTest {
 
 		// 2. /api/v1/auth/login (IP별 한도 2회)
 		String loginIp = "10.10.0.2";
-		String token = loginAndGetAccessToken("rl-signup-1@phillog.com", "Password123!", loginIp);
-		loginAndGetAccessToken("rl-signup-1@phillog.com", "Password123!", loginIp);
+		String token = loginAndGetAccessToken("rl-signup-1@yakieum.com", "Password123!", loginIp);
+		loginAndGetAccessToken("rl-signup-1@yakieum.com", "Password123!", loginIp);
 
 		mockMvc.perform(post("/api/v1/auth/login")
 						.header("X-Forwarded-For", loginIp)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "rl-signup-1@phillog.com",
+								  "email": "rl-signup-1@yakieum.com",
 								  "password": "Password123!"
 								}
 								"""))

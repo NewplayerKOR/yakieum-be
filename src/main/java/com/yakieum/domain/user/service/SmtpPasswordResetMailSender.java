@@ -11,12 +11,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * 운영 SMTP 활성화({@code phillog.password-reset.mail-enabled=true}) 시 실제 비밀번호 재설정 메일을 발송하는 구현체.
+ * 운영 SMTP 활성화({@code yakieum.password-reset.mail-enabled=true}) 시 실제 비밀번호 재설정 메일을 발송하는 구현체.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "phillog.password-reset", name = "mail-enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "yakieum.password-reset", name = "mail-enabled", havingValue = "true")
 public class SmtpPasswordResetMailSender implements PasswordResetMailSender {
 
 	private final ObjectProvider<JavaMailSender> mailSenderProvider;
@@ -37,7 +37,7 @@ public class SmtpPasswordResetMailSender implements PasswordResetMailSender {
 		SimpleMailMessage message = new SimpleMailMessage();
 		message.setFrom(properties.resolvedMailFrom());
 		message.setTo(toEmail);
-		message.setSubject("[필로그] 비밀번호 재설정 안내");
+		message.setSubject("[약이음] 비밀번호 재설정 안내");
 		message.setText(buildBody(userName, resetLink, ttlMinutes));
 		mailSender.send(message);
 	}
@@ -45,7 +45,7 @@ public class SmtpPasswordResetMailSender implements PasswordResetMailSender {
 	private String buildBody(String userName, String resetLink, long ttlMinutes) {
 		String safeName = (userName == null || userName.isBlank()) ? "회원" : userName.trim();
 		return safeName + "님, 안녕하세요.\n\n"
-				+ "아래 링크를 통해 필로그(phill-log) 비밀번호를 재설정할 수 있습니다.\n"
+				+ "아래 링크를 통해 약이음(yakieum) 비밀번호를 재설정할 수 있습니다.\n"
 				+ resetLink + "\n\n"
 				+ "본 링크는 발송 시점으로부터 " + ttlMinutes + "분간 유효하며 1회만 사용할 수 있습니다.\n"
 				+ "본인이 요청하지 않은 경우 이 메일을 무시하셔도 됩니다.";

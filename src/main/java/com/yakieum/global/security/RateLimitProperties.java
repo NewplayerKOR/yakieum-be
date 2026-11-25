@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 핵심 인증·의약품 검색 엔드포인트 대상 Redis 기반 Rate Limiting 정책 프로퍼티.
  */
-@ConfigurationProperties(prefix = "phillog.rate-limit")
+@ConfigurationProperties(prefix = "yakieum.rate-limit")
 public record RateLimitProperties(
 		Boolean enabled,
 		int loginMaxRequests,

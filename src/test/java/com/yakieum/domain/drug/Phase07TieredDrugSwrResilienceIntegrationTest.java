@@ -197,7 +197,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 	@Test
 	@DisplayName("시나리오 1: Tier 1 검색 요약 선캐싱 -> Tier 2 다건 dur-check·약물 등록 경량 병렬 동기화 -> Tier 3 상세 지연 로드(중복 이미지/DUR 호출 생략) E2E 검증")
 	void tier1ToTier2ToTier3SelectiveFetchPipelineAndLightweightMedicationCreate() throws Exception {
-		String accessToken = signupAndGetAccessToken("p07_tier_qa@phillog.com", "티어검증자");
+		String accessToken = signupAndGetAccessToken("p07_tier_qa@yakieum.com", "티어검증자");
 		Long seniorProfileId = createProfile(
 				accessToken,
 				"할아버지",
@@ -412,7 +412,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 	@Test
 	@DisplayName("시나리오 2: 만료된 상세 완결 캐시의 SWR(즉시 반환 + 백그라운드 Virtual Thread 비동기 갱신·중복 방지) 및 외부 API 장애 시 기존 캐시 폴백 E2E 검증")
 	void tier3ExpiredCacheSwrAsyncRefreshInFlightDeduplicationAndStaleFallback() throws Exception {
-		String accessToken = signupAndGetAccessToken("p07_swr_qa@phillog.com", "SWR검증자");
+		String accessToken = signupAndGetAccessToken("p07_swr_qa@yakieum.com", "SWR검증자");
 
 		// 1. TTL(168시간)이 만료된(200시간 전 동기화) 상세 완결 DrugCache + DrugDurCache 준비
 		OffsetDateTime expiredTime = OffsetDateTime.now().minusHours(200);
@@ -560,8 +560,8 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 	@Test
 	@DisplayName("시나리오 3: 백엔드 배치(processMissedIntakeLogs)로 MISSED 전환된 복약 기록에 대한 오프라인 큐(Option 2-B) 재전송·타임스탬프 보존·다중 기기 중복 충돌 방어 E2E 검증")
 	void offlineIntakeCheckQueueReplayWithBatchMissedTransitionAndMultiDeviceConflictGuard() throws Exception {
-		String ownerToken = signupAndGetAccessToken("p07_queue_owner@phillog.com", "김소유");
-		String caregiverToken = signupAndGetAccessToken("p07_queue_caregiver@phillog.com", "이보호");
+		String ownerToken = signupAndGetAccessToken("p07_queue_owner@yakieum.com", "김소유");
+		String caregiverToken = signupAndGetAccessToken("p07_queue_caregiver@yakieum.com", "이보호");
 
 		Long profileId = createProfile(
 				ownerToken,

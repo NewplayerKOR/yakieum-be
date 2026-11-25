@@ -35,14 +35,14 @@ class PushSubscriptionRepositoryTest {
 	@DisplayName("findActiveEnabledByUserIds는 active=true이고 user.pushEnabled=true인 구독만 반환한다")
 	void findActiveEnabledByUserIdsFiltersInactiveAndDisabledUsers() {
 		User enabledUser = userRepository.save(User.builder()
-				.email("enabled@phillog.com")
+				.email("enabled@yakieum.com")
 				.passwordHash("hash")
 				.name("알림활성")
 				.authProvider(AuthProvider.LOCAL)
 				.pushEnabled(true)
 				.build());
 		User disabledUser = userRepository.save(User.builder()
-				.email("disabled@phillog.com")
+				.email("disabled@yakieum.com")
 				.passwordHash("hash")
 				.name("알림비활성")
 				.authProvider(AuthProvider.LOCAL)
@@ -77,6 +77,6 @@ class PushSubscriptionRepositoryTest {
 
 		assertThat(results).hasSize(1);
 		assertThat(results.getFirst().getId()).isEqualTo(activeSub.getId());
-		assertThat(results.getFirst().getUser().getEmail()).isEqualTo("enabled@phillog.com");
+		assertThat(results.getFirst().getUser().getEmail()).isEqualTo("enabled@yakieum.com");
 	}
 }

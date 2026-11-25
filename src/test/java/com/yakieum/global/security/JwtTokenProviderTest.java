@@ -31,14 +31,14 @@ class JwtTokenProviderTest {
 	@Test
 	@DisplayName("Access Token을 발급하면 유효성 검증을 통과하고 CustomUserPrincipal 정보를 정확히 추출한다")
 	void createAndValidateAccessToken() {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		assertThat(jwtTokenProvider.validateAccessToken(accessToken)).isTrue();
 		assertThat(jwtTokenProvider.validateRefreshToken(accessToken)).isFalse();
 
 		CustomUserPrincipal principal = jwtTokenProvider.getUserPrincipal(accessToken);
 		assertThat(principal.userId()).isEqualTo(1L);
-		assertThat(principal.email()).isEqualTo("user@phillog.com");
+		assertThat(principal.email()).isEqualTo("user@yakieum.com");
 		assertThat(principal.getName()).isEqualTo("1");
 		assertThat(jwtTokenProvider.getAccessExpirationSeconds()).isEqualTo(3600L);
 	}
@@ -60,13 +60,13 @@ class JwtTokenProviderTest {
 		JwtTokenProvider expiredProvider = new JwtTokenProvider(
 				new JwtProperties(TEST_SECRET, -1000L, -1000L, false)
 		);
-		String expiredAccess = expiredProvider.createAccessToken(1L, "expired@phillog.com");
+		String expiredAccess = expiredProvider.createAccessToken(1L, "expired@yakieum.com");
 		String expiredRefresh = expiredProvider.createRefreshToken(1L);
 
 		assertThat(jwtTokenProvider.validateAccessToken(expiredAccess)).isFalse();
 		assertThat(jwtTokenProvider.validateRefreshToken(expiredRefresh)).isFalse();
 
-		String validAccess = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String validAccess = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		String tamperedAccess = validAccess + "tampered";
 		assertThat(jwtTokenProvider.validateAccessToken(tamperedAccess)).isFalse();
 		assertThat(jwtTokenProvider.validateAccessToken(null)).isFalse();

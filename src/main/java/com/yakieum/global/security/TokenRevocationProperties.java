@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param failOpen Redis 장애 시 true이면 JWT 서명·만료가 유효한 요청을 허용(가용성 우선), false이면 401 차단(보안 우선)
  */
-@ConfigurationProperties(prefix = "phillog.security.token-revocation")
+@ConfigurationProperties(prefix = "yakieum.security.token-revocation")
 public record TokenRevocationProperties(
 		Boolean failOpen
 ) {

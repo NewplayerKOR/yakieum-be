@@ -50,10 +50,10 @@ import org.springframework.stereotype.Service;
 public class DrugSyncOrchestrator {
 
 	private static final long DEFAULT_CACHE_TTL_HOURS = 168L;
-	private static final String METRIC_MFDS_API_DURATION = "phillog.mfds.api.duration";
-	private static final String METRIC_SWR_REQUESTS = "phillog.drug.swr.requests";
-	private static final String METRIC_SWR_INFLIGHT = "phillog.drug.swr.inflight";
-	private static final String METRIC_SWR_PERMITS = "phillog.drug.swr.permits.available";
+	private static final String METRIC_MFDS_API_DURATION = "yakieum.mfds.api.duration";
+	private static final String METRIC_SWR_REQUESTS = "yakieum.drug.swr.requests";
+	private static final String METRIC_SWR_INFLIGHT = "yakieum.drug.swr.inflight";
+	private static final String METRIC_SWR_PERMITS = "yakieum.drug.swr.permits.available";
 
 	private final MfdsEasyDrugClient mfdsEasyDrugClient;
 	private final MfdsPermitClient mfdsPermitClient;

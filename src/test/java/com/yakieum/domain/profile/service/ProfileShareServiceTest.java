@@ -61,9 +61,9 @@ class ProfileShareServiceTest {
 	private ProfileShareService profileShareService;
 
 	@Test
-	@DisplayName("프로필 소유자(OWNER)가 초대 코드를 발급하면 PL-XXXX-XXXX 형식의 PENDING 초대 코드가 생성된다")
+	@DisplayName("프로필 소유자(OWNER)가 초대 코드를 발급하면 YI-XXXX-XXXX 형식의 PENDING 초대 코드가 생성된다")
 	void createInviteGeneratesUniqueCodeAndPendingStatus() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
 		Profile profile = createProfile(12L, owner, "어머니");
 
 		when(profileAccessValidator.validateOwner(12L, 1L)).thenReturn(profile);
@@ -84,7 +84,7 @@ class ProfileShareServiceTest {
 
 		assertThat(response.shareId()).isEqualTo(50L);
 		assertThat(response.profileId()).isEqualTo(12L);
-		assertThat(response.inviteCode()).matches("^PL-[0-9A-Z]{4}-[0-9A-Z]{4}$");
+		assertThat(response.inviteCode()).matches("^YI-[0-9A-Z]{4}-[0-9A-Z]{4}$");
 		assertThat(response.shareRole()).isEqualTo(ShareRole.CAREGIVER_EDITOR);
 		assertThat(response.receiveMissedAlert()).isTrue();
 		assertThat(response.status()).isEqualTo(ShareStatus.PENDING);
@@ -94,14 +94,14 @@ class ProfileShareServiceTest {
 	@Test
 	@DisplayName("유효한 초대 코드를 수락하면 ACCEPTED 상태로 전환되고 공유 대상 프로필 정보가 반환된다")
 	void acceptInviteTransitionsToAccepted() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
-		User caregiver = createUser(2L, "caregiver@phillog.com", "김보호");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
+		User caregiver = createUser(2L, "caregiver@yakieum.com", "김보호");
 		Profile profile = createProfile(12L, owner, "어머니");
 
 		ProfileShare invite = ProfileShare.builder()
 				.profile(profile)
 				.shareRole(ShareRole.CAREGIVER_EDITOR)
-				.inviteCode("PL-9F8A-2C4B")
+				.inviteCode("YI-9F8A-2C4B")
 				.inviteExpiresAt(OffsetDateTime.now().plusHours(12))
 				.status(ShareStatus.PENDING)
 				.receiveMissedAlert(true)
@@ -109,14 +109,14 @@ class ProfileShareServiceTest {
 		ReflectionTestUtils.setField(invite, "id", 50L);
 
 		when(userRepository.findById(2L)).thenReturn(Optional.of(caregiver));
-		when(profileShareRepository.findWithProfileAndOwnerByInviteCode("PL-9F8A-2C4B"))
+		when(profileShareRepository.findWithProfileAndOwnerByInviteCode("YI-9F8A-2C4B"))
 				.thenReturn(Optional.of(invite));
 		when(profileShareRepository.findByProfileIdAndSharedUserId(12L, 2L))
 				.thenReturn(Optional.empty());
 
 		ProfileShareAcceptResponse response = profileShareService.acceptInvite(
 				2L,
-				new ProfileShareAcceptRequest("pl-9f8a-2c4b")
+				new ProfileShareAcceptRequest("yi-9f8a-2c4b")
 		);
 
 		assertThat(response.shareId()).isEqualTo(50L);
@@ -131,25 +131,25 @@ class ProfileShareServiceTest {
 	@Test
 	@DisplayName("만료된 초대 코드(inviteExpiresAt 경과) 수락 시도 시 SHARE_INVITE_INVALID(400) 예외가 발생한다")
 	void acceptExpiredInviteThrowsShareInviteInvalid() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
-		User caregiver = createUser(2L, "caregiver@phillog.com", "김보호");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
+		User caregiver = createUser(2L, "caregiver@yakieum.com", "김보호");
 		Profile profile = createProfile(12L, owner, "어머니");
 
 		ProfileShare expiredInvite = ProfileShare.builder()
 				.profile(profile)
 				.shareRole(ShareRole.VIEWER)
-				.inviteCode("PL-EXPI-RED1")
+				.inviteCode("YI-EXPI-RED1")
 				.inviteExpiresAt(OffsetDateTime.now().minusMinutes(5))
 				.status(ShareStatus.PENDING)
 				.build();
 
 		when(userRepository.findById(2L)).thenReturn(Optional.of(caregiver));
-		when(profileShareRepository.findWithProfileAndOwnerByInviteCode("PL-EXPI-RED1"))
+		when(profileShareRepository.findWithProfileAndOwnerByInviteCode("YI-EXPI-RED1"))
 				.thenReturn(Optional.of(expiredInvite));
 
 		assertThatThrownBy(() -> profileShareService.acceptInvite(
 				2L,
-				new ProfileShareAcceptRequest("PL-EXPI-RED1")
+				new ProfileShareAcceptRequest("YI-EXPI-RED1")
 		))
 				.isInstanceOf(BusinessException.class)
 				.extracting("errorCode")
@@ -159,25 +159,25 @@ class ProfileShareServiceTest {
 	@Test
 	@DisplayName("소유자 본인이 초대 코드를 수락하거나 이미 ACCEPTED 상태인 회원이 중복 수락하면 SHARE_ALREADY_MEMBER(409) 예외가 발생한다")
 	void acceptInviteByOwnerOrExistingMemberThrowsConflict() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
-		User caregiver = createUser(2L, "caregiver@phillog.com", "김보호");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
+		User caregiver = createUser(2L, "caregiver@yakieum.com", "김보호");
 		Profile profile = createProfile(12L, owner, "어머니");
 
 		ProfileShare invite = ProfileShare.builder()
 				.profile(profile)
 				.shareRole(ShareRole.CAREGIVER_EDITOR)
-				.inviteCode("PL-9F8A-2C4B")
+				.inviteCode("YI-9F8A-2C4B")
 				.inviteExpiresAt(OffsetDateTime.now().plusHours(12))
 				.status(ShareStatus.PENDING)
 				.build();
 
 		when(userRepository.findById(1L)).thenReturn(Optional.of(owner));
-		when(profileShareRepository.findWithProfileAndOwnerByInviteCode("PL-9F8A-2C4B"))
+		when(profileShareRepository.findWithProfileAndOwnerByInviteCode("YI-9F8A-2C4B"))
 				.thenReturn(Optional.of(invite));
 
 		assertThatThrownBy(() -> profileShareService.acceptInvite(
 				1L,
-				new ProfileShareAcceptRequest("PL-9F8A-2C4B")
+				new ProfileShareAcceptRequest("YI-9F8A-2C4B")
 		))
 				.isInstanceOf(BusinessException.class)
 				.extracting("errorCode")
@@ -196,7 +196,7 @@ class ProfileShareServiceTest {
 
 		assertThatThrownBy(() -> profileShareService.acceptInvite(
 				2L,
-				new ProfileShareAcceptRequest("PL-9F8A-2C4B")
+				new ProfileShareAcceptRequest("YI-9F8A-2C4B")
 		))
 				.isInstanceOf(BusinessException.class)
 				.extracting("errorCode")
@@ -206,8 +206,8 @@ class ProfileShareServiceTest {
 	@Test
 	@DisplayName("공유 목록 조회 시 ACCEPTED 및 미만료 PENDING 항목만 반환하고, 비소유자에게는 inviteCode를 숨긴다")
 	void getProfileSharesFiltersExpiredAndMasksInviteCodeForNonOwner() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
-		User viewer = createUser(2L, "viewer@phillog.com", "김열람");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
+		User viewer = createUser(2L, "viewer@yakieum.com", "김열람");
 		Profile profile = createProfile(12L, owner, "어머니");
 
 		ProfileShare acceptedShare = ProfileShare.builder()
@@ -222,7 +222,7 @@ class ProfileShareServiceTest {
 		ProfileShare validPending = ProfileShare.builder()
 				.profile(profile)
 				.shareRole(ShareRole.CAREGIVER_EDITOR)
-				.inviteCode("PL-VALI-D123")
+				.inviteCode("YI-VALI-D123")
 				.inviteExpiresAt(OffsetDateTime.now().plusHours(5))
 				.status(ShareStatus.PENDING)
 				.build();
@@ -231,7 +231,7 @@ class ProfileShareServiceTest {
 		ProfileShare expiredPending = ProfileShare.builder()
 				.profile(profile)
 				.shareRole(ShareRole.VIEWER)
-				.inviteCode("PL-EXPI-RED9")
+				.inviteCode("YI-EXPI-RED9")
 				.inviteExpiresAt(OffsetDateTime.now().minusHours(1))
 				.status(ShareStatus.PENDING)
 				.build();
@@ -244,7 +244,7 @@ class ProfileShareServiceTest {
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
 		List<ProfileShareResponse> ownerList = profileShareService.getProfileShares(1L, 12L);
 		assertThat(ownerList).hasSize(2);
-		assertThat(ownerList.get(1).inviteCode()).isEqualTo("PL-VALI-D123");
+		assertThat(ownerList.get(1).inviteCode()).isEqualTo("YI-VALI-D123");
 
 		when(profileAccessValidator.validateViewerOrAbove(12L, 2L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.VIEWER));
@@ -256,8 +256,8 @@ class ProfileShareServiceTest {
 	@Test
 	@DisplayName("OWNER는 shareRole과 알림 설정을 모두 변경할 수 있지만, 공유받은 본인이 shareRole 변경을 요청하면 403 예외가 발생한다")
 	void updateProfileSharePermissionsForOwnerAndSharedSelf() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
-		User sharedUser = createUser(2L, "shared@phillog.com", "김보호");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
+		User sharedUser = createUser(2L, "shared@yakieum.com", "김보호");
 		Profile profile = createProfile(12L, owner, "어머니");
 
 		ProfileShare share = ProfileShare.builder()
@@ -308,8 +308,8 @@ class ProfileShareServiceTest {
 	@Test
 	@DisplayName("OWNER 또는 공유받은 본인이 공유 해제를 요청하면 REVOKED 상태로 전환되며, 제3자 요청 시 403 예외가 발생한다")
 	void revokeOrLeaveShareTransitionsToRevokedAndBlocksStranger() {
-		User owner = createUser(1L, "owner@phillog.com", "홍길동");
-		User sharedUser = createUser(2L, "shared@phillog.com", "김보호");
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
+		User sharedUser = createUser(2L, "shared@yakieum.com", "김보호");
 		Profile profile = createProfile(12L, owner, "어머니");
 
 		ProfileShare share = ProfileShare.builder()

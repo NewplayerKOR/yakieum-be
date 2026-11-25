@@ -71,7 +71,7 @@ class MedicationControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/medications 호출 시 201 Created와 확장된 drugInfo/warnings를 반환한다")
 	void createMedicationReturns201() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		MedicationResponse response = new MedicationResponse(
 				201L,
 				12L,
@@ -137,7 +137,7 @@ class MedicationControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/medications/dur-check 호출 시 200 OK와 교차 충돌 및 상담 안내를 반환한다")
 	void checkDurSafetyReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		MedicationDurCheckResponse durResponse = new MedicationDurCheckResponse(
 				12L,
 				2,
@@ -201,7 +201,7 @@ class MedicationControllerTest {
 	@Test
 	@DisplayName("POST .../dur-check 호출 시 itemSeqs가 비었거나 20건 초과이면 400, 미존재 약품이면 404를 반환한다")
 	void checkDurSafetyValidationAndNotFoundErrors() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		// 1. 빈 itemSeqs -> 400
 		mockMvc.perform(post("/api/v1/profiles/12/medications/dur-check")
@@ -240,7 +240,7 @@ class MedicationControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles/{profileId}/medications 호출 시 필수값이 누락되면 400 Bad Request를 반환한다")
 	void createMedicationWithInvalidInputReturns400() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		String invalidBody = """
 				{
@@ -262,7 +262,7 @@ class MedicationControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/profiles/{profileId}/medications 호출 시 약물 목록을 반환한다")
 	void getMedicationsReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		MedicationResponse item = new MedicationResponse(
 				201L,
 				12L,
@@ -293,7 +293,7 @@ class MedicationControllerTest {
 	@Test
 	@DisplayName("GET .../medications?groupName= 및 GET .../medications/groups 엔드포인트가 정상 동작한다")
 	void getMedicationsWithGroupFilterAndGroupsListReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		MedicationResponse filteredItem = new MedicationResponse(
 				202L,
 				12L,
@@ -334,7 +334,7 @@ class MedicationControllerTest {
 	@Test
 	@DisplayName("PATCH 및 DELETE /api/v1/profiles/{profileId}/medications/{medicationId} 호출 시 정상 응답을 반환한다")
 	void updateAndDeactivateMedicationReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		MedicationResponse updated = new MedicationResponse(
 				201L,
 				12L,

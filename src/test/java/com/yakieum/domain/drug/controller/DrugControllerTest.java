@@ -60,7 +60,7 @@ class DrugControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/drugs/search 호출 시 기본 필터(ALL, includeCanceled=false)와 하이브리드 필드가 포함된 검색 목록을 반환한다")
 	void searchDrugsReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		PageResponse<DrugSearchItemResponse> pageResponse = new PageResponse<>(
 				List.of(new DrugSearchItemResponse(
 						101L,
@@ -102,7 +102,7 @@ class DrugControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/drugs/search 호출 시 etcOtc 및 includeCanceled 쿼리 파라미터가 정확히 전달된다")
 	void searchDrugsWithFiltersReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		PageResponse<DrugSearchItemResponse> pageResponse = new PageResponse<>(
 				List.of(new DrugSearchItemResponse(
 						null,
@@ -140,7 +140,7 @@ class DrugControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/drugs/search 호출 시 잘못된 etcOtc 필터가 전달되면 400 Bad Request를 반환한다")
 	void searchDrugsWithInvalidEtcOtcReturns400() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		when(drugService.searchDrugs("타이레놀", "INVALID", false, 0, 10))
 				.thenThrow(new BusinessException(
 						ErrorCode.COMMON_INVALID_INPUT,
@@ -159,7 +159,7 @@ class DrugControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/drugs/{itemSeq} 호출 시 의약품 상세·DUR 요약·상담 안내·맞춤형 warnings를 반환한다")
 	void getDrugDetailReturns200WithWarnings() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		DrugDetailResponse detailResponse = new DrugDetailResponse(
 				102L,
 				"200001234",
@@ -215,7 +215,7 @@ class DrugControllerTest {
 	@Test
 	@DisplayName("식약처 외부 OpenAPI 연동 장애 시 502 Bad Gateway(DRUG_EXTERNAL_API_ERROR)를 반환한다")
 	void searchDrugsReturns502WhenExternalApiFails() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		when(drugService.searchDrugs("타이레놀", "ALL", false, 0, 10))
 				.thenThrow(new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR));
 

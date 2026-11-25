@@ -70,7 +70,7 @@ class ProfileControllerTest {
 	@Test
 	@DisplayName("POST /api/v1/profiles 호출 시 201 Created와 HH:mm:ss 형식의 슬롯 시각을 포함한 프로필 정보를 반환한다")
 	void createProfileReturns201() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		ProfileDetailResponse detailResponse = new ProfileDetailResponse(
 				12L,
 				1L,
@@ -127,7 +127,7 @@ class ProfileControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/profiles 호출 시 소유 및 공유 프로필 요약 목록을 반환한다")
 	void getProfilesReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		List<ProfileSummaryResponse> summaries = List.of(
 				new ProfileSummaryResponse(
 						10L,
@@ -172,7 +172,7 @@ class ProfileControllerTest {
 	@Test
 	@DisplayName("GET /api/v1/profiles/{profileId} 호출 시 프로필 상세 정보를 반환한다")
 	void getProfileDetailReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		ProfileDetailResponse detailResponse = new ProfileDetailResponse(
 				10L,
 				1L,
@@ -205,7 +205,7 @@ class ProfileControllerTest {
 	@Test
 	@DisplayName("PATCH /api/v1/profiles/{profileId} 호출 시 수정된 프로필 상세 정보를 반환한다")
 	void updateProfileReturns200() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 		ProfileDetailResponse updatedResponse = new ProfileDetailResponse(
 				12L,
 				1L,
@@ -248,7 +248,7 @@ class ProfileControllerTest {
 	@Test
 	@DisplayName("DELETE /api/v1/profiles/{profileId} 호출 시 200 OK를 반환하고, 기본 본인(SELF) 삭제 시 400 에러를 반환한다")
 	void deleteProfileSuccessAndSelfForbidden() throws Exception {
-		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@phillog.com");
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
 
 		doNothing().when(profileService).deleteProfile(1L, 12L);
 		doThrow(new BusinessException(ErrorCode.PROFILE_SELF_DELETE_FORBIDDEN))

@@ -89,14 +89,14 @@ class DomainEntityMappingTest {
 	@DisplayName("User, Profile, ProfileShare 엔티티를 저장·조회하고 LAZY 로딩 및 공유 수락 플로우를 검증한다")
 	void saveAndLoadUserProfileAndShare() {
 		User owner = userRepository.save(User.builder()
-				.email("owner@phillog.com")
+				.email("owner@yakieum.com")
 				.passwordHash("$2a$10$hashedPassword")
 				.name("김보호")
 				.authProvider(AuthProvider.LOCAL)
 				.build());
 
 		User caregiver = userRepository.save(User.builder()
-				.email("caregiver@phillog.com")
+				.email("caregiver@yakieum.com")
 				.name("박간병")
 				.authProvider(AuthProvider.KAKAO)
 				.providerId("kakao-12345")
@@ -134,7 +134,7 @@ class DomainEntityMappingTest {
 
 		List<ProfileShare> alertTargets = profileShareRepository.findAcceptedAlertTargetsByProfileId(parentProfile.getId());
 		assertThat(alertTargets).hasSize(1);
-		assertThat(alertTargets.getFirst().getSharedUser().getEmail()).isEqualTo("caregiver@phillog.com");
+		assertThat(alertTargets.getFirst().getSharedUser().getEmail()).isEqualTo("caregiver@yakieum.com");
 	}
 
 	@Test
@@ -204,7 +204,7 @@ class DomainEntityMappingTest {
 	@DisplayName("Medication, IntakeSchedule, IntakeLog 저장 및 JOIN FETCH 조회, 수량 차감/복원, Specification 검색을 검증한다")
 	void saveAndQueryMedicationScheduleAndIntakeLog() {
 		User user = userRepository.save(User.builder()
-				.email("self@phillog.com")
+				.email("self@yakieum.com")
 				.name("이본인")
 				.build());
 
@@ -262,7 +262,7 @@ class DomainEntityMappingTest {
 		assertThat(loadedLog.getMedication().getDisplayName()).isEqualTo("아침 혈압약");
 		assertThat(loadedLog.getMedication().getGroupName()).isEqualTo("고혈압약");
 		assertThat(loadedLog.getMedication().getRemainingQuantity()).isEqualByComparingTo("28.50");
-		assertThat(loadedLog.getCheckedByUser().getEmail()).isEqualTo("self@phillog.com");
+		assertThat(loadedLog.getCheckedByUser().getEmail()).isEqualTo("self@yakieum.com");
 
 		entityManager.clear();
 		List<IntakeSchedule> fetchedSchedules = intakeScheduleRepository
@@ -293,7 +293,7 @@ class DomainEntityMappingTest {
 	@DisplayName("동일 스케줄과 동일 일자의 IntakeLog 중복 저장 시 Unique 제약 조건(uk_intake_logs_schedule_date) 예외가 발생한다")
 	void duplicateIntakeLogThrowsConstraintViolation() {
 		User user = userRepository.save(User.builder()
-				.email("dup@phillog.com")
+				.email("dup@yakieum.com")
 				.name("중복검증")
 				.build());
 
@@ -337,7 +337,7 @@ class DomainEntityMappingTest {
 	@DisplayName("Profile.pregnantOrNursing 및 DrugCache.dataSource DB @ColumnDefault 적용 시 컬럼 생략 Native INSERT도 기본값으로 저장된다")
 	void columnDefaultsPopulateOmittedNotNullColumns() {
 		User user = userRepository.saveAndFlush(User.builder()
-				.email("default-col@phillog.com")
+				.email("default-col@yakieum.com")
 				.name("기본값검증")
 				.build());
 
@@ -380,7 +380,7 @@ class DomainEntityMappingTest {
 	@DisplayName("Medication.groupName 영속화 및 프로필별 고유 그룹명 조회 쿼리(activeOnly 분기·공백 제외·오름차순)를 검증한다")
 	void saveMedicationGroupNameAndQueryDistinctGroups() {
 		User user = userRepository.save(User.builder()
-				.email("group-query@phillog.com")
+				.email("group-query@yakieum.com")
 				.name("그룹테스트")
 				.build());
 

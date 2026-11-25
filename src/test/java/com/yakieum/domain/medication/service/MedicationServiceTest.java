@@ -86,7 +86,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("식약처 itemSeq 연동 약물 등록 시 DrugCache 참조와 프로필 맞춤형 주의 배지(warnings)가 생성된다")
 	void createMedicationWithItemSeqLinksDrugCacheAndEvaluatesWarnings() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile seniorProfile = createProfile(12L, owner, "어머니", LocalDate.of(1952, 3, 10), "아세트아미노펜 알레르기", false);
 		DrugCache drugCache = createDrugCache(101L, "202106092", "타이레놀정500밀리그람(아세트아미노펜)", "일반의약품");
 
@@ -133,7 +133,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("약물 등록 시 프로필 내 기존 활성 복용 약물과의 DUR 병용금기·효능중복 교차 경고를 반환한다")
 	void createMedicationEvaluatesCrossWarningsWithExistingActiveMedications() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "어머니", LocalDate.of(1985, 5, 20), null, false);
 		DrugCache lipitorDrug = createDrugCache(102L, "200001234", "리피토정10밀리그램", "전문의약품");
 		DrugCache sporanoxDrug = createDrugCache(103L, "201900123", "스포라녹스캡슐", "전문의약품");
@@ -189,7 +189,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("itemSeq가 없는 수기 입력 약물/영양제 등록 시 drugInfo는 null이고 warnings는 빈 배열로 반환된다")
 	void createManualMedicationWithoutItemSeqSucceeds() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "나", LocalDate.of(1995, 5, 20), null, false);
 
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
@@ -225,7 +225,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("프로필별 복용 약물 목록 조회 시 activeOnly=false이면 활성 약물만 교차 검증 피어로 사용하고 DUR 캐시를 1회 배치 조회한다")
 	void getMedicationsFiltersByActiveOnlyAndCrossChecksOnce() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "어머니", LocalDate.of(1980, 3, 10), null, false);
 		DrugCache drugA = createDrugCache(101L, "ITEM_A", "약물A", "전문의약품");
 		DrugCache drugB = createDrugCache(102L, "ITEM_B", "약물B", "일반의약품");
@@ -268,7 +268,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("getMedicationDetail 및 updateMedication 호출 시에도 기존 활성 약물과의 교차 경고를 반영한다")
 	void getDetailAndUpdateEvaluateCrossWarnings() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "나", LocalDate.of(1990, 5, 20), null, false);
 		DrugCache drugA = createDrugCache(101L, "ITEM_A", "약물A", "일반의약품");
 		DrugCache drugB = createDrugCache(102L, "ITEM_B", "약물B", "일반의약품");
@@ -318,7 +318,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("다건 DUR 사전 체크 시 신규 약물 상호 충돌, 기존 활성 약물 충돌 및 임부금기 DANGER 경고를 일괄 반환한다")
 	void checkDurSafetyDetectsIntraCandidateExistingAndPregnancyWarnings() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile pregnantProfile = createProfile(12L, owner, "배우자", LocalDate.of(1992, 4, 1), null, true);
 
 		DrugCache candidate1 = createDrugCache(101L, "200001234", "리피토정10밀리그램", "전문의약품");
@@ -385,7 +385,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("includeActiveMedications=false 전달 시 기존 활성 약물 조회 없이 요청 목록 내부만 검사한다")
 	void checkDurSafetyWithIncludeActiveFalseSkipsActiveMedications() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "나", LocalDate.of(1995, 5, 20), null, false);
 		DrugCache drug1 = createDrugCache(101L, "202106092", "타이레놀정500밀리그람", "일반의약품");
 
@@ -410,7 +410,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("다건 DUR 사전 체크 시 20건 초과/공백이면 400 COMMON_INVALID_INPUT, 미존재 품목이면 404 DRUG_NOT_FOUND 예외를 던진다")
 	void checkDurSafetyValidationAndNotFound() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "나", LocalDate.of(1995, 5, 20), null, false);
 		when(profileAccessValidator.validateViewerOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
@@ -436,7 +436,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("존재하지 않거나 다른 프로필의 약물을 상세 조회하면 MEDICATION_NOT_FOUND 예외가 발생한다")
 	void getMedicationDetailThrowsNotFoundWhenMissing() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "나", LocalDate.of(1995, 5, 20), null, false);
 
 		when(profileAccessValidator.validateViewerOrAbove(12L, 1L))
@@ -453,7 +453,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("복용 약물 부분 수정 시 잔여 수량, 복용량 등이 갱신되고 lowStockWarning이 재계산된다")
 	void updateMedicationUpdatesFieldsAndRecalculatesLowStock() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "나", LocalDate.of(1995, 5, 20), null, false);
 		Medication medication = Medication.builder()
 				.profile(profile)
@@ -492,7 +492,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("복용 약물 비활성화(DELETE) 시 약물과 연결된 모든 IntakeSchedule이 함께 비활성화(Soft Delete)된다")
 	void deactivateMedicationSoftDeletesMedicationAndLinkedSchedules() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "어머니", LocalDate.of(1952, 3, 10), null, false);
 		Medication medication = Medication.builder()
 				.profile(profile)
@@ -530,7 +530,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("groupName 목록 필터(?groupName= 및 빈 문자열 미분류) 적용 시에도 DUR 교차 경고는 필터링되지 않은 전체 활성 약물 기준으로 평가한다")
 	void getMedicationsFiltersByGroupNameWhilePreservingFullActiveDurCrossWarnings() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "어머니", LocalDate.of(1985, 5, 20), null, false);
 		DrugCache drugRhinitis = createDrugCache(101L, "ITEM_RHINITIS", "코싹정", "일반의약품");
 		DrugCache drugOther = createDrugCache(102L, "ITEM_OTHER", "충돌약물", "전문의약품");
@@ -585,7 +585,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("약물 부분 수정 시 groupName은 생략/null 유지, 비공백 .trim() 갱신, 빈 문자열 전달 시 null로 해제된다")
 	void updateMedicationPreservesTrimsAndClearsGroupName() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "어머니", LocalDate.of(1980, 1, 1), null, false);
 		Medication medication = Medication.builder()
 				.profile(profile).displayName("코싹정").groupName("비염약")
@@ -630,7 +630,7 @@ class MedicationServiceTest {
 	@Test
 	@DisplayName("고유 그룹명 목록 조회 시 공백/null을 제외하고 중복 제거·오름차순 정렬하여 반환한다")
 	void getMedicationGroupsReturnsSortedDistinctNamesByActiveOnly() {
-		User owner = createUser(1L, "owner@phillog.com");
+		User owner = createUser(1L, "owner@yakieum.com");
 		Profile profile = createProfile(12L, owner, "어머니", LocalDate.of(1980, 1, 1), null, false);
 		when(profileAccessValidator.validateViewerOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));

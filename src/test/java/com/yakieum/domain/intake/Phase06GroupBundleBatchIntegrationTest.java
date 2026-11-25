@@ -182,9 +182,9 @@ class Phase06GroupBundleBatchIntegrationTest {
 	@Test
 	@DisplayName("약물 groupName CRUD·빈 문자열 해제·?groupName= 필터·필터 무관 DUR 교차 경고·/medications/groups·하위 응답 전파 E2E 검증")
 	void medicationGroupCrudFilterDurCrossCheckAndPropagationE2E() throws Exception {
-		SignupInfo owner = signupAndGetInfo("p06_grp_owner@phillog.com", "김그룹");
-		SignupInfo viewer = signupAndGetInfo("p06_grp_viewer@phillog.com", "박열람");
-		SignupInfo outsider = signupAndGetInfo("p06_grp_outsider@phillog.com", "최외부");
+		SignupInfo owner = signupAndGetInfo("p06_grp_owner@yakieum.com", "김그룹");
+		SignupInfo viewer = signupAndGetInfo("p06_grp_viewer@yakieum.com", "박열람");
+		SignupInfo outsider = signupAndGetInfo("p06_grp_outsider@yakieum.com", "최외부");
 
 		Long profileId = createSubProfile(owner.accessToken(), "어머니", "PARENT");
 		inviteAndAccept(owner.accessToken(), viewer.accessToken(), profileId, "VIEWER", false);
@@ -409,10 +409,10 @@ class Phase06GroupBundleBatchIntegrationTest {
 	@Test
 	@DisplayName("일괄 스케줄 등록(/schedules/batch) 경계값(0/30/31건)·타 프로필 약물/설정오류 전체 롤백·당일 로그 선별 보정·RBAC E2E 검증")
 	void scheduleBatchBoundariesRollbackCrossProfileAndDaySyncE2E() throws Exception {
-		SignupInfo owner = signupAndGetInfo("p06_batch_owner@phillog.com", "이일괄");
-		SignupInfo editor = signupAndGetInfo("p06_batch_editor@phillog.com", "김편집");
-		SignupInfo viewer = signupAndGetInfo("p06_batch_viewer@phillog.com", "박열람");
-		SignupInfo otherOwner = signupAndGetInfo("p06_batch_other@phillog.com", "정타인");
+		SignupInfo owner = signupAndGetInfo("p06_batch_owner@yakieum.com", "이일괄");
+		SignupInfo editor = signupAndGetInfo("p06_batch_editor@yakieum.com", "김편집");
+		SignupInfo viewer = signupAndGetInfo("p06_batch_viewer@yakieum.com", "박열람");
+		SignupInfo otherOwner = signupAndGetInfo("p06_batch_other@yakieum.com", "정타인");
 
 		Long profileId = owner.selfProfileId();
 		inviteAndAccept(owner.accessToken(), editor.accessToken(), profileId, "CAREGIVER_EDITOR", true);
@@ -554,9 +554,9 @@ class Phase06GroupBundleBatchIntegrationTest {
 	@Test
 	@DisplayName("3종 Web Push 그룹/동시간대 묶음·미분류 개별 발송·instructionsMemo 비노출·플래그 일괄 갱신·JSON 직렬화 호환 E2E 검증")
 	void bundledWebPushThreeTypesGroupFormattingAndFlagsE2E() throws Exception {
-		SignupInfo owner = signupAndGetInfo("p06_push_owner@phillog.com", "이소유");
-		SignupInfo caregiverOn = signupAndGetInfo("p06_push_cg_on@phillog.com", "박보호수신");
-		SignupInfo caregiverOff = signupAndGetInfo("p06_push_cg_off@phillog.com", "최보호거부");
+		SignupInfo owner = signupAndGetInfo("p06_push_owner@yakieum.com", "이소유");
+		SignupInfo caregiverOn = signupAndGetInfo("p06_push_cg_on@yakieum.com", "박보호수신");
+		SignupInfo caregiverOff = signupAndGetInfo("p06_push_cg_off@yakieum.com", "최보호거부");
 
 		Long motherProfileId = createSubProfile(owner.accessToken(), "어머니", "PARENT");
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}", motherProfileId)
@@ -746,10 +746,10 @@ class Phase06GroupBundleBatchIntegrationTest {
 	@Test
 	@DisplayName("TASK-P08-DEV-02: 일괄 복약 상태 체크(/intake-logs/batch-status) 멱등 건너뜀·수량 차감/복원·404 전체 롤백 및 CAREGIVER_TAKEN_ALERT 본인 제외 발송 E2E 검증")
 	void phase08BatchIntakeStatusIdempotencyRollbackAndCaregiverTakenAlertE2E() throws Exception {
-		SignupInfo owner = signupAndGetInfo("p08_batch_owner@phillog.com", "김소유");
-		SignupInfo editorCaregiver = signupAndGetInfo("p08_batch_editor@phillog.com", "이편집보호자");
-		SignupInfo viewerAlertOn = signupAndGetInfo("p08_batch_viewer_on@phillog.com", "박알림수신");
-		SignupInfo viewerAlertOff = signupAndGetInfo("p08_batch_viewer_off@phillog.com", "최알림거부");
+		SignupInfo owner = signupAndGetInfo("p08_batch_owner@yakieum.com", "김소유");
+		SignupInfo editorCaregiver = signupAndGetInfo("p08_batch_editor@yakieum.com", "이편집보호자");
+		SignupInfo viewerAlertOn = signupAndGetInfo("p08_batch_viewer_on@yakieum.com", "박알림수신");
+		SignupInfo viewerAlertOff = signupAndGetInfo("p08_batch_viewer_off@yakieum.com", "최알림거부");
 
 		Long motherProfileId = createSubProfile(owner.accessToken(), "어머니", "PARENT");
 		inviteAndAccept(owner.accessToken(), editorCaregiver.accessToken(), motherProfileId, "CAREGIVER_EDITOR", true);

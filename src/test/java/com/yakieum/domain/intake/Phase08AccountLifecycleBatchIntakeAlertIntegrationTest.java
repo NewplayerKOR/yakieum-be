@@ -177,8 +177,8 @@ class Phase08AccountLifecycleBatchIntakeAlertIntegrationTest {
 	@DisplayName("시나리오 1: LOCAL 비밀번호 변경(세션 무효화) 및 회원탈퇴(옵션 A 양방향 FK 정리·타인 프로필 체크 이력 보존·동일 이메일/소셜 계정 재가입) E2E 검증")
 	void scenario1PasswordChangeSessionInvalidationWithdrawalFkCleanupAndResignupE2E() throws Exception {
 		// 1. 소유자(owner), 공동 보호자(caregiver, LOCAL), 소셜 보호자(socialCaregiver, KAKAO) 가입
-		SignupInfo owner = signupAndGetInfo("p08_qa_owner@phillog.com", "김소유");
-		SignupInfo caregiver = signupAndGetInfo("p08_qa_caregiver@phillog.com", "이보호자");
+		SignupInfo owner = signupAndGetInfo("p08_qa_owner@yakieum.com", "김소유");
+		SignupInfo caregiver = signupAndGetInfo("p08_qa_caregiver@yakieum.com", "이보호자");
 
 		when(kakaoOAuth2Client.fetchUserProfile(eq("kakao-p08-qa-code-1"), any()))
 				.thenReturn(new OAuth2UserProfile(
@@ -260,7 +260,7 @@ class Phase08AccountLifecycleBatchIntakeAlertIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "p08_qa_caregiver@phillog.com",
+								  "email": "p08_qa_caregiver@yakieum.com",
 								  "password": "Password123!"
 								}
 								"""))
@@ -271,7 +271,7 @@ class Phase08AccountLifecycleBatchIntakeAlertIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
 								{
-								  "email": "p08_qa_caregiver@phillog.com",
+								  "email": "p08_qa_caregiver@yakieum.com",
 								  "password": "UpdatedPassword789!"
 								}
 								"""))
@@ -445,7 +445,7 @@ class Phase08AccountLifecycleBatchIntakeAlertIntegrationTest {
 				.andExpect(jsonPath("$.data.length()").value(0));
 
 		// 7. 탈퇴한 동일 이메일(LOCAL) 및 동일 소셜 식별자(KAKAO)로 재가입 시 Unique 충돌 없이 신규 가입 성공 검증
-		SignupInfo caregiverResignup = signupAndGetInfo("p08_qa_caregiver@phillog.com", "이보호자_재가입");
+		SignupInfo caregiverResignup = signupAndGetInfo("p08_qa_caregiver@yakieum.com", "이보호자_재가입");
 		assertThat(caregiverResignup.userId()).isNotEqualTo(caregiver.userId());
 		assertThat(caregiverResignup.selfProfileId()).isNotEqualTo(caregiver.selfProfileId());
 
@@ -473,11 +473,11 @@ class Phase08AccountLifecycleBatchIntakeAlertIntegrationTest {
 	@Test
 	@DisplayName("시나리오 2: 일괄 복약 체크(batch-status) 1~30건 경계·중복 제거·혼합 상태 멱등 건너뜀·수량 차감/복원·타 프로필/미존재 404 전체 롤백·RBAC E2E 검증")
 	void scenario2BatchIntakeStatusBoundariesIdempotencyQuantityRollbackAndRbacE2E() throws Exception {
-		SignupInfo owner = signupAndGetInfo("p08_qa_batch_owner@phillog.com", "김일괄소유");
-		SignupInfo editor = signupAndGetInfo("p08_qa_batch_editor@phillog.com", "이일괄편집");
-		SignupInfo viewer = signupAndGetInfo("p08_qa_batch_viewer@phillog.com", "박일괄열람");
-		SignupInfo revoked = signupAndGetInfo("p08_qa_batch_revoked@phillog.com", "최회수보호자");
-		SignupInfo stranger = signupAndGetInfo("p08_qa_batch_stranger@phillog.com", "정제삼자");
+		SignupInfo owner = signupAndGetInfo("p08_qa_batch_owner@yakieum.com", "김일괄소유");
+		SignupInfo editor = signupAndGetInfo("p08_qa_batch_editor@yakieum.com", "이일괄편집");
+		SignupInfo viewer = signupAndGetInfo("p08_qa_batch_viewer@yakieum.com", "박일괄열람");
+		SignupInfo revoked = signupAndGetInfo("p08_qa_batch_revoked@yakieum.com", "최회수보호자");
+		SignupInfo stranger = signupAndGetInfo("p08_qa_batch_stranger@yakieum.com", "정제삼자");
 
 		Long motherProfileId = createSubProfile(owner.accessToken(), "어머니", "PARENT");
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}", motherProfileId)
@@ -771,12 +771,12 @@ class Phase08AccountLifecycleBatchIntakeAlertIntegrationTest {
 	@Test
 	@DisplayName("시나리오 3: CAREGIVER_TAKEN_ALERT 수신자 정밀 필터링(본인·수신거부·미수락·회수 제외) 및 공통그룹/이종그룹/미분류 페이로드·무전이 미발송 E2E 검증")
 	void scenario3CaregiverTakenAlertRecipientFilteringAndPayloadFormattingE2E() throws Exception {
-		SignupInfo owner = signupAndGetInfo("p08_qa_alert_owner@phillog.com", "김본인소유");
-		SignupInfo editorOn = signupAndGetInfo("p08_qa_alert_editor_on@phillog.com", "이편집수신");
-		SignupInfo viewerOn = signupAndGetInfo("p08_qa_alert_viewer_on@phillog.com", "박열람수신");
-		SignupInfo viewerOff = signupAndGetInfo("p08_qa_alert_viewer_off@phillog.com", "최열람거부");
-		SignupInfo revokedUser = signupAndGetInfo("p08_qa_alert_revoked@phillog.com", "정회수제외");
-		SignupInfo pendingUser = signupAndGetInfo("p08_qa_alert_pending@phillog.com", "한미수락제외");
+		SignupInfo owner = signupAndGetInfo("p08_qa_alert_owner@yakieum.com", "김본인소유");
+		SignupInfo editorOn = signupAndGetInfo("p08_qa_alert_editor_on@yakieum.com", "이편집수신");
+		SignupInfo viewerOn = signupAndGetInfo("p08_qa_alert_viewer_on@yakieum.com", "박열람수신");
+		SignupInfo viewerOff = signupAndGetInfo("p08_qa_alert_viewer_off@yakieum.com", "최열람거부");
+		SignupInfo revokedUser = signupAndGetInfo("p08_qa_alert_revoked@yakieum.com", "정회수제외");
+		SignupInfo pendingUser = signupAndGetInfo("p08_qa_alert_pending@yakieum.com", "한미수락제외");
 
 		Long motherProfileId = createSubProfile(owner.accessToken(), "어머니", "PARENT");
 		inviteAndAccept(owner.accessToken(), editorOn.accessToken(), motherProfileId, "CAREGIVER_EDITOR", true);

@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 처방전·약봉투 OCR 멀티 프로바이더(mock | gemini | openai | custom) 연동 프로퍼티 (SRS.md 5.14절).
  */
-@ConfigurationProperties(prefix = "phillog.ocr")
+@ConfigurationProperties(prefix = "yakieum.ocr")
 public record PrescriptionOcrProperties(
 		String provider,
 		Boolean enabled,

@@ -157,7 +157,7 @@ class Phase09NotificationPreferenceHistoryIntegrationTest {
 	@Test
 	@DisplayName("알림 세부 설정 조회·수정, 자정 경계 방해 금지 Web Push 억제 + 인앱 이력 적재, 유형 토글 차단을 통합 검증한다")
 	void preferencesQuietHoursAndTypeToggleFlow() throws Exception {
-		AuthSession owner = signup("p09-owner@phillog.com", "Password123!", "홍길동");
+		AuthSession owner = signup("p09-owner@yakieum.com", "Password123!", "홍길동");
 		Long profileId = profileRepository.findByOwnerUserIdOrderByIdAsc(owner.userId()).getFirst().getId();
 
 		// 1. 기본 설정 조회
@@ -300,8 +300,8 @@ class Phase09NotificationPreferenceHistoryIntegrationTest {
 	@Test
 	@DisplayName("인앱 알림 읽음(단건 멱등·타인 404·전체 일괄), 30일 경과 정리 및 회원탈퇴 연쇄 삭제를 통합 검증한다")
 	void historyReadCleanupAndWithdrawCascade() throws Exception {
-		AuthSession owner = signup("p09-inbox@phillog.com", "Password123!", "수신자");
-		AuthSession other = signup("p09-other@phillog.com", "Password123!", "타인");
+		AuthSession owner = signup("p09-inbox@yakieum.com", "Password123!", "수신자");
+		AuthSession other = signup("p09-other@yakieum.com", "Password123!", "타인");
 		User ownerEntity = userRepository.findById(owner.userId()).orElseThrow();
 
 		NotificationLog log1 = notificationLogRepository.save(NotificationLog.builder()

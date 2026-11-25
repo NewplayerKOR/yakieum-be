@@ -1,6 +1,6 @@
 spring:
   application:
-    name: phill-log-back
+    name: yakieum-back
   config:
     import:
       - optional:file:.env[.properties]
@@ -17,9 +17,9 @@ spring:
       max-file-size: 12MB
       max-request-size: 15MB
   datasource:
-    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:phillog}}
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:yakieum}}
     driver-class-name: org.postgresql.Driver
-    username: ${DB_USERNAME:phillog_user}
+    username: ${DB_USERNAME:yakieum_user}
     password: ${DB_PASSWORD:change_me_local_db_password}
     hikari:
       maximum-pool-size: ${DB_POOL_MAX_SIZE:5}
@@ -132,10 +132,10 @@ web-push:
     enabled: ${VAPID_ENABLED:false}
     public-key: ${VAPID_PUBLIC_KEY:}
     private-key: ${VAPID_PRIVATE_KEY:}
-    subject: ${VAPID_SUBJECT:mailto:admin@phillog.com}
+    subject: ${VAPID_SUBJECT:mailto:admin@yakieum.com}
     ttl-seconds: ${VAPID_TTL_SECONDS:3600}
 
-phillog:
+yakieum:
   scheduling:
     enabled: ${SCHEDULING_ENABLED:true}
   cors:
@@ -160,7 +160,7 @@ phillog:
     mail-enabled: ${PASSWORD_RESET_MAIL_ENABLED:false}
     token-ttl-minutes: ${PASSWORD_RESET_TOKEN_TTL_MINUTES:15}
     reset-url-base: ${PASSWORD_RESET_URL_BASE:http://localhost:3000/auth/password-reset}
-    mail-from: ${PASSWORD_RESET_MAIL_FROM:no-reply@phillog.com}
+    mail-from: ${PASSWORD_RESET_MAIL_FROM:no-reply@yakieum.com}
   ocr:
     provider: ${OCR_PROVIDER:}
     enabled: ${OCR_ENABLED:false}
@@ -205,7 +205,7 @@ spring:
     activate:
       on-profile: test
   datasource:
-    url: jdbc:h2:mem:phillog_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:mem:yakieum_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     driver-class-name: org.h2.Driver
     username: sa
     password:
@@ -229,7 +229,7 @@ management:
     redis:
       enabled: false
 
-phillog:
+yakieum:
   scheduling:
     enabled: false
 

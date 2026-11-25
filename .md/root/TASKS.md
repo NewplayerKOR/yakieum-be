@@ -21,15 +21,6 @@
 
 ## 2. Backlog (대기 중인 작업)
 
-### [DEV]
-
-- [ ] `TASK-P16-DEV-02` `약이음 (yakieum)` Tier 3 리브랜딩 (2) — 설정·Docker·프로퍼티/메트릭(`yakieum.*`)·대외 노출 문자열(`yakieum-back`, `YI-`, `yakieum-intake-`, 메일·OAuth2) 일괄 전환
-  - **Phase**: Phase 16 | **담당**: DEV | **우선순위**: P1
-  - **목표**: `SRS.md` v2.0.0(`5.17`절) 및 `API_SPEC.md` v2.0.0 기준에 따라 `docker-compose.yml`, `.env.example`, `.env.prod.example`, `application.yaml`(main/test), `@ConfigurationProperties`/`@ConditionalOnProperty` 9종(`phillog.*` → `yakieum.*`), `DrugSyncOrchestrator` 메트릭 4종(`yakieum.*`), `HealthController`(`yakieum-back`), `IntakeExportController`(`yakieum-intake-...`), `ProfileShareService`(`YI-`), `GoogleOAuth2Client`/`KakaoOAuth2Client`(`"약이음 사용자"`), `SmtpPasswordResetMailSender`(`"[약이음] 비밀번호 재설정 안내"` / `약이음(yakieum)`) 및 관련 테스트 기대값을 일괄 전환한다.
-  - **완료 기준 (DoD)**:
-    - `src/`, `build.gradle.kts`, `settings.gradle.kts`, `docker-compose.yml`, `.env.example`, `Dockerfile` 내 잔존 `phillog`/`phill-log`/`필로그` 0건(운영 Cloud Run/도메인 전환 시점 연동이 필요한 `.github/workflows/deploy-cloudrun.yml`·`DEPLOYMENT_GUIDE.md`는 별도 주석 또는 동기화 확인).
-    - `.\gradlew.bat clean check jacocoTestReport --no-daemon` 전체 84+ 클래스 / 366+ 테스트 100% 통과(Checkstyle 0건).
-
 ### [QA / DevOps]
 
 - [ ] `TASK-P16-QA-01` Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩 잔존 키워드 전수 감사, 전체 회귀 및 `yakieum` DB 실서버 스모크 검증
@@ -49,6 +40,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P16-DEV-02` `약이음 (yakieum)` Tier 3 리브랜딩 (2) — 설정·Docker·프로퍼티/메트릭(`yakieum.*`)·대외 노출 문자열(`yakieum-back`, `YI-`, `yakieum-intake-`, 메일·OAuth2) 일괄 전환 (완료일: 2026-11-25)
+  - 핵심 결과: `docker-compose.yml`, `.env.example`, `.env.prod.example`, `.github/workflows/{ci,deploy-cloudrun}.yml`(`yakieum`/`yakieum-back`), `DEPLOYMENT_GUIDE.md`, `application.yaml`(main/test), `V1__init.sql`, Spring 프로퍼티·조건 빈 10종(`yakieum.*`), 메트릭 4종(`yakieum.*`), 대외 노출 문자열(`yakieum-back`, `YI-`, `yakieum-intake-`, `"약이음 사용자"`, `"[약이음] 비밀번호 재설정 안내"`) 및 56개 테스트 파일 전면 전환(`OAuth2ClientTest` 폴백·`SmtpPasswordResetMailSenderTest` 추가)을 완료함.
+  - 검증 범위: 전수 감사 잔존 구 브랜드 **0건**, Gradle Checkstyle(`main`/`test` 0건)·JUnit **85개 클래스 / 370개 테스트 100% 통과**·JaCoCo Line `90.77%`·변경 90개 파일 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 검증 완료.
+  - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
+
 - [x] `TASK-P16-DEV-01` `약이음 (yakieum)` Tier 3 리브랜딩 (1) — Java 루트 패키지 `com.phillog` → `com.yakieum` 346개 파일 전면 이전 및 빌드/메인 클래스 정비 (완료일: 2026-11-25)
   - 핵심 결과: `build.gradle.kts`(`group = "com.yakieum"`)·`settings.gradle.kts`(`rootProject.name = "yakieum-back"`) 전환, `src/main/java`(262개)·`src/test/java`(84개) 총 346개 Java 파일 `com.yakieum` 전면 이전(JPQL FQN 5곳 포함), `YakieumBackApplication`/`YakieumBackApplicationTests` 개명, 구 `com/phillog` 디렉터리 완전 제거 및 `Dockerfile` `bootJar`(`yakieum-back-0.0.1-SNAPSHOT.jar`, `Start-Class: com.yakieum.YakieumBackApplication`) 호환 확인을 완료함.
   - 검증 범위: Gradle 컴파일·Checkstyle(`main`/`test` 0건)·JUnit **84개 클래스 / 366개 테스트 100% 통과**·JaCoCo Line `90.41%`·`bootJar` 매니페스트 및 348개 파일 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 검증 완료.
@@ -67,11 +63,6 @@
 - [x] `TASK-P15-OPS-01` GCP Cloud Run · Neon · Upstash · DNS(`ttagyulab.com`) · Vercel 수동 인프라 구축 상세 가이드 작성 (완료일: 2026-11-24)
   - 핵심 결과: 사용자가 직접 콘솔에 접속해 월 $0~$1 수준의 포트폴리오 운영 인프라를 구축할 수 있도록 `.md/docs/DEPLOYMENT_GUIDE.md`(Step 1~10: Neon DB, Upstash TLS Redis, GCP 예산 경보·Artifact Registry 정리 정책·Service Account, Cloud Run 서비스·환경변수, GitHub Secrets, `ttagyulab.com` DNS·SSL 매핑, OAuth2 Redirect URI, 낱알 카탈로그 초기 적재 및 검증 체크리스트)를 작성함.
   - 검증 범위: `.md/docs/DEPLOYMENT_GUIDE.md` UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
-  - 원문 링크: [TASKS_PHASE_15.md](archive/TASKS_PHASE_15.md)
-
-- [x] `TASK-P15-DEV-01` GCP Cloud Run · Neon PostgreSQL · Upstash Redis 호환 백엔드 설정 및 GitHub Actions CD 워크플로우 구축 (완료일: 2026-11-24)
-  - 핵심 결과: `application.yaml`(`PORT`, `forward-headers-strategy`, `DB_URL`, HikariCP 서버리스 풀 기본값, `REDIS_SSL_ENABLED`), `Dockerfile`(`PORT` 호환), `.env.prod.example`, `.github/workflows/deploy-cloudrun.yml`(테스트 -> Artifact Registry 푸시 -> Cloud Run 무중단 배포 -> `/api/health` 검증)을 구축함.
-  - 검증 범위: `.\gradlew.bat check jacocoTestReport --no-daemon`(전체 84개 클래스 / 366개 테스트 통과, Checkstyle 0건), `docker build` 멀티스테이지 이미지 빌드 성공 및 UTF-8 무결성 확인 완료.
   - 원문 링크: [TASKS_PHASE_15.md](archive/TASKS_PHASE_15.md)
 
 ---

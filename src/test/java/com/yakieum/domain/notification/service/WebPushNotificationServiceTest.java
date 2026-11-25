@@ -78,9 +78,9 @@ class WebPushNotificationServiceTest {
 	@Test
 	@DisplayName("Virtual Thread Executor를 사용해 다수 구독자에게 비동기 발송하고 GONE(410) 구독은 비활성화한다")
 	void sendToUsersAsyncUsesVirtualThreadsAndDeactivatesGoneSubscriptions() {
-		User user1 = User.builder().email("u1@phillog.com").name("사용자1").authProvider(AuthProvider.LOCAL).build();
+		User user1 = User.builder().email("u1@yakieum.com").name("사용자1").authProvider(AuthProvider.LOCAL).build();
 		ReflectionTestUtils.setField(user1, "id", 1L);
-		User user2 = User.builder().email("u2@phillog.com").name("사용자2").authProvider(AuthProvider.LOCAL).build();
+		User user2 = User.builder().email("u2@yakieum.com").name("사용자2").authProvider(AuthProvider.LOCAL).build();
 		ReflectionTestUtils.setField(user2, "id", 2L);
 
 		PushSubscription activeSub = PushSubscription.builder()
@@ -140,7 +140,7 @@ class WebPushNotificationServiceTest {
 	@Test
 	@DisplayName("활성 구독이 없어도 인앱 알림 이력은 적재하고 Web Push 발송기는 호출하지 않는다")
 	void sendToUsersAsyncRecordsHistoryAndReturnsEmptyWhenNoActiveSubscriptions() {
-		User user = User.builder().email("u1@phillog.com").name("사용자1").authProvider(AuthProvider.LOCAL).build();
+		User user = User.builder().email("u1@yakieum.com").name("사용자1").authProvider(AuthProvider.LOCAL).build();
 		ReflectionTestUtils.setField(user, "id", 1L);
 		WebPushPayload payload = new WebPushPayload(
 				"알림",
@@ -168,7 +168,7 @@ class WebPushNotificationServiceTest {
 	@DisplayName("자정 경계 방해 금지 시간대(22:00~07:00)에는 Web Push를 억제하되 인앱 알림 이력은 정상 적재한다")
 	void sendToUserAsyncSuppressesWebPushDuringMidnightQuietHoursButRecordsHistory() {
 		User quietUser = User.builder()
-				.email("quiet@phillog.com")
+				.email("quiet@yakieum.com")
 				.name("방해금지회원")
 				.authProvider(AuthProvider.LOCAL)
 				.pushEnabled(true)
@@ -218,7 +218,7 @@ class WebPushNotificationServiceTest {
 	@DisplayName("유형별 수신 토글이 false인 사용자는 Web Push와 인앱 알림 이력 모두 발송·적재하지 않는다")
 	void sendToUserAsyncSkipsBothPushAndHistoryWhenNotificationTypeToggleDisabled() {
 		User mutedCaregiver = User.builder()
-				.email("muted@phillog.com")
+				.email("muted@yakieum.com")
 				.name("토글해제회원")
 				.authProvider(AuthProvider.LOCAL)
 				.pushEnabled(true)
@@ -247,7 +247,7 @@ class WebPushNotificationServiceTest {
 	@DisplayName("방해 금지 시간은 수신자의 User.timezone 기준 로컬 시각으로 주간 구간(13:00~15:00)을 판정한다")
 	void quietHoursEvaluatesUsingUserTimezoneForDaytimeWindow() {
 		User nyUser = User.builder()
-				.email("ny@phillog.com")
+				.email("ny@yakieum.com")
 				.name("뉴욕회원")
 				.authProvider(AuthProvider.LOCAL)
 				.pushEnabled(true)
