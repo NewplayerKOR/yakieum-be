@@ -23,13 +23,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P16-DEV-01` `약이음 (yakieum)` Tier 3 리브랜딩 (1) — Java 루트 패키지 `com.phillog` → `com.yakieum` 346개 파일 전면 이전 및 빌드/메인 클래스 정비
-  - **Phase**: Phase 16 | **담당**: DEV | **우선순위**: P1
-  - **목표**: `SRS.md` v2.0.0(`5.17`절) 기준에 따라 `build.gradle.kts`(`group = "com.yakieum"`), `settings.gradle.kts`(`rootProject.name = "yakieum-back"`), `src/main/java/com/phillog/**` → `src/main/java/com/yakieum/**`, `src/test/java/com/phillog/**` → `src/test/java/com/yakieum/**` 346개 Java 파일 패키지·import 전면 이전 및 `PhillLogBackApplication` → `YakieumBackApplication` 개명을 수행한다.
-  - **완료 기준 (DoD)**:
-    - `src/main/java/com/phillog` 및 `src/test/java/com/phillog` 디렉터리 완전 제거, `Dockerfile` JAR 경로 호환 확인.
-    - `.\gradlew.bat clean check --no-daemon` 전체 테스트 100% 통과(Checkstyle `main`/`test` 0건).
-
 - [ ] `TASK-P16-DEV-02` `약이음 (yakieum)` Tier 3 리브랜딩 (2) — 설정·Docker·프로퍼티/메트릭(`yakieum.*`)·대외 노출 문자열(`yakieum-back`, `YI-`, `yakieum-intake-`, 메일·OAuth2) 일괄 전환
   - **Phase**: Phase 16 | **담당**: DEV | **우선순위**: P1
   - **목표**: `SRS.md` v2.0.0(`5.17`절) 및 `API_SPEC.md` v2.0.0 기준에 따라 `docker-compose.yml`, `.env.example`, `.env.prod.example`, `application.yaml`(main/test), `@ConfigurationProperties`/`@ConditionalOnProperty` 9종(`phillog.*` → `yakieum.*`), `DrugSyncOrchestrator` 메트릭 4종(`yakieum.*`), `HealthController`(`yakieum-back`), `IntakeExportController`(`yakieum-intake-...`), `ProfileShareService`(`YI-`), `GoogleOAuth2Client`/`KakaoOAuth2Client`(`"약이음 사용자"`), `SmtpPasswordResetMailSender`(`"[약이음] 비밀번호 재설정 안내"` / `약이음(yakieum)`) 및 관련 테스트 기대값을 일괄 전환한다.
@@ -56,6 +49,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P16-DEV-01` `약이음 (yakieum)` Tier 3 리브랜딩 (1) — Java 루트 패키지 `com.phillog` → `com.yakieum` 346개 파일 전면 이전 및 빌드/메인 클래스 정비 (완료일: 2026-11-25)
+  - 핵심 결과: `build.gradle.kts`(`group = "com.yakieum"`)·`settings.gradle.kts`(`rootProject.name = "yakieum-back"`) 전환, `src/main/java`(262개)·`src/test/java`(84개) 총 346개 Java 파일 `com.yakieum` 전면 이전(JPQL FQN 5곳 포함), `YakieumBackApplication`/`YakieumBackApplicationTests` 개명, 구 `com/phillog` 디렉터리 완전 제거 및 `Dockerfile` `bootJar`(`yakieum-back-0.0.1-SNAPSHOT.jar`, `Start-Class: com.yakieum.YakieumBackApplication`) 호환 확인을 완료함.
+  - 검증 범위: Gradle 컴파일·Checkstyle(`main`/`test` 0건)·JUnit **84개 클래스 / 366개 테스트 100% 통과**·JaCoCo Line `90.41%`·`bootJar` 매니페스트 및 348개 파일 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 검증 완료.
+  - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
+
 - [x] `TASK-P16-PM-01` Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩 `SRS.md`/`API_SPEC.md` v2.0.0 개정, WBS 할당 및 프론트엔드 문서 동기화 (완료일: 2026-11-25)
   - 핵심 결과: `main`을 `origin/main`(`b2f00dc`, Phase 14~15 반영 완료)으로 최신 동기화하고, 신규 브랜드 `약이음 (yakieum)` Tier 3 전면 리브랜딩 매핑(`com.yakieum`, `YakieumBackApplication`, `yakieum-back`, `yakieum.*`, Docker/DB `yakieum`, 초대코드 `YI-XXXX-XXXX`, 내보내기 `yakieum-intake-...`, 메일·OAuth2 기본 닉네임)을 `SRS.md`/`API_SPEC.md` v2.0.0에 확정 반영한 뒤 Phase 16 WBS 4건(`DEV-01`~`DEV-02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
   - 검증 범위: 수정 문서 8종 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_16.md` 보관·`Recent Completions` 5건 제한(`OPEN_BACKLOG=4`) 및 `src/main/` 무변경 확인 완료.
@@ -75,11 +73,6 @@
   - 핵심 결과: `application.yaml`(`PORT`, `forward-headers-strategy`, `DB_URL`, HikariCP 서버리스 풀 기본값, `REDIS_SSL_ENABLED`), `Dockerfile`(`PORT` 호환), `.env.prod.example`, `.github/workflows/deploy-cloudrun.yml`(테스트 -> Artifact Registry 푸시 -> Cloud Run 무중단 배포 -> `/api/health` 검증)을 구축함.
   - 검증 범위: `.\gradlew.bat check jacocoTestReport --no-daemon`(전체 84개 클래스 / 366개 테스트 통과, Checkstyle 0건), `docker build` 멀티스테이지 이미지 빌드 성공 및 UTF-8 무결성 확인 완료.
   - 원문 링크: [TASKS_PHASE_15.md](archive/TASKS_PHASE_15.md)
-
-- [x] `TASK-P14-PM-01` Phase 14 식약처 낱알식별 로컬 카탈로그 아키텍처 최종 검수, `SRS.md`/`API_SPEC.md`/`README.md`/`FEATURES.md` 반영 및 프론트엔드 문서 동기화 (완료일: 2026-11-24)
-  - 핵심 결과: Phase 14 식약처 `MdcinGrnIdntfcInfoService03` 로컬 카탈로그 동기화·SQL 검색 전환 및 Flyway `V5` 구현 정합성을 최종 검수하고, `SRS.md`/`API_SPEC.md` v1.10.0(`5.16`절·`14.1`절)·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_14.md` 및 `front/.md/docs/*` 3종을 최종 완료 상태로 동기화함.
-  - 검증 범위: `.\gradlew.bat check --no-daemon` 재실행(`84개 클래스 / 366개 테스트 통과`, Checkstyle 0건), 수정 문서 9종 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`OPEN_BACKLOG=0`·`RECENT=5`·`src/main/` 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_14.md](archive/TASKS_PHASE_14.md)
 
 ---
 
