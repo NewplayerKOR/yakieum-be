@@ -20,6 +20,7 @@ import com.yakieum.domain.user.entity.User;
 import com.yakieum.domain.user.repository.UserRepository;
 import com.yakieum.global.error.BusinessException;
 import com.yakieum.global.error.ErrorCode;
+import com.yakieum.global.storage.StorageObjectDeleteEvent;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -161,11 +162,16 @@ public class ProfileService {
 			throw new BusinessException(ErrorCode.PROFILE_SELF_DELETE_FORBIDDEN);
 		}
 
+		String imageKeyToDelete = profile.getProfileImageKey();
+
 		intakeLogRepository.deleteByProfileId(profileId);
 		intakeScheduleRepository.deleteByProfileId(profileId);
 		medicationRepository.deleteByProfileId(profileId);
 		profileShareRepository.deleteByProfileId(profileId);
 		profileRepository.delete(profile);
+		if (imageKeyToDelete != null && !imageKeyToDelete.isBlank() && applicationEventPublisher != null) {
+			applicationEventPublisher.publishEvent(StorageObjectDeleteEvent.ofSingle(imageKeyToDelete));
+		}
 		publishDueCacheInvalidation("profile-delete");
 	}
 

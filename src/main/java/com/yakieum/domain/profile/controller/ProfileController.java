@@ -4,6 +4,7 @@ import com.yakieum.domain.profile.dto.ProfileCreateRequest;
 import com.yakieum.domain.profile.dto.ProfileDetailResponse;
 import com.yakieum.domain.profile.dto.ProfileSummaryResponse;
 import com.yakieum.domain.profile.dto.ProfileUpdateRequest;
+import com.yakieum.domain.profile.service.ProfileImageService;
 import com.yakieum.domain.profile.service.ProfileService;
 import com.yakieum.global.common.ApiResponse;
 import com.yakieum.global.security.CustomUserPrincipal;
@@ -11,6 +12,7 @@ import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,10 +22,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 다중 복용 대상자 프로필(Profile) CRUD 및 생활 시간대 슬롯 설정 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 5.1~5.3절).
+ * 다중 복용 대상자 프로필(Profile) CRUD, 생활 시간대 슬롯 설정 및 프로필 아바타 이미지 관리 컨트롤러 (API_SPEC.md 5.1~5.3, 5.7절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles")
@@ -31,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProfileController {
 
 	private final ProfileService profileService;
+	private final ProfileImageService profileImageService;
 
 	/**
 	 * 복용 대상자 프로필 생성 (POST /api/v1/profiles).
@@ -95,5 +100,37 @@ public class ProfileController {
 	) {
 		profileService.deleteProfile(principal.userId(), profileId);
 		return ResponseEntity.ok(ApiResponse.ok("프로필이 삭제되었습니다.", null));
+	}
+
+	/**
+	 * 프로필 아바타 이미지 업로드·교체 (POST /api/v1/profiles/{profileId}/image).
+	 */
+	@PostMapping(value = "/{profileId}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	public ResponseEntity<ApiResponse<ProfileDetailResponse>> uploadProfileImage(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId,
+			@RequestPart(value = "file", required = false) MultipartFile file
+	) {
+		ProfileDetailResponse response = profileImageService.uploadProfileImage(
+				principal.userId(),
+				profileId,
+				file
+		);
+		return ResponseEntity.ok(ApiResponse.ok("프로필 이미지가 업로드되었습니다.", response));
+	}
+
+	/**
+	 * 프로필 아바타 이미지 삭제 (DELETE /api/v1/profiles/{profileId}/image).
+	 */
+	@DeleteMapping("/{profileId}/image")
+	public ResponseEntity<ApiResponse<ProfileDetailResponse>> deleteProfileImage(
+			@AuthenticationPrincipal CustomUserPrincipal principal,
+			@PathVariable Long profileId
+	) {
+		ProfileDetailResponse response = profileImageService.deleteProfileImage(
+				principal.userId(),
+				profileId
+		);
+		return ResponseEntity.ok(ApiResponse.ok("프로필 이미지가 삭제되었습니다.", response));
 	}
 }

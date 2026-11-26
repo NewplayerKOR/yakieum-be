@@ -6,6 +6,8 @@
 - **프론트엔드**: `https://yakieum.ttagyulab.com` (Vercel)
 - **데이터베이스**: Neon PostgreSQL (무료 티어 · 0.5GB · `pg_trgm` 지원)
 - **캐시/토큰 저장소**: Upstash Redis (무료 티어 · 월 50만 커맨드 · TLS)
+- **오브젝트 스토리지**: Cloudflare R2 (무료 티어 · 월 10GB · Egress `$0` · 커스텀 도메인 `https://media.ttagyulab.com`)
+- **트랜잭션 메일**: Resend SMTP (무료 티어 · 월 3,000통 / 일 100통 · `ttagyulab.com` SPF/DKIM 인증, Brevo·Gmail 호환)
 - **자동 배포(CD)**: GitHub Actions (`.github/workflows/deploy-cloudrun.yml`) -> GCP Artifact Registry -> Cloud Run
 
 ---
@@ -23,6 +25,8 @@
 9. **식약처 낱알 카탈로그(약 25,500건) Neon DB 최초 1회 적재 및 최종 검증**
 10. **배포 완료 후 최종 검증 체크리스트**
 11. **서버리스 복약 알림 스케줄러 구성 (GCP Cloud Scheduler 무료 3 Job + Redis Smart Gate)**
+12. **비밀번호 재설정 운영 SMTP 구성 (Resend + Cloudflare DNS, Brevo/Gmail 호환)**
+13. **프로필 이미지 오브젝트 스토리지 구성 (Cloudflare R2 + 커스텀 도메인 `media.ttagyulab.com`)**
 
 ---
 
@@ -161,6 +165,10 @@ GitHub Actions가 이미지를 배포하기 전에, Cloud Run 서비스 껍데�
      | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 값 |
      | `GOOGLE_REDIRECT_URI` | `https://yakieum.ttagyulab.com/auth/callback/google` |
      | `PASSWORD_RESET_URL_BASE` | `https://yakieum.ttagyulab.com/reset-password` |
+     | `PASSWORD_RESET_MAIL_ENABLED` / `PASSWORD_RESET_MAIL_FROM` / `PASSWORD_RESET_MAIL_FROM_NAME` | 운영 SMTP 실발송 시 `true` / `no-reply@ttagyulab.com` / `약이음` (Step 12 참고) |
+     | `SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` / `SPRING_MAIL_USERNAME` / `SPRING_MAIL_PASSWORD` | Resend 기준 `smtp.resend.com` / `587` / `resend` / Resend API Key (Step 12 참고) |
+     | `STORAGE_R2_ENABLED` / `STORAGE_R2_ACCOUNT_ID` / `STORAGE_R2_ACCESS_KEY_ID` / `STORAGE_R2_SECRET_ACCESS_KEY` | Cloudflare R2 실연동 시 `true` 및 R2 API 토큰 자격증명 (Step 13 참고) |
+     | `STORAGE_R2_BUCKET` / `STORAGE_R2_PUBLIC_BASE_URL` | `yakieum-media` / `https://media.ttagyulab.com` (Step 13 참고) |
      | `OCR_PROVIDER` / `OCR_API_KEY` | `gemini` 및 Gemini API 키 (미사용 시 `mock`) |
    - **팁 (Secret Manager 1개 파일로 간편 관리 — 추천)**:
      - `.env.prod` 파일 전체를 GCP **Secret Manager**의 단일 시크릿(예: `yakieum-secrets-key`)으로 저장한 뒤, Cloud Run 콘솔에서 **환경 변수로 참조하지 말고** 반드시 **볼륨으로 마운트(Mount as volume)** 하세요:
@@ -312,3 +320,133 @@ GCP Cloud Scheduler는 결제 계정당 **월 3개 Job까지 영구 무료**입�
    - 2회차: `"skipped": true`, `"lockAcquired": false` 반환 및 즉시 응답(DB 미접속) 확인.
 3. **실단말 Web Push 진단 (`POST /api/v1/notifications/test`)**:
    - `https://yakieum.ttagyulab.com` 로그인 및 알림 구독 허용 상태에서 `POST https://yakieum-api.ttagyulab.com/api/v1/notifications/test`(`Authorization: Bearer <ACCESS_TOKEN>`)를 호출해 `"vapidEnabled": true`, `"sentCount" >= 1`, `"failedCount": 0` 응답과 실제 기기 푸시 수신(`[약이음] 알림 테스트`)을 확인합니다. (분당 5회 초과 호출 시 `429 COMMON_TOO_MANY_REQUESTS` 확인)
+
+---
+
+## Step 12. 비밀번호 재설정 운영 SMTP 구성 (Resend + Cloudflare DNS, Brevo/Gmail 호환)
+
+운영 환경에서 `POST /api/v1/auth/password-reset/request` 호출 시 실제 이메일(UTF-8 HTML + Plain-Text 멀티파트, 표시명 `약이음 <no-reply@ttagyulab.com>`)을 발송하려면 트랜잭션 SMTP 제공자를 연결합니다. `yakieum-back`은 표준 `spring.mail.*` 프로퍼티만 사용하므로 **Resend(권장)** 외에도 **Brevo** 또는 **Gmail 앱 비밀번호**로 환경변수만 교체해 즉시 전환할 수 있습니다.
+
+### 12-1. Resend 가입 및 도메인(`ttagyulab.com`) SPF/DKIM 인증 (무료 월 3,000통 · 일 100통)
+1. [https://resend.com](https://resend.com) 접속 후 무료 계정으로 로그인합니다.
+2. 좌측 메뉴 -> **Domains** -> **Add Domain**:
+   - **Domain**: `ttagyulab.com`
+   - **Region**: `Tokyo (ap-northeast-1)` (Cloud Run 리전과 동일)
+3. Resend가 안내하는 DNS 레코드(보통 **DKIM `TXT` 1개**, **SPF `TXT`/`MX` 2개**; Cloudflare DNS 자동 연결 지원)를 `ttagyulab.com` Cloudflare DNS에 추가합니다.
+   - **중요**: 메일 인증 레코드는 반드시 **DNS only(회색 구름)** 상태로 유지합니다.
+   - 필요 시 발신 도메인 신뢰도 향상을 위해 `_dmarc.ttagyulab.com` `TXT` 레코드(`v=DMARC1; p=none;`)를 함께 추가합니다.
+4. Resend 대시보드에서 **Verify DNS Records** 클릭 -> 상태가 **Verified**로 변경될 때까지 확인합니다(보통 1~5분).
+5. 좌측 메뉴 -> **API Keys** -> **Create API Key**:
+   - **Name**: `yakieum-prod-smtp`
+   - **Permission**: `Sending access` (발송 전용 최소 권한)
+   - **Domain**: `ttagyulab.com`
+   - 발급된 API 키(`re_...` 형식)를 안전한 메모장에 복사합니다(**절대 Git 커밋 금지**).
+
+### 12-2. 제공자별 SMTP 환경변수 비교표 (코드 수정 없이 전환 가능)
+
+| 항목 | Resend (권장 · 월 3,000통 무료) | Brevo (일 300통 무료) | Gmail (임시 테스트용 · 일 500통) |
+| :--- | :--- | :--- | :--- |
+| `SPRING_MAIL_HOST` | `smtp.resend.com` | `smtp-relay.brevo.com` | `smtp.gmail.com` |
+| `SPRING_MAIL_PORT` | `587` | `587` | `587` |
+| `SPRING_MAIL_USERNAME` | `resend` (고정 문자열) | Brevo SMTP 로그인 이메일 | 본인 Gmail 주소 |
+| `SPRING_MAIL_PASSWORD` | Resend API Key | Brevo SMTP Key | Google 2단계 인증 앱 비밀번호 |
+| `PASSWORD_RESET_MAIL_FROM` | `no-reply@ttagyulab.com` | 인증된 발신 이메일 | 본인 Gmail 주소 |
+
+### 12-3. Cloud Run 비밀 볼륨(`/secrets/.env`) 반영 및 배포
+1. GCP Secret Manager `yakieum-secrets-key`의 새 버전에 아래 항목을 추가/갱신하고 Cloud Run 새 리비전을 배포합니다:
+   ```properties
+   PASSWORD_RESET_MAIL_ENABLED=true
+   PASSWORD_RESET_TOKEN_TTL_MINUTES=15
+   PASSWORD_RESET_URL_BASE=https://yakieum.ttagyulab.com/reset-password
+   PASSWORD_RESET_MAIL_FROM=no-reply@ttagyulab.com
+   PASSWORD_RESET_MAIL_FROM_NAME=약이음
+   SPRING_MAIL_HOST=smtp.resend.com
+   SPRING_MAIL_PORT=587
+   SPRING_MAIL_USERNAME=resend
+   SPRING_MAIL_PASSWORD=<Resend API Key>
+   SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH=true
+   SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE=true
+   SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED=true
+   SPRING_MAIL_SMTP_CONNECTION_TIMEOUT_MS=5000
+   SPRING_MAIL_SMTP_TIMEOUT_MS=5000
+   SPRING_MAIL_SMTP_WRITE_TIMEOUT_MS=5000
+   ```
+   - `application.yaml`은 `management.health.mail.enabled=false`를 기본값으로 유지하므로 SMTP 일시 지연 시에도 `/actuator/health` Liveness/Readiness가 불필요하게 `DOWN`으로 뒤집히지 않습니다.
+   - `PASSWORD_RESET_MAIL_ENABLED=true` 기동 시 `SPRING_MAIL_HOST` 또는 발신 주소가 누락되면 애플리케이션이 Fail-Fast(`IllegalStateException`)로 기동을 차단합니다.
+
+### 12-4. 운영 비밀번호 재설정 E2E 실발송 검증
+1. `https://yakieum.ttagyulab.com`에 가입된 `LOCAL` 테스트 계정으로 재설정 메일을 요청합니다:
+   ```powershell
+   curl.exe -i -X POST "https://yakieum-api.ttagyulab.com/api/v1/auth/password-reset/request" `
+     -H "Content-Type: application/json" `
+     -d '{"email":"<본인_테스트_이메일>"}'
+   ```
+2. `200 OK` 응답 및 실제 수신함(스팸함 포함)에서 발신자 `약이음 <no-reply@ttagyulab.com>`, 제목 `[약이음] 비밀번호 재설정 안내`, HTML 버튼 링크(`https://yakieum.ttagyulab.com/reset-password?token=...`) 도착을 확인합니다.
+3. 메일 링크를 클릭해 새 비밀번호를 확정한 뒤, 동일 토큰 재사용 시 `400 AUTH_PASSWORD_RESET_TOKEN_INVALID`가 반환되고 기존 세션이 즉시 무효화되는지 확인합니다.
+
+---
+
+## Step 13. 프로필 이미지 오브젝트 스토리지 구성 (Cloudflare R2 + 커스텀 도메인 `media.ttagyulab.com`)
+
+가족 프로필 아바타 사진(`POST`/`DELETE /api/v1/profiles/{profileId}/image`)은 **Cloudflare R2**(무료 티어 월 10GB · Class A 100만 회 · Class B 1,000만 회 · **Egress 송신료 `$0`**)에 저장하고, Cloudflare 커스텀 도메인(`https://media.ttagyulab.com`)을 통해 `Cache-Control: public, max-age=31536000, immutable` 정책으로 서빙합니다.
+
+### 13-1. Cloudflare R2 버킷 생성 및 커스텀 도메인 연결
+1. [https://dash.cloudflare.com](https://dash.cloudflare.com) 로그인 -> 좌측 메뉴 **R2 Object Storage** 선택.
+   - 최초 1회 결제 수단 등록을 요구할 수 있으나 무료 한도(10GB 저장, 월 100만 쓰기 / 1,000만 읽기, 무제한 무료 Egress) 내에서는 요금이 청구되지 않습니다.
+2. **Create bucket** 클릭:
+   - **Bucket name**: `yakieum-media`
+   - **Location**: **Asia-Pacific (APAC)** (또는 `Automatic`)
+   - **Default Storage Class**: `Standard`
+3. 생성된 `yakieum-media` 버킷 -> **Settings** 탭 -> **Public Access** -> **Custom Domains** -> **Connect Domain**:
+   - **Domain name**: `media.ttagyulab.com` 입력 후 **Continue** -> **Connect Domain**.
+   - `ttagyulab.com` DNS가 Cloudflare에 있으므로 R2 전용 DNS 레코드와 TLS 인증서가 자동 생성됩니다.
+   - **중요**: `r2.dev` 임시 공개 URL은 비활성화(Disable) 상태로 두고, 반드시 커스텀 도메인 `https://media.ttagyulab.com`만 공개 서빙 경로로 사용합니다.
+4. (선택) **CORS Policy**는 프론트엔드가 백엔드 API(`POST /api/v1/profiles/{profileId}/image`)를 통해 업로드하고 공개 이미지를 `<img src="https://media.ttagyulab.com/...">`로 로드하므로 필수 설정이 아니며, 향후 Canvas 픽셀 접근 등이 필요할 때만 `https://yakieum.ttagyulab.com` 허용 정책을 추가합니다.
+
+### 13-2. 버킷 최소 권한 R2 API 토큰 발급
+1. R2 대시보드 우측 **Account Details**에서 **Account ID**를 복사합니다(`STORAGE_R2_ACCOUNT_ID`).
+2. **Manage R2 API Tokens** -> **Create API Token**:
+   - **Token name**: `yakieum-media-rw`
+   - **Permissions**: **Object Read & Write** (버킷 삭제/관리 권한 불필요)
+   - **Specify bucket(s)**: **Apply to specific buckets only** -> **`yakieum-media`** 선택
+   - **TTL**: `Forever` (또는 원하는 만료 주기)
+3. 생성 직후 표시되는 2개 값을 안전한 메모장에 복사합니다(**1회만 표시되며 절대 Git 커밋 금지**):
+   - **Access Key ID** -> `STORAGE_R2_ACCESS_KEY_ID`
+   - **Secret Access Key** -> `STORAGE_R2_SECRET_ACCESS_KEY`
+
+### 13-3. Cloud Run 비밀 볼륨(`/secrets/.env`) 반영 및 Flyway `V6` 적용 확인
+1. GCP Secret Manager `yakieum-secrets-key`의 새 버전에 아래 항목을 추가/갱신합니다:
+   ```properties
+   STORAGE_R2_ENABLED=true
+   STORAGE_R2_ACCOUNT_ID=<Cloudflare Account ID>
+   STORAGE_R2_ACCESS_KEY_ID=<R2 Access Key ID>
+   STORAGE_R2_SECRET_ACCESS_KEY=<R2 Secret Access Key>
+   STORAGE_R2_BUCKET=yakieum-media
+   STORAGE_R2_PUBLIC_BASE_URL=https://media.ttagyulab.com
+   STORAGE_R2_CONNECT_TIMEOUT_MS=3000
+   STORAGE_R2_SOCKET_TIMEOUT_MS=10000
+   RATE_LIMIT_PROFILE_IMAGE_MAX_REQUESTS=10
+   RATE_LIMIT_PROFILE_IMAGE_WINDOW_SECONDS=60
+   ```
+2. 새 이미지 배포 시 Flyway가 `V6__phase18_profile_image.sql`(`profiles.profile_image_key`, `profiles.profile_image_url`)을 자동 적용하고, Cloud Run 로그에 `Cloudflare R2 오브젝트 스토리지 클라이언트를 초기화했습니다. bucket=yakieum-media, publicBaseUrl=https://media.ttagyulab.com` 메시지가 출력되는지 확인합니다.
+
+### 13-4. 운영 프로필 이미지 업로드·교체·삭제 실연동 검증
+1. **이미지 업로드 (`POST /api/v1/profiles/{profileId}/image`)**:
+   ```powershell
+   curl.exe -i -X POST "https://yakieum-api.ttagyulab.com/api/v1/profiles/<PROFILE_ID>/image" `
+     -H "Authorization: Bearer <ACCESS_TOKEN>" `
+     -F "file=@sample-avatar.jpg;type=image/jpeg"
+   ```
+   - `200 OK` 및 `data.profileImageUrl`이 `https://media.ttagyulab.com/profiles/<PROFILE_ID>/<UUID>.jpg` 형태로 반환되는지 확인합니다.
+2. **공개 CDN 서빙 및 캐시 헤더 확인**:
+   ```powershell
+   curl.exe -I "https://media.ttagyulab.com/profiles/<PROFILE_ID>/<UUID>.jpg"
+   ```
+   - `HTTP/2 200`, `content-type: image/jpeg`, `cache-control: public, max-age=31536000, immutable` 응답을 확인합니다.
+   - `GET /api/v1/profiles`, `GET /api/v1/profiles/<PROFILE_ID>`, `GET /api/v1/dashboard/today` 응답의 `profileImageUrl`에도 동일 URL이 반영되는지 확인합니다.
+3. **이미지 삭제 및 R2 정리 확인 (`DELETE /api/v1/profiles/{profileId}/image`)**:
+   ```powershell
+   curl.exe -i -X DELETE "https://yakieum-api.ttagyulab.com/api/v1/profiles/<PROFILE_ID>/image" `
+     -H "Authorization: Bearer <ACCESS_TOKEN>"
+   ```
+   - `200 OK`, `data.profileImageUrl: null` 응답 및 R2 버킷에서 해당 객체가 삭제되었는지 확인합니다.

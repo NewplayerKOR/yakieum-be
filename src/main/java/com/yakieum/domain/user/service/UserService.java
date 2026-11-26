@@ -21,6 +21,7 @@ import com.yakieum.domain.user.event.RefreshTokenRevokeEvent;
 import com.yakieum.domain.user.repository.UserRepository;
 import com.yakieum.global.error.BusinessException;
 import com.yakieum.global.error.ErrorCode;
+import com.yakieum.global.storage.StorageObjectDeleteEvent;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -112,6 +113,10 @@ public class UserService {
 		}
 
 		List<Profile> ownedProfiles = profileRepository.findByOwnerUserIdOrderByIdAsc(userId);
+		List<String> profileImageKeys = ownedProfiles.stream()
+				.map(Profile::getProfileImageKey)
+				.filter(key -> key != null && !key.isBlank())
+				.toList();
 
 		intakeLogRepository.clearCheckedByUserId(userId);
 		prnIntakeLogRepository.clearCheckedByUserId(userId);
@@ -134,6 +139,9 @@ public class UserService {
 		pushSubscriptionRepository.deleteByUserId(userId);
 		notificationLogRepository.deleteByRecipientUserId(userId);
 		userRepository.deleteById(userId);
+		if (!profileImageKeys.isEmpty()) {
+			applicationEventPublisher.publishEvent(StorageObjectDeleteEvent.ofAll(profileImageKeys));
+		}
 		applicationEventPublisher.publishEvent(new RefreshTokenRevokeEvent(userId));
 	}
 

@@ -37,9 +37,11 @@ class GlobalExceptionHandlerTest {
 	}
 
 	@Test
-	@DisplayName("ErrorCode 카탈로그에 API_SPEC.md 기준 33개 표준 에러 코드가 모두 정의되어 있다")
-	void errorCodeCatalogContainsAll33Codes() {
-		assertThat(ErrorCode.values()).hasSize(33);
+	@DisplayName("ErrorCode 카탈로그에 API_SPEC.md 기준 35개 표준 에러 코드가 모두 정의되어 있다")
+	void errorCodeCatalogContainsAll35Codes() {
+		assertThat(ErrorCode.values()).hasSize(35);
+		assertThat(ErrorCode.PROFILE_IMAGE_INVALID.getCode()).isEqualTo("PROFILE_IMAGE_INVALID");
+		assertThat(ErrorCode.STORAGE_UPLOAD_FAILED.getCode()).isEqualTo("STORAGE_UPLOAD_FAILED");
 	}
 
 	@Test
@@ -83,13 +85,19 @@ class GlobalExceptionHandlerTest {
 	}
 
 	@Test
-	@DisplayName("업로드 파일 크기 초과 시 400 Bad Request와 OCR_INVALID_IMAGE 코드를 반환한다")
+	@DisplayName("업로드 파일 크기 초과 시 경로에 따라 OCR_INVALID_IMAGE 또는 PROFILE_IMAGE_INVALID 코드를 반환한다")
 	void handleMaxUploadSizeExceeded() throws Exception {
 		mockMvc.perform(get("/test/upload-limit"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.success").value(false))
 				.andExpect(jsonPath("$.code").value(ErrorCode.OCR_INVALID_IMAGE.getCode()))
 				.andExpect(jsonPath("$.message").value(ErrorCode.OCR_INVALID_IMAGE.getMessage()));
+
+		mockMvc.perform(post("/api/v1/profiles/12/image"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.success").value(false))
+				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_IMAGE_INVALID.getCode()))
+				.andExpect(jsonPath("$.message").value(ErrorCode.PROFILE_IMAGE_INVALID.getMessage()));
 	}
 
 	@Test
@@ -118,6 +126,11 @@ class GlobalExceptionHandlerTest {
 		@GetMapping("/test/upload-limit")
 		public ApiResponse<Void> throwUploadLimitError() {
 			throw new MaxUploadSizeExceededException(10L * 1024L * 1024L);
+		}
+
+		@PostMapping("/api/v1/profiles/{profileId}/image")
+		public ApiResponse<Void> throwProfileImageUploadLimitError() {
+			throw new MaxUploadSizeExceededException(5L * 1024L * 1024L);
 		}
 
 		@GetMapping("/test/runtime-error")

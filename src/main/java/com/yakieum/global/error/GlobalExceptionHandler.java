@@ -2,6 +2,7 @@ package com.yakieum.global.error;
 
 import com.yakieum.global.common.ApiResponse;
 import com.yakieum.global.common.ApiResponse.FieldErrorDetail;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -71,14 +72,25 @@ public class GlobalExceptionHandler {
 	}
 
 	/**
-	 * 업로드 파일 크기 초과 예외를 OCR_INVALID_IMAGE 표준 에러로 처리한다.
+	 * 업로드 파일 크기 초과 예외를 요청 경로에 맞는 표준 이미지 오류(PROFILE_IMAGE_INVALID / OCR_INVALID_IMAGE)로 처리한다.
 	 */
 	@ExceptionHandler(MaxUploadSizeExceededException.class)
-	public ResponseEntity<ApiResponse<Void>> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex) {
+	public ResponseEntity<ApiResponse<Void>> handleMaxUploadSizeExceeded(
+			MaxUploadSizeExceededException ex,
+			HttpServletRequest request
+	) {
 		log.warn("Upload file size exceeded: {}", ex.getMessage());
+		String uri = request != null ? request.getRequestURI() : null;
+		ErrorCode errorCode = isProfileImagePath(uri)
+				? ErrorCode.PROFILE_IMAGE_INVALID
+				: ErrorCode.OCR_INVALID_IMAGE;
 		return ResponseEntity
-				.status(ErrorCode.OCR_INVALID_IMAGE.getStatus())
-				.body(ApiResponse.error(ErrorCode.OCR_INVALID_IMAGE));
+				.status(errorCode.getStatus())
+				.body(ApiResponse.error(errorCode));
+	}
+
+	private boolean isProfileImagePath(String uri) {
+		return uri != null && uri.startsWith("/api/v1/profiles/") && uri.endsWith("/image");
 	}
 
 	/**

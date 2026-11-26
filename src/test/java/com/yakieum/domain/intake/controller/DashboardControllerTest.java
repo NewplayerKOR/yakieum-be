@@ -72,6 +72,7 @@ class DashboardControllerTest {
 								10L,
 								"홍길동",
 								RelationshipType.SELF,
+								null,
 								ProfileRole.OWNER,
 								3,
 								2,
@@ -87,6 +88,7 @@ class DashboardControllerTest {
 								12L,
 								"어머니",
 								RelationshipType.PARENT,
+								"https://media.ttagyulab.com/profiles/12/avatar.jpg",
 								ProfileRole.CAREGIVER_EDITOR,
 								4,
 								1,
@@ -116,9 +118,12 @@ class DashboardControllerTest {
 				.andExpect(jsonPath("$.data.totalMissedCount").value(1))
 				.andExpect(jsonPath("$.data.unreadNotificationCount").value(2))
 				.andExpect(jsonPath("$.data.profiles[0].profileId").value(10))
+				.andExpect(jsonPath("$.data.profiles[0].profileImageUrl").value((Object) null))
 				.andExpect(jsonPath("$.data.profiles[0].accessRole").value("OWNER"))
 				.andExpect(jsonPath("$.data.profiles[0].adherenceRate").value(66.7))
 				.andExpect(jsonPath("$.data.profiles[1].profileId").value(12))
+				.andExpect(jsonPath("$.data.profiles[1].profileImageUrl")
+						.value("https://media.ttagyulab.com/profiles/12/avatar.jpg"))
 				.andExpect(jsonPath("$.data.profiles[1].accessRole").value("CAREGIVER_EDITOR"))
 				.andExpect(jsonPath("$.data.profiles[1].lowStockMedicationCount").value(1));
 	}

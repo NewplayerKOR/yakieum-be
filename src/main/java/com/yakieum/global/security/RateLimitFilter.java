@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
@@ -23,7 +24,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 핵심 인증(/api/v1/auth/login, /api/v1/auth/signup, /api/v1/auth/password-reset/request),
- * 의약품 검색(/api/v1/drugs/search) 및 테스트 알림(/api/v1/notifications/test) API에
+ * 의약품 검색(/api/v1/drugs/search), 테스트 알림(/api/v1/notifications/test) 및
+ * 프로필 아바타 업로드(/api/v1/profiles/{profileId}/image) API에
  * IP·계정별 Redis Rate Limiting(429 Too Many Requests)을 적용하는 서블릿 필터.
  */
 @Component
@@ -40,6 +42,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 	private static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/auth/password-reset/request";
 	private static final String DRUG_SEARCH_PATH = "/api/v1/drugs/search";
 	private static final String NOTIFICATION_TEST_PATH = "/api/v1/notifications/test";
+	private static final Pattern PROFILE_IMAGE_UPLOAD_PATH_PATTERN =
+			Pattern.compile("^/api/v1/profiles/[^/]+/image$");
 
 	private final RateLimitProperties rateLimitProperties;
 	private final ObjectProvider<RedisRateLimiter> redisRateLimiterProvider;
@@ -131,6 +135,17 @@ public class RateLimitFilter extends OncePerRequestFilter {
 					"rate-limit:notifications:test:" + subject,
 					rateLimitProperties.resolvedNotificationTestMaxRequests(),
 					rateLimitProperties.resolvedNotificationTestWindowSeconds()
+			);
+		}
+
+		if (HttpMethod.POST.matches(method)
+				&& path != null
+				&& PROFILE_IMAGE_UPLOAD_PATH_PATTERN.matcher(path).matches()) {
+			String subject = resolveAuthenticatedUserOrIp(request);
+			return new RateLimitRule(
+					"rate-limit:profiles:image:" + subject,
+					rateLimitProperties.resolvedProfileImageMaxRequests(),
+					rateLimitProperties.resolvedProfileImageWindowSeconds()
 			);
 		}
 

@@ -86,6 +86,12 @@ public class Profile extends BaseTimeEntity {
 	@Column(name = "missed_threshold_minutes", nullable = false)
 	private int missedThresholdMinutes = DEFAULT_MISSED_THRESHOLD_MINUTES;
 
+	@Column(name = "profile_image_key", length = 255)
+	private String profileImageKey;
+
+	@Column(name = "profile_image_url", length = 500)
+	private String profileImageUrl;
+
 	@Builder
 	public Profile(
 			User ownerUser,
@@ -166,5 +172,21 @@ public class Profile extends BaseTimeEntity {
 		if (missedThresholdMinutes != null) {
 			this.missedThresholdMinutes = missedThresholdMinutes;
 		}
+	}
+
+	/**
+	 * 프로필 아바타 이미지의 내부 R2 오브젝트 키와 공개 조회 URL을 갱신한다 (SRS.md 5.19절).
+	 */
+	public void updateProfileImage(String profileImageKey, String profileImageUrl) {
+		this.profileImageKey = profileImageKey;
+		this.profileImageUrl = profileImageUrl;
+	}
+
+	/**
+	 * 프로필 아바타 이미지를 초기화하여 기본 아바타 상태로 복원한다.
+	 */
+	public void clearProfileImage() {
+		this.profileImageKey = null;
+		this.profileImageUrl = null;
 	}
 }

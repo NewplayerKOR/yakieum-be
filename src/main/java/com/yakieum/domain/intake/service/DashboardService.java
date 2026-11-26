@@ -290,6 +290,7 @@ public class DashboardService {
 				profile.getId(),
 				profile.getName(),
 				profile.getRelationship(),
+				profile.getProfileImageUrl(),
 				accessRole,
 				totalCount,
 				takenCount,

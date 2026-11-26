@@ -54,6 +54,18 @@ spring:
       timeout: 1000ms
       ssl:
         enabled: ${REDIS_SSL_ENABLED:false}
+  mail:
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH:true}
+          connectiontimeout: ${SPRING_MAIL_SMTP_CONNECTION_TIMEOUT_MS:5000}
+          timeout: ${SPRING_MAIL_SMTP_TIMEOUT_MS:5000}
+          writetimeout: ${SPRING_MAIL_SMTP_WRITE_TIMEOUT_MS:5000}
+          starttls:
+            enable: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE:true}
+            required: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED:true}
 
 server:
   port: ${PORT:${SERVER_PORT:8080}}
@@ -70,6 +82,9 @@ management:
       probes:
         enabled: true
       show-details: ${ACTUATOR_HEALTH_SHOW_DETAILS:always}
+  health:
+    mail:
+      enabled: ${ACTUATOR_HEALTH_MAIL_ENABLED:false}
   metrics:
     tags:
       application: ${spring.application.name}
@@ -161,11 +176,14 @@ yakieum:
     password-reset-window-seconds: ${RATE_LIMIT_PASSWORD_RESET_WINDOW_SECONDS:60}
     notification-test-max-requests: ${RATE_LIMIT_NOTIFICATION_TEST_MAX_REQUESTS:5}
     notification-test-window-seconds: ${RATE_LIMIT_NOTIFICATION_TEST_WINDOW_SECONDS:60}
+    profile-image-max-requests: ${RATE_LIMIT_PROFILE_IMAGE_MAX_REQUESTS:10}
+    profile-image-window-seconds: ${RATE_LIMIT_PROFILE_IMAGE_WINDOW_SECONDS:60}
   password-reset:
     mail-enabled: ${PASSWORD_RESET_MAIL_ENABLED:false}
     token-ttl-minutes: ${PASSWORD_RESET_TOKEN_TTL_MINUTES:15}
-    reset-url-base: ${PASSWORD_RESET_URL_BASE:http://localhost:3000/auth/password-reset}
+    reset-url-base: ${PASSWORD_RESET_URL_BASE:http://localhost:5173/reset-password}
     mail-from: ${PASSWORD_RESET_MAIL_FROM:no-reply@yakieum.com}
+    mail-from-name: ${PASSWORD_RESET_MAIL_FROM_NAME:약이음}
   ocr:
     provider: ${OCR_PROVIDER:}
     enabled: ${OCR_ENABLED:false}
@@ -182,6 +200,17 @@ yakieum:
     swr:
       max-concurrency: ${DRUG_SWR_MAX_CONCURRENCY:8}
       shutdown-await-seconds: ${DRUG_SWR_SHUTDOWN_AWAIT_SECONDS:20}
+  storage:
+    r2:
+      enabled: ${STORAGE_R2_ENABLED:false}
+      account-id: ${STORAGE_R2_ACCOUNT_ID:}
+      endpoint: ${STORAGE_R2_ENDPOINT:}
+      access-key-id: ${STORAGE_R2_ACCESS_KEY_ID:}
+      secret-access-key: ${STORAGE_R2_SECRET_ACCESS_KEY:}
+      bucket: ${STORAGE_R2_BUCKET:yakieum-media}
+      public-base-url: ${STORAGE_R2_PUBLIC_BASE_URL:https://media.ttagyulab.com}
+      connect-timeout-ms: ${STORAGE_R2_CONNECT_TIMEOUT_MS:3000}
+      socket-timeout-ms: ${STORAGE_R2_SOCKET_TIMEOUT_MS:10000}
 
 ---
 spring:
