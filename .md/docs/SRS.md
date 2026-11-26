@@ -1,8 +1,8 @@
 # 약이음 (yakieum) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v2.0.0 (Phase 16 `약이음(yakieum)` Tier 3 전면 리브랜딩 구현·QA·최종 검수 완료)
+- **문서 버전**: v2.2.0 (Phase 17 서버리스 알림 파이프라인 정상화 + Phase 18 Mail Sender 운영 준비 · Cloudflare R2 프로필 이미지 업로드 명세 개정, 구현 예정)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-26)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P18-PM-01`
 - **대상 패키지 루트**: `com.yakieum` *(Phase 16 `TASK-P16-DEV-01`~`PM-02`에서 `com.phillog` → `com.yakieum` 전면 이전 및 검증 완료)*
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -118,6 +118,8 @@ erDiagram
         time dinner_slot_time
         time bedtime_slot_time
         int missed_threshold_minutes
+        varchar profile_image_key
+        varchar profile_image_url
         timestamptz created_at
         timestamptz updated_at
     }
@@ -803,6 +805,51 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - 운영 배포 정의(`.github/workflows/{ci,deploy-cloudrun}.yml`, `.env.prod.example`, `DEPLOYMENT_GUIDE.md`)도 `yakieum`/`yakieum-back`·`yakieum.ttagyulab.com`·`yakieum-api.ttagyulab.com` 기준으로 일괄 전환했으며, 실제 Cloud Run·Neon·DNS·OAuth2 Redirect URI 전환 시 프론트엔드와 동시 반영한다.
 3. **과거 완료 아카이브 보존 원칙**:
    - `archive/TASKS_PHASE_01.md`~`TASKS_PHASE_15.md`는 과거 완료 시점의 역사 기록이므로 원문을 유지하고, 현재 활성 명세(`SRS.md`, `API_SPEC.md`, `FEATURES.md`, `README.md`, `AGENTS.md`, `TASKS.md`, `REBRANDING_YAKIEUM_GUIDE.md`, `front/.md/docs/*`)만 `약이음 (yakieum)` 기준으로 현행화한다.
+
+### 5.18 서버리스 알림 파이프라인 정상화 · Redis Smart Gate · Web Push `AES128GCM` 표준화 규칙 (Phase 17 예정)
+1. **DB 스키마 무변경 및 월 $0 무료 티어 유지 원칙**:
+   - Phase 17은 신규 테이블이나 Flyway 마이그레이션 없이 기존 `intake_schedules`, `intake_logs`, `push_subscriptions`, `notification_logs`와 Upstash Redis를 활용해 구현한다.
+   - Cloud Run `yakieum-back`은 무료 티어(`--min-instances 0`, 요청 처리 중에만 CPU 할당)를 유지하고, 운영 환경의 `SCHEDULING_ENABLED=false` 정책을 그대로 유지한 채 **외부 GCP Cloud Scheduler(무료 3 Job 한도)**가 백엔드 내부 트리거 HTTP 엔드포인트를 호출하는 서버리스 구조를 채택한다.
+2. **내부 스케줄러 HTTP 트리거 3종 및 Fail-Closed 시크릿 인가 (`/api/internal/scheduler/**`)**:
+   - `yakieum.scheduling.trigger-secret`(`SCHEDULER_TRIGGER_SECRET`) 환경변수를 도입하고, 모든 `/api/internal/scheduler/**` 요청은 `X-Scheduler-Secret` 헤더를 `MessageDigest.isEqual` 상수 시간 비교로 검증한다.
+   - `trigger-secret`이 비어 있거나 헤더가 누락·불일치하면 항상 `403 Forbidden`으로 차단한다(Fail-Closed, JWT 인증 비요구).
+   - **3개 트리거 엔드포인트 (GCP Cloud Scheduler 무료 3 Job 1:1 매핑)**:
+     1. `POST /api/internal/scheduler/tick` (`* * * * *`, `Asia/Seoul`): Redis Smart Gate 판정 후 도래 시 `LOCK_INTAKE_REMINDER` 분산 락 하에 `processDueReminders(now)` 및 `processMissedIntakeLogs(now)`를 실행한다.
+     2. `POST /api/internal/scheduler/daily-maintenance` (`1 0 * * *`, `Asia/Seoul`): `LOCK_DAILY_MATERIALIZE` 하에 당일 `IntakeLog` 일괄 선생성(`materializeDailyIntakeLogs`), `LOCK_NOTIFICATION_LOG_CLEANUP` 하에 30일 경과 `notification_logs` 일괄 정리(`cleanupExpiredNotifications`)를 순차 실행하고 Smart Gate 캐시를 무효화한다(기존 00:00·03:00 2개 배치를 단일 일일 유지보수 Job으로 통합해 무료 3 Job 한도 준수).
+     3. `POST /api/internal/scheduler/low-stock` (`0 9 * * *`, `Asia/Seoul`): `LOCK_LOW_STOCK_ALERT` 하에 `processLowStockAlerts(now)`를 실행한다.
+3. **Upstash Redis-First Smart Gate (Neon 100 CU-hours 무료 티어 절전 보호)**:
+   - 매 1분 `POST /api/internal/scheduler/tick` 호출이 PostgreSQL(Neon)을 깨워 자동 절전(5분)을 방해하지 않도록, **DB 트랜잭션이나 JPA Repository를 호출하기 전** Upstash Redis 키 `yakieum:scheduler:next-due-epoch-sec`를 1회 조회한다(`yakieum.scheduling.due-cache-enabled`, 기본 `true`).
+   - 캐시된 다음 도래 시각이 현재 시각보다 미래(`now < nextDueEpochSec`)이면 DB에 접속하지 않고 즉시 `200 OK` (`skipped: true`)를 반환한다(`spring.jpa.open-in-view=false`, `DB_POOL_MIN_IDLE=0`과 결합해 Neon 절전 유지).
+   - Redis 장애 시에는 Fail-Open으로 DB 조회 경로에 진입해 복약 알림 누락을 방지한다.
+   - 도래 시각 실행 완료 후 DB에서 ① 다음 정시 알림 예정 시각(`PENDING`, `reminderSent=false`, `schedule.alarmEnabled=true`, `schedule.active=true`), ② 다음 다시 알림 예정 시각(`SNOOZED`, `snoozeReminderSent=false`), ③ 미완료(`PENDING`/`SNOOZED`) 로그의 다음 미복용 마감 시각(`scheduledDateTime + profile.missedThresholdMinutes`), ④ 다음 자정(`Asia/Seoul`) 중 가장 이른 시각을 산출해 Redis에 캐싱한다(TTL은 최대 6시간과 잔여 시간 중 최솟값).
+   - **캐시 무효화 훅**: 스케줄 생성·일괄 생성·수정·비활성화(`IntakeScheduleService`), 복약 스누즈·상태 전이(`PENDING` 롤백 포함)·On-Demand 로그 생성(`IntakeLogService`), 프로필 슬롯 시각·미복용 기준 시간 변경(`ProfileService`), 자정 일일 생성(`IntakeNotificationBatchService`) 커밋 후 `yakieum:scheduler:next-due-epoch-sec`를 즉시 삭제(`DEL`)한다.
+4. **스케줄 `alarmEnabled` 필터링 및 Cloud Run 응답 전 발송 완료 대기**:
+   - `IntakeLogRepository.findPendingDueForReminder`는 `l.schedule.alarmEnabled = true` 및 `l.schedule.active = true` 조건을 필수 적용하여 알람을 끈 스케줄의 오발송을 방지한다.
+   - `WebPushEventListener`는 Java 25 Virtual Threads 병렬 발송(`WebPushNotificationService.sendToUsersAsync`)을 유지하되, `web-push.vapid.await-dispatch-timeout-ms`(`VAPID_AWAIT_DISPATCH_TIMEOUT_MS`, 기본 `8000`ms) 이내로 완료를 대기한다. 이를 통해 Cloud Run의 요청 종료 직후 CPU 동결로 Push HTTP 전송과 `410 GONE` 구독 정리가 중단되는 결함을 해소하며, 타임아웃 발생 시 경고 로그만 기록하고 본 트랜잭션 응답은 성공 유지한다.
+5. **Web Push 표준(`AES128GCM`) · `Urgency: HIGH` · 테스트 알림 진단 API (`POST /api/v1/notifications/test`)**:
+   - `VapidWebPushSender`는 구형 `Encoding.AESGCM` 기본값 대신 RFC 8291 표준 **`Encoding.AES128GCM`**과 **`Urgency.HIGH`** 헤더를 명시해 iOS/macOS Safari PWA(APNs)·Android Chrome(FCM)·데스크톱 브라우저 전체 호환성과 절전 모드 즉시 전달을 보장하며, 비정상 HTTP 응답(4xx/5xx) 수신 시 응답 본문 요약(최대 300자, 민감정보 제외)을 로그로 남긴다.
+   - `POST /api/v1/notifications/test`는 인증 사용자 본인의 활성 구독 단말에 `[약이음] 알림 테스트` Web Push(`data.type = "TEST_NOTIFICATION"`)를 즉시 동기 제한 시간 대기 발송한다. `TEST_NOTIFICATION`은 `NotificationType` 외 진단 전용 유형이므로 `notification_logs`를 오염시키지 않으며, `vapidEnabled`·`pushEnabled`·`quietHoursActive`·`activeSubscriptionCount`·`sentCount`·`failedCount`·`goneCount`를 반환해 설정 화면에서 단말·VAPID·Push 게이트웨이 연동 상태를 즉시 진단할 수 있다. 사용자당 분당 `5`회 Rate Limiting(`429 COMMON_TOO_MANY_REQUESTS`)을 적용한다.
+
+### 5.19 운영 Mail Sender 하드닝 및 Cloudflare R2 프로필 이미지 업로드 규칙 (Phase 18 예정)
+1. **운영 SMTP Mail Sender 하드닝 (`PasswordResetMailSender`, Resend SMTP 기준 + Brevo/Gmail 호환)**:
+   - `application.yaml`에 SMTP 연결·읽기·쓰기 타임아웃 기본값(`connectiontimeout=5000`, `timeout=5000`, `writetimeout=5000`, `starttls.enable=true`, `starttls.required=true`, `default-encoding=UTF-8`)을 명시해 외부 SMTP 지연으로 Cloud Run 요청 스레드가 장기 점유되는 현상을 차단한다.
+   - `yakieum.password-reset.reset-url-base` 기본값을 실제 프론트엔드 라우트(`/reset-password`)와 일치하는 `http://localhost:5173/reset-password`로 교정하고(운영 `https://yakieum.ttagyulab.com/reset-password`), 발신자 표시명 프로퍼티 `mail-from-name`(`PASSWORD_RESET_MAIL_FROM_NAME`, 기본 `"약이음"`)을 추가한다.
+   - `SmtpPasswordResetMailSender`는 `MimeMessage` + `MimeMessageHelper(mimeMessage, true, "UTF-8")` 기반 **HTML + Plain-Text 멀티파트**로 발송하며, 발신자 표시명(`약이음 <no-reply@ttagyulab.com>`)과 `HtmlUtils.htmlEscape` XSS 방어를 적용한다.
+   - `PasswordResetService`는 메일 발송 실패 시 이미 Redis에 저장한 미전송 1회용 토큰을 즉시 삭제(고아 토큰 정리)하고 수신자 이메일을 마스킹한 오류 로그를 남기며, 계정 열거 방지를 위해 요청 응답 계약을 일관 유지한다.
+   - 운영 배포 가이드(`.md/docs/DEPLOYMENT_GUIDE.md` Step 12)는 **Resend SMTP**(무료 월 3,000통 / 일 100통, `no-reply@ttagyulab.com` 커스텀 도메인·Cloudflare DNS SPF/DKIM) 기준으로 작성하되 Brevo/Gmail SMTP 환경변수 예시도 함께 제공한다.
+2. **Flyway `V6` 스키마 마이그레이션 (`profiles` 이미지 컬럼 확장)**:
+   - `src/main/resources/db/migration/V6__phase18_profile_image.sql`로 `profiles` 테이블에 `profile_image_key VARCHAR(255)`(내부 R2 Object Key, 외부 API 비노출) 및 `profile_image_url VARCHAR(500)`(공개 조회 URL, nullable)을 무손실 추가해 `prod`(`ddl-auto: validate`) 환경과 호환한다.
+3. **Cloudflare R2 오브젝트 스토리지 어댑터 (`global/storage`, 월 $0 무료 티어)**:
+   - AWS SDK for Java v2 경량 S3 클라이언트(`software.amazon.awssdk:s3` + `url-connection-client`, Netty 제외)로 `ObjectStorageClient` 인터페이스와 `CloudflareR2StorageClient`(`yakieum.storage.r2.enabled=true`) / `MockObjectStorageClient`(`false`, 기본값)을 분리 구현한다.
+   - Cloudflare R2와 AWS SDK v2.30+ 호환성을 위해 `endpointOverride`, `region(Region.of("auto"))`, `chunkedEncodingEnabled(false)`, `pathStyleAccessEnabled(true)`, `RequestChecksumCalculation.WHEN_REQUIRED`, `ResponseChecksumValidation.WHEN_REQUIRED`를 필수 설정하고, 업로드 객체에 `Cache-Control: public, max-age=31536000, immutable`을 부여한다.
+   - 공개 URL 기준은 보유 도메인 하위 Cloudflare R2 커스텀 도메인 **`https://media.ttagyulab.com`**(`STORAGE_R2_PUBLIC_BASE_URL`, Egress $0 + Cloudflare CDN 캐싱)으로 설정한다.
+4. **서버 측 이미지 검증·정규화 및 EXIF 제거 (`ProfileImageProcessor`)**:
+   - 순수 Java(`ImageIO`/`BufferedImage`, 네이티브 JNI 미의존)로 파일 크기(최대 `5MB`, 빈 파일 차단) 및 **매직 바이트**(JPEG/PNG/WebP)를 검증하고, 위반 시 `400 PROFILE_IMAGE_INVALID`를 반환한다.
+   - JPEG/PNG는 최대 `512×512`px 비율 유지 축소 및 재인코딩(알파 채널 포함 시 PNG, 그 외 JPEG)으로 **EXIF(GPS 위치·촬영 기기) 메타데이터를 완전 제거**하고 파일 크기를 경량화한다(WebP는 매직 바이트·크기 검증 통과 시 안전 업로드).
+5. **프로필 이미지 API 및 고아 객체 방지 트랜잭션 불변식 (`AFTER_COMMIT`)**:
+   - `POST /api/v1/profiles/{profileId}/image`(`EDITOR` 이상, `multipart/form-data`, 계정별 분당 `10`회 Rate Limit, R2 통신 장애 시 `502 STORAGE_UPLOAD_FAILED`) 및 `DELETE /api/v1/profiles/{profileId}/image`(`EDITOR` 이상, 멱등 `200 OK`)를 신설한다.
+   - `ProfileDetailResponse`, `ProfileSummaryResponse`, `DashboardProfileSummaryResponse`에 nullable `profileImageUrl` 필드를 하위 호환 추가한다.
+   - **고아 객체 방지**: 이미지 교체·삭제(`ProfileService`), 프로필 삭제(`ProfileService.deleteProfile`), 회원탈퇴(`UserService.withdrawMe`) 시 기존 `profileImageKey` 목록은 반드시 `StorageObjectDeleteEvent`(`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`)로 DB 커밋 완료 후 R2에서 일괄 삭제하며, 업로드 직후 DB 갱신 실패 시에는 신규 업로드 키를 즉시 보상 삭제한다.
 
 ---
 

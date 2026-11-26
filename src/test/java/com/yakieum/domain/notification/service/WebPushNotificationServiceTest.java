@@ -8,6 +8,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.yakieum.domain.notification.config.WebPushProperties;
+import com.yakieum.domain.notification.dto.NotificationTestResponse;
 import com.yakieum.domain.notification.dto.PushSendResult;
 import com.yakieum.domain.notification.dto.PushSendStatus;
 import com.yakieum.domain.notification.dto.WebPushPayload;
@@ -24,6 +26,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -31,6 +34,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
@@ -48,6 +52,7 @@ class WebPushNotificationServiceTest {
 	private WebPushSender webPushSender;
 	private ExecutorService virtualExecutor;
 	private Clock fixedClock;
+	private WebPushProperties webPushProperties;
 	private WebPushNotificationService notificationService;
 
 	@BeforeEach
@@ -59,6 +64,7 @@ class WebPushNotificationServiceTest {
 		webPushSender = mock(WebPushSender.class);
 		virtualExecutor = Executors.newVirtualThreadPerTaskExecutor();
 		fixedClock = Clock.fixed(Instant.parse("2026-11-19T03:00:00Z"), KST); // 12:00 KST
+		webPushProperties = new WebPushProperties(true, "pub", "priv", "mailto:admin@yakieum.com", 3600, 3000L);
 		notificationService = new WebPushNotificationService(
 				pushSubscriptionRepository,
 				pushSubscriptionService,
@@ -66,7 +72,8 @@ class WebPushNotificationServiceTest {
 				notificationHistoryService,
 				webPushSender,
 				virtualExecutor,
-				fixedClock
+				fixedClock,
+				webPushProperties
 		);
 	}
 
@@ -261,5 +268,100 @@ class WebPushNotificationServiceTest {
 		assertThat(nyUser.isInQuietHours(OffsetDateTime.parse("2026-11-19T18:30:00Z"))).isTrue();
 		// 2026-11-19T20:00:00Z == 15:00 America/New_York -> 종료 경계(구간 외)
 		assertThat(nyUser.isInQuietHours(OffsetDateTime.parse("2026-11-19T20:00:00Z"))).isFalse();
+	}
+
+	@Test
+	@DisplayName("테스트 알림 진단 발송은 방해 금지 시간대에도 즉시 전송하며 notification_logs를 적재하지 않고 GONE 구독을 비활성화한다")
+	void sendTestNotificationDispatchesDuringQuietHoursWithoutRecordingHistory() {
+		User quietUser = User.builder()
+				.email("diag@yakieum.com")
+				.name("진단회원")
+				.authProvider(AuthProvider.LOCAL)
+				.pushEnabled(true)
+				.quietHoursEnabled(true)
+				.quietStartTime(LocalTime.of(11, 0))
+				.quietEndTime(LocalTime.of(13, 0))
+				.timezone("Asia/Seoul")
+				.build();
+		ReflectionTestUtils.setField(quietUser, "id", 1L);
+
+		PushSubscription okSub = PushSubscription.builder()
+				.user(quietUser)
+				.endpoint("https://fcm.googleapis.com/fcm/send/ok")
+				.p256dh("p1")
+				.auth("a1")
+				.active(true)
+				.build();
+		ReflectionTestUtils.setField(okSub, "id", 101L);
+
+		PushSubscription goneSub = PushSubscription.builder()
+				.user(quietUser)
+				.endpoint("https://fcm.googleapis.com/fcm/send/gone")
+				.p256dh("p2")
+				.auth("a2")
+				.active(true)
+				.build();
+		ReflectionTestUtils.setField(goneSub, "id", 102L);
+
+		PushSubscription failSub = PushSubscription.builder()
+				.user(quietUser)
+				.endpoint("https://fcm.googleapis.com/fcm/send/fail")
+				.p256dh("p3")
+				.auth("a3")
+				.active(true)
+				.build();
+		ReflectionTestUtils.setField(failSub, "id", 103L);
+
+		when(userRepository.findById(1L)).thenReturn(Optional.of(quietUser));
+		when(pushSubscriptionRepository.findByUserIdAndActiveTrue(1L)).thenReturn(List.of(okSub, goneSub, failSub));
+		when(webPushSender.send(eq(okSub), any())).thenReturn(PushSendResult.success(okSub, 201));
+		when(webPushSender.send(eq(goneSub), any())).thenReturn(PushSendResult.gone(goneSub, 410));
+		when(webPushSender.send(eq(failSub), any())).thenReturn(PushSendResult.failed(failSub, 500, "err"));
+
+		NotificationTestResponse response = notificationService.sendTestNotification(1L);
+
+		assertThat(response.vapidEnabled()).isTrue();
+		assertThat(response.pushEnabled()).isTrue();
+		assertThat(response.quietHoursActive()).isTrue();
+		assertThat(response.activeSubscriptionCount()).isEqualTo(3);
+		assertThat(response.sentCount()).isEqualTo(1);
+		assertThat(response.failedCount()).isEqualTo(1);
+		assertThat(response.goneCount()).isEqualTo(1);
+
+		ArgumentCaptor<WebPushPayload> payloadCaptor = ArgumentCaptor.forClass(WebPushPayload.class);
+		verify(webPushSender).send(eq(okSub), payloadCaptor.capture());
+		assertThat(payloadCaptor.getValue().title()).isEqualTo("[약이음] 알림 테스트");
+		assertThat(payloadCaptor.getValue().url()).isEqualTo("/settings?tab=notifications");
+		assertThat(payloadCaptor.getValue().tag()).isEqualTo("yakieum-test-notification");
+		assertThat(payloadCaptor.getValue().data()).containsEntry("type", "TEST_NOTIFICATION");
+
+		verify(notificationHistoryService, never()).recordNotifications(any(), any(), any());
+		verify(pushSubscriptionService).deactivateSubscriptionsByIds(List.of(102L));
+	}
+
+	@Test
+	@DisplayName("pushEnabled가 false이거나 활성 구독이 0건이면 테스트 알림을 발송하지 않고 진단 결과만 반환한다")
+	void sendTestNotificationSkipsDispatchWhenPushDisabledOrNoSubscriptions() {
+		User mutedUser = User.builder()
+				.email("muted-diag@yakieum.com")
+				.name("비활성회원")
+				.authProvider(AuthProvider.LOCAL)
+				.pushEnabled(false)
+				.build();
+		ReflectionTestUtils.setField(mutedUser, "id", 2L);
+
+		when(userRepository.findById(2L)).thenReturn(Optional.of(mutedUser));
+		when(pushSubscriptionRepository.findByUserIdAndActiveTrue(2L)).thenReturn(List.of());
+
+		NotificationTestResponse response = notificationService.sendTestNotification(2L);
+
+		assertThat(response.vapidEnabled()).isTrue();
+		assertThat(response.pushEnabled()).isFalse();
+		assertThat(response.activeSubscriptionCount()).isZero();
+		assertThat(response.sentCount()).isZero();
+		assertThat(response.failedCount()).isZero();
+		assertThat(response.goneCount()).isZero();
+		verify(webPushSender, never()).send(any(), any());
+		verify(notificationHistoryService, never()).recordNotifications(any(), any(), any());
 	}
 }

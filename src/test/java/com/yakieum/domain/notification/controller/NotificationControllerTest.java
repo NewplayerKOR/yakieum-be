@@ -1,6 +1,9 @@
 package com.yakieum.domain.notification.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.when;
@@ -8,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,11 +20,13 @@ import com.yakieum.domain.notification.dto.NotificationLogResponse;
 import com.yakieum.domain.notification.dto.NotificationPreferencesResponse;
 import com.yakieum.domain.notification.dto.NotificationReadAllResponse;
 import com.yakieum.domain.notification.dto.NotificationReadResponse;
+import com.yakieum.domain.notification.dto.NotificationTestResponse;
 import com.yakieum.domain.notification.dto.PushSubscriptionResponse;
 import com.yakieum.domain.notification.entity.NotificationType;
 import com.yakieum.domain.notification.service.NotificationHistoryService;
 import com.yakieum.domain.notification.service.NotificationPreferenceService;
 import com.yakieum.domain.notification.service.PushSubscriptionService;
+import com.yakieum.domain.notification.service.WebPushNotificationService;
 import com.yakieum.global.common.PageResponse;
 import com.yakieum.global.config.SecurityConfig;
 import com.yakieum.global.error.BusinessException;
@@ -30,10 +36,14 @@ import com.yakieum.global.security.JwtAccessDeniedHandler;
 import com.yakieum.global.security.JwtAuthenticationEntryPoint;
 import com.yakieum.global.security.JwtAuthenticationFilter;
 import com.yakieum.global.security.JwtTokenProvider;
+import com.yakieum.global.security.RateLimitFilter;
+import com.yakieum.global.security.RedisRateLimiter;
+import com.yakieum.global.security.RedisRateLimiter.RateLimitDecision;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,7 +56,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * NotificationController 웹 슬라이스 테스트 (구독 관리, 세부 설정·방해 금지 시간, 인앱 알림 이력함).
+ * NotificationController 웹 슬라이스 테스트 (구독 관리, 세부 설정·방해 금지 시간, 인앱 알림 이력함, 테스트 알림 진단 및 Rate Limit).
  */
 @WebMvcTest(controllers = NotificationController.class)
 @Import({
@@ -55,6 +65,7 @@ import org.springframework.test.web.servlet.MockMvc;
 		JwtAuthenticationEntryPoint.class,
 		JwtAccessDeniedHandler.class,
 		JwtTokenProvider.class,
+		RateLimitFilter.class,
 		GlobalExceptionHandler.class
 })
 @ActiveProfiles("test")
@@ -74,6 +85,18 @@ class NotificationControllerTest {
 
 	@MockitoBean
 	private NotificationHistoryService notificationHistoryService;
+
+	@MockitoBean
+	private WebPushNotificationService webPushNotificationService;
+
+	@MockitoBean
+	private RedisRateLimiter redisRateLimiter;
+
+	@BeforeEach
+	void setUpRateLimiter() {
+		when(redisRateLimiter.checkAndConsume(anyString(), anyInt(), anyLong()))
+				.thenReturn(new RateLimitDecision(true, 5, 4, 0L));
+	}
 
 	@Test
 	@DisplayName("POST /api/v1/notifications/subscriptions 호출 시 201 Created와 구독 정보를 반환한다")
@@ -289,5 +312,50 @@ class NotificationControllerTest {
 		mockMvc.perform(get("/api/v1/notifications"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("AUTH_UNAUTHORIZED"));
+
+		mockMvc.perform(post("/api/v1/notifications/test"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("AUTH_UNAUTHORIZED"));
+	}
+
+	@Test
+	@DisplayName("POST /api/v1/notifications/test 호출 시 200 OK와 Web Push 연동 진단 결과를 반환한다")
+	void sendTestNotificationReturns200WithDiagnostics() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
+		when(webPushNotificationService.sendTestNotification(1L)).thenReturn(
+				new NotificationTestResponse(true, true, false, 1, 1, 0, 0)
+		);
+
+		mockMvc.perform(post("/api/v1/notifications/test")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+				.andExpect(status().isOk())
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT, "5"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "4"))
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.message").value("활성 구독 1개 기기로 테스트 알림을 발송했습니다."))
+				.andExpect(jsonPath("$.data.vapidEnabled").value(true))
+				.andExpect(jsonPath("$.data.pushEnabled").value(true))
+				.andExpect(jsonPath("$.data.quietHoursActive").value(false))
+				.andExpect(jsonPath("$.data.activeSubscriptionCount").value(1))
+				.andExpect(jsonPath("$.data.sentCount").value(1))
+				.andExpect(jsonPath("$.data.failedCount").value(0))
+				.andExpect(jsonPath("$.data.goneCount").value(0));
+	}
+
+	@Test
+	@DisplayName("POST /api/v1/notifications/test가 분당 5회 한도를 초과하면 429 COMMON_TOO_MANY_REQUESTS를 반환한다")
+	void sendTestNotificationReturns429WhenRateLimitExceeded() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
+		when(redisRateLimiter.checkAndConsume("rate-limit:notifications:test:user:1", 5, 60L))
+				.thenReturn(new RateLimitDecision(false, 5, 0, 42L));
+
+		mockMvc.perform(post("/api/v1/notifications/test")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "42"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT, "5"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "0"))
+				.andExpect(jsonPath("$.success").value(false))
+				.andExpect(jsonPath("$.code").value(RateLimitFilter.CODE_TOO_MANY_REQUESTS));
 	}
 }

@@ -64,4 +64,34 @@ class RedisSchedulerLockManagerTest {
 		assertThat(executed).isFalse();
 		verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any());
 	}
+
+	@Test
+	@DisplayName("Redis 예외 시 executeWithLock은 스킵하고 executeWithLockFailOpen은 Fail-Open으로 작업을 실행한다")
+	void executeWithLockFailOpenRunsOnRedisFailureAndSkipsWhenLockedByOther() {
+		when(valueOperations.setIfAbsent(eq("lock:failopen"), anyString(), eq(Duration.ofSeconds(50))))
+				.thenThrow(new RuntimeException("Upstash down"));
+
+		AtomicBoolean failClosedRan = new AtomicBoolean(false);
+		boolean failClosedResult = lockManager.executeWithLock(
+				"lock:failopen", Duration.ofSeconds(50), () -> failClosedRan.set(true)
+		);
+		assertThat(failClosedResult).isFalse();
+		assertThat(failClosedRan).isFalse();
+
+		AtomicBoolean failOpenRan = new AtomicBoolean(false);
+		boolean failOpenResult = lockManager.executeWithLockFailOpen(
+				"lock:failopen", Duration.ofSeconds(50), () -> failOpenRan.set(true)
+		);
+		assertThat(failOpenResult).isTrue();
+		assertThat(failOpenRan).isTrue();
+		verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any());
+
+		// 정상 Redis에서 타 인스턴스가 이미 보유(false) 중이면 Fail-Open에서도 실행하지 않는다
+		when(valueOperations.setIfAbsent(eq("lock:held"), anyString(), eq(Duration.ofSeconds(50))))
+				.thenReturn(false);
+		AtomicBoolean heldRan = new AtomicBoolean(false);
+		assertThat(lockManager.executeWithLockFailOpen("lock:held", Duration.ofSeconds(50), () -> heldRan.set(true)))
+				.isFalse();
+		assertThat(heldRan).isFalse();
+	}
 }

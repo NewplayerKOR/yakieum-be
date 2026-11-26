@@ -11,12 +11,14 @@ import static org.mockito.Mockito.when;
 import com.yakieum.domain.intake.entity.IntakeLog;
 import com.yakieum.domain.intake.entity.IntakeStatus;
 import com.yakieum.domain.intake.repository.IntakeLogRepository;
+import com.yakieum.domain.intake.repository.IntakeLogRepository.PendingMissedDeadlineProjection;
 import com.yakieum.domain.intake.repository.IntakeLogRepository.ScheduleDateKey;
 import com.yakieum.domain.medication.entity.DosageUnit;
 import com.yakieum.domain.medication.entity.Medication;
 import com.yakieum.domain.medication.repository.MedicationRepository;
 import com.yakieum.domain.medication.service.MedicationDepletionCalculator;
 import com.yakieum.domain.notification.dto.WebPushPayload;
+import com.yakieum.domain.notification.event.SchedulerDueCacheInvalidationEvent;
 import com.yakieum.domain.notification.event.WebPushDispatchEvent;
 import com.yakieum.domain.profile.entity.Profile;
 import com.yakieum.domain.profile.entity.ProfileShare;
@@ -430,6 +432,60 @@ class IntakeNotificationBatchServiceTest {
 		assertThat(singleAlert.body()).isEqualTo("어머니님이 [비타민D] 복용을 아직 완료하지 않았습니다.");
 		assertThat(singleAlert.tag()).isEqualTo("intake-missed-2001");
 		assertThat(singleAlert.data()).containsEntry("count", 1).containsEntry("groupName", null);
+	}
+
+	@Test
+	@DisplayName("computeNextDueTime은 정시·스누즈·미복용 마감·다음 자정 KST 중 가장 이른 시각을 반환한다")
+	void computeNextDueTimeReturnsEarliestAmongAllFourCandidates() {
+		OffsetDateTime now = OffsetDateTime.parse("2026-11-26T10:00:00+09:00");
+		OffsetDateTime nextMidnight = OffsetDateTime.parse("2026-11-27T00:00:00+09:00");
+
+		// 1. 모든 예정이 없으면 다음 자정 KST 반환
+		when(intakeLogRepository.findEarliestPendingReminderTime(now.minusMinutes(15))).thenReturn(null);
+		when(intakeLogRepository.findEarliestSnoozeReminderTime()).thenReturn(null);
+		when(intakeLogRepository.findPendingMissedDeadlinesBefore(
+				List.of(IntakeStatus.PENDING, IntakeStatus.SNOOZED), nextMidnight))
+				.thenReturn(List.of());
+
+		assertThat(batchService.computeNextDueTime(now)).isEqualTo(nextMidnight);
+
+		// 2. 정시(12:30), 스누즈(10:20), 미복용 마감(09:00+90m = 10:30) 중 스누즈(10:20)가 최솟값
+		OffsetDateTime onTime = OffsetDateTime.parse("2026-11-26T12:30:00+09:00");
+		OffsetDateTime snooze = OffsetDateTime.parse("2026-11-26T10:20:00+09:00");
+		PendingMissedDeadlineProjection missedCandidate = new PendingMissedDeadlineProjection(
+				OffsetDateTime.parse("2026-11-26T09:00:00+09:00"),
+				90
+		);
+		when(intakeLogRepository.findEarliestPendingReminderTime(now.minusMinutes(15))).thenReturn(onTime);
+		when(intakeLogRepository.findEarliestSnoozeReminderTime()).thenReturn(snooze);
+		when(intakeLogRepository.findPendingMissedDeadlinesBefore(
+				List.of(IntakeStatus.PENDING, IntakeStatus.SNOOZED), nextMidnight))
+				.thenReturn(List.of(missedCandidate));
+
+		assertThat(batchService.computeNextDueTime(now)).isEqualTo(snooze);
+
+		// 3. 스누즈가 없고 미복용 마감(10:30)이 정시(12:30)보다 빠르면 10:30 반환
+		when(intakeLogRepository.findEarliestSnoozeReminderTime()).thenReturn(null);
+		assertThat(batchService.computeNextDueTime(now))
+				.isEqualTo(OffsetDateTime.parse("2026-11-26T10:30:00+09:00"));
+	}
+
+	@Test
+	@DisplayName("자정 일일 선생성으로 신규 로그가 생성되면 Smart Gate 캐시 무효화 이벤트를 발행한다")
+	void materializeDailyIntakeLogsPublishesCacheInvalidationEvent() {
+		User owner = createUser(1L, "owner@yakieum.com", "홍길동");
+		Profile profile = createProfile(10L, owner, "어머니", 60);
+		Medication medication = createMedication(20L, profile, "혈압약");
+		IntakeSchedule schedule = createSchedule(100L, profile, medication, LocalTime.of(8, 0), IntakeSchedule.ALL_DAYS_MASK);
+		OffsetDateTime midnight = OffsetDateTime.parse("2026-11-26T00:01:00+09:00");
+
+		when(intakeScheduleRepository.findAllActiveWithProfileAndMedication()).thenReturn(List.of(schedule));
+		when(intakeLogRepository.findExistingScheduleDateKeysByScheduledDateIn(Set.of(LocalDate.of(2026, 11, 26))))
+				.thenReturn(List.of());
+
+		batchService.materializeDailyIntakeLogs(midnight);
+
+		verify(applicationEventPublisher).publishEvent(any(SchedulerDueCacheInvalidationEvent.class));
 	}
 
 	private User createUser(Long id, String email, String name) {

@@ -1,12 +1,12 @@
 # 약이음 (yakieum) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v2.0.0 (Phase 16 `약이음(yakieum)` Tier 3 전면 리브랜딩 구현·QA·최종 검수 완료)
+- **문서 버전**: v2.2.0 (Phase 17 서버리스 알림 트리거 + Phase 18 Mail Sender 운영 준비 · Cloudflare R2 프로필 이미지 업로드 명세 개정, 구현 예정)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-26)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P18-PM-01`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
-- **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
+- **기본 URL**: `/api/v1` (시스템 헬스체크 `/api/health`, 내부 스케줄러 트리거 `/api/internal/scheduler`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~16 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵, Phase 13 OCR 3단계 폴백·외용제 `AdministrationRoute` 6종·`DosageUnit` 10종·Flyway `V4`, Phase 14 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화·SQL 검색·Flyway `V5`, Phase 15 GCP Cloud Run·Neon·Upstash 운영 배포 검증, **Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩 — 패키지 `com.yakieum`, `/api/health` `service: "yakieum-back"`, 초대 코드 `YI-XXXX-XXXX`, CSV/JSON 파일명 `yakieum-intake-...`, `yakieum.*` 설정/메트릭, 메일·OAuth2 기본 닉네임**)는 백엔드 구현·독립 QA·PM 최종 검수(`85개 클래스 / 370개 테스트 통과`, Checkstyle 0건, JaCoCo Line `90.70%` / QA `90.77%`, 코드·설정 365개 파일 잔존 구 브랜드 0건, 신규 `yakieum` DB Flyway `V1`~`V5` `prod` 실서버 스모크 완료)가 완료된 상태다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~16 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵, Phase 13 OCR 3단계 폴백·외용제 `AdministrationRoute` 6종·`DosageUnit` 10종·Flyway `V4`, Phase 14 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화·SQL 검색·Flyway `V5`, Phase 15 GCP Cloud Run·Neon·Upstash 운영 배포 검증, Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩)는 구현·독립 QA·PM 최종 검수가 완료된 상태다. **Phase 17 신규 4개 엔드포인트(`POST /api/v1/notifications/test`, `POST /api/internal/scheduler/{tick,daily-maintenance,low-stock}`)** 및 **Phase 18 신규 2개 엔드포인트(`POST`/`DELETE /api/v1/profiles/{profileId}/image`)·2개 `ErrorCode`(`PROFILE_IMAGE_INVALID`, `STORAGE_UPLOAD_FAILED`)**(합계 **70개 엔드포인트 · 35개 `ErrorCode`**)는 `TASK-P17-PM-01`·`TASK-P18-PM-01`에서 계약을 확정했으며 순차 구현·검증할 예정이다.
 
 ---
 
@@ -110,10 +110,12 @@
 | **인증/회원** | `AUTH_PASSWORD_RESET_TOKEN_INVALID` | `400 Bad Request` | 비밀번호 재설정 토큰이 유효하지 않거나 만료되었습니다. | (Phase 12 신규) 미존재·만료·이미 사용된 비밀번호 재설정 토큰으로 변경 시도 |
 | **OCR** | `OCR_INVALID_IMAGE` | `400 Bad Request` | 지원하지 않는 이미지 형식이거나 파일 크기가 제한(10MB)을 초과했습니다. | (Phase 12 신규) 빈 파일, 비허용 MIME(`jpeg`/`png`/`webp` 외), 10MB 초과 업로드 |
 | **OCR** | `OCR_EXTERNAL_API_ERROR` | `502 Bad Gateway` | 외부 처방전 OCR 분석 서버 연동에 실패했습니다. | (Phase 12 신규) 외부 Vision/OCR API 타임아웃 또는 장애 |
+| **프로필/스토리지** | `PROFILE_IMAGE_INVALID` | `400 Bad Request` | 지원하지 않는 프로필 이미지 형식이거나 파일 크기가 제한(5MB)을 초과했습니다. | (Phase 18 예정) 빈 파일, 매직 바이트 불일치(`jpeg`/`png`/`webp` 외), 5MB 초과 업로드 |
+| **프로필/스토리지** | `STORAGE_UPLOAD_FAILED` | `502 Bad Gateway` | 프로필 이미지 저장소(Cloudflare R2) 연동에 실패했습니다. | (Phase 18 예정) R2 `PutObject` 네트워크 타임아웃·인증·서버 장애 |
 
 > **보안 필터 응답 안내 (Phase 09 `DEV-05` 반영)**:
 > - **Access Token 즉시 무효화**: 로그아웃, 비밀번호 변경, 회원탈퇴 직후 기존에 발급된 Access Token으로 보호 API를 호출하면 만료 전이라도 즉시 `401 AUTH_UNAUTHORIZED`가 반환된다.
-> - **핵심 API Rate Limiting**: `POST /api/v1/auth/login`(IP별), `POST /api/v1/auth/signup`(IP별), `GET /api/v1/drugs/search`(인증 계정별) 요청이 허용 한도를 초과하면 필터 계층에서 HTTP `429 Too Many Requests`와 `Retry-After`·`X-RateLimit-*` 헤더 및 표준 `ApiResponse` JSON(`code: "COMMON_TOO_MANY_REQUESTS"`)을 반환한다.
+> - **핵심 API Rate Limiting**: `POST /api/v1/auth/login`(IP별), `POST /api/v1/auth/signup`(IP별), `POST /api/v1/auth/password-reset/request`(IP별), `GET /api/v1/drugs/search`(인증 계정별), **(Phase 17 예정) `POST /api/v1/notifications/test`(인증 계정별 분당 5회)**, **(Phase 18 예정) `POST /api/v1/profiles/{profileId}/image`(인증 계정별 분당 10회)** 요청이 허용 한도를 초과하면 필터 계층에서 HTTP `429 Too Many Requests`와 `Retry-After`·`X-RateLimit-*` 헤더 및 표준 `ApiResponse` JSON(`code: "COMMON_TOO_MANY_REQUESTS"`)을 반환한다.
 > - **CORS**: `CORS_ALLOWED_ORIGINS` 환경변수 기반으로 허용 오리진·`Access-Control-Allow-Credentials: true` 및 `OPTIONS` 프리플라이트를 지원한다.
 
 ---
@@ -138,7 +140,9 @@
 | **Profile** | `GET` | `/api/v1/profiles` | Authenticated | 내 소유 프로필 및 공유받은 프로필 목록 조회 |
 | **Profile** | `GET` | `/api/v1/profiles/{profileId}` | `VIEWER` 이상 | 프로필 상세 정보 및 슬롯 시각 조회 |
 | **Profile** | `PATCH` | `/api/v1/profiles/{profileId}` | `EDITOR` 이상 | 프로필 기본 정보, 슬롯 시각, 미복용 기준 시간 수정 |
-| **Profile** | `DELETE` | `/api/v1/profiles/{profileId}` | `OWNER` 전용 | 프로필 삭제 (기본 `SELF` 프로필 제외) |
+| **Profile** | `DELETE` | `/api/v1/profiles/{profileId}` | `OWNER` 전용 | 프로필 삭제 (기본 `SELF` 프로필 제외, R2 아바타 연쇄 삭제) |
+| **Profile** | `POST` | `/api/v1/profiles/{profileId}/image` | `EDITOR` 이상 | (Phase 18 예정) 프로필 아바타 이미지 업로드·교체 (Cloudflare R2, 최대 5MB) |
+| **Profile** | `DELETE` | `/api/v1/profiles/{profileId}/image` | `EDITOR` 이상 | (Phase 18 예정) 프로필 아바타 이미지 삭제 (기본 아바타로 복원, 멱등) |
 | **Share** | `POST` | `/api/v1/profiles/{profileId}/shares/invite` | `OWNER` 전용 | 보호자 공유 초대 코드 발급 |
 | **Share** | `POST` | `/api/v1/profiles/shares/accept` | Authenticated | 초대 코드로 프로필 공유 수락 |
 | **Share** | `GET` | `/api/v1/profiles/{profileId}/shares` | `VIEWER` 이상 | 프로필 공유 보호자 목록 조회 |
@@ -181,6 +185,10 @@
 | **Notification** | `GET` | `/api/v1/notifications` | Authenticated | (Phase 09 신규) 인앱 알림 이력함 조회 (`unreadCount` 포함) |
 | **Notification** | `PATCH` | `/api/v1/notifications/{notificationId}/read` | Authenticated | (Phase 09 신규) 인앱 알림 단건 읽음 처리 |
 | **Notification** | `PATCH` | `/api/v1/notifications/read-all` | Authenticated | (Phase 09 신규) 인앱 알림 전체 일괄 읽음 처리 |
+| **Notification** | `POST` | `/api/v1/notifications/test` | Authenticated | (Phase 17 예정) 본인 활성 단말 Web Push 테스트 알림 즉시 발송 및 연동 상태 진단 |
+| **Scheduler** | `POST` | `/api/internal/scheduler/tick` | `X-Scheduler-Secret` | (Phase 17 예정) Redis Smart Gate 기반 정시·다시 알림 및 미복용 전환 트리거 (1분 주기) |
+| **Scheduler** | `POST` | `/api/internal/scheduler/daily-maintenance` | `X-Scheduler-Secret` | (Phase 17 예정) 당일 `IntakeLog` 선생성 및 30일 경과 알림 이력 일괄 정리 트리거 (00:01 KST) |
+| **Scheduler** | `POST` | `/api/internal/scheduler/low-stock` | `X-Scheduler-Secret` | (Phase 17 예정) 약물 소진 임박 알림(`LOW_STOCK_ALERT`) 일괄 발송 트리거 (09:00 KST) |
 | **Dashboard** | `GET` | `/api/v1/dashboard/today` | Authenticated | (Phase 09 신규) 소유·공유 전체 프로필 오늘 복약 대시보드 통합 조회 |
 | **Symptom** | `POST` | `/api/v1/profiles/{profileId}/symptoms` | `EDITOR` 이상 | (Phase 10 신규) 복약 이상반응·증상 메모 등록 |
 | **Symptom** | `GET` | `/api/v1/profiles/{profileId}/symptoms` | `VIEWER` 이상 | (Phase 10 신규) 복약 이상반응·증상 메모 목록 조회 (기간·약물 필터, 페이징) |
@@ -412,12 +420,14 @@
     "dinnerSlotTime": "18:00:00",
     "bedtimeSlotTime": "21:30:00",
     "missedThresholdMinutes": 120,
+    "profileImageUrl": null,
     "myRole": "OWNER"
   },
   "timestamp": "2026-11-09T08:00:00+09:00"
 }
 ```
   - `ageGroupWarningTarget`: 생년월일 기준 `CHILD`(만 12세 미만), `SENIOR`(만 65세 이상), `ADULT`(일반), `UNKNOWN`(생년월일 미입력) 반환.
+  - `profileImageUrl` *(Phase 18 예정, nullable)*: Cloudflare R2 커스텀 도메인 공개 아바타 URL(예: `https://media.ttagyulab.com/profiles/12/{uuid}.jpg`, 미등록 시 `null`). `5.2` 프로필 목록(`ProfileSummaryResponse`) 및 `11.1` 가족 대시보드(`DashboardProfileSummaryResponse`)에도 동일하게 포함된다.
 
 ### 5.2 접근 가능한 프로필 목록 조회 (`GET /api/v1/profiles`)
 - **설명**: 내가 소유(`OWNER`)한 프로필과 다른 회원으로부터 공유 수락(`ACCEPTED`)한 프로필 목록을 모두 반환한다.
@@ -526,6 +536,47 @@
   - 공유받은 본인(`sharedUser`)은 자신의 `receiveMissedAlert` 수신 여부만 수정 가능.
 - **`DELETE /api/v1/profiles/{profileId}/shares/{shareId}`**:
   - `OWNER`가 호출하면 권한 회수(`REVOKED`), 공유받은 본인이 호출하면 공유 나가기 처리.
+
+### 5.7 (Phase 18 예정) 프로필 아바타 이미지 업로드·교체 (`POST /api/v1/profiles/{profileId}/image`) 및 삭제 (`DELETE /api/v1/profiles/{profileId}/image`)
+- **권한**: `EDITOR` 이상 (`VIEWER` 호출 시 `403 PROFILE_ACCESS_DENIED`)
+- **업로드 요청 (`POST /api/v1/profiles/{profileId}/image`)**:
+  - `Content-Type`: `multipart/form-data`
+  - `file` (`MultipartFile`, 필수): 허용 형식 `image/jpeg`, `image/png`, `image/webp` (**매직 바이트 검증**), 최대 `5MB` (위반 시 `400 PROFILE_IMAGE_INVALID`)
+  - Rate Limiting: 인증 계정별 분당 `10`회 초과 시 `429 COMMON_TOO_MANY_REQUESTS`
+  - **동작 규칙**:
+    - JPEG/PNG는 서버에서 최대 `512×512`px 축소 및 재인코딩해 EXIF(GPS·기기) 메타데이터를 완전 제거한 뒤 Cloudflare R2(`profiles/{profileId}/{uuid}.{ext}`, `Cache-Control: public, max-age=31536000, immutable`)에 업로드한다(R2 장애 시 `502 STORAGE_UPLOAD_FAILED`).
+    - 기존 이미지가 존재했다면 DB 갱신 커밋 완료(`AFTER_COMMIT`) 후 이전 R2 객체를 비동기/안전 삭제하며, DB 롤백 시 신규 업로드 객체를 즉시 보상 삭제한다.
+  - **Response (`200 OK`)**: `5.1` `ProfileDetailResponse` (`profileImageUrl` 갱신 반영)
+    ```json
+    {
+      "success": true,
+      "code": "SUCCESS",
+      "message": "프로필 이미지가 업로드되었습니다.",
+      "data": {
+        "profileId": 12,
+        "ownerUserId": 1,
+        "name": "어머니",
+        "relationship": "PARENT",
+        "birthDate": "1952-03-10",
+        "age": 74,
+        "ageGroupWarningTarget": "SENIOR",
+        "gender": "FEMALE",
+        "pregnantOrNursing": false,
+        "allergyMemo": "페니실린 계열 항생제 발진 이력, 고혈압 기저질환",
+        "morningSlotTime": "07:30:00",
+        "lunchSlotTime": "12:00:00",
+        "dinnerSlotTime": "18:00:00",
+        "bedtimeSlotTime": "21:30:00",
+        "missedThresholdMinutes": 120,
+        "profileImageUrl": "https://media.ttagyulab.com/profiles/12/a1b2c3d4e5f6.jpg",
+        "myRole": "OWNER"
+      },
+      "timestamp": "2026-11-26T21:15:00+09:00"
+    }
+    ```
+- **삭제 요청 (`DELETE /api/v1/profiles/{profileId}/image`)**:
+  - 프로필의 `profileImageKey`/`profileImageUrl`을 `null`로 초기화하고 커밋 완료(`AFTER_COMMIT`) 후 R2 객체를 삭제한다(이미 이미지가 없더라도 멱등하게 `200 OK` 반환).
+  - **Response (`200 OK`)**: `5.1` `ProfileDetailResponse` (`profileImageUrl: null`)
 
 ---
 
@@ -1442,6 +1493,33 @@
 }
 ```
 
+### 10.10 (Phase 17 예정) Web Push 테스트 알림 즉시 발송 및 진단 (`POST /api/v1/notifications/test`)
+- **권한**: Authenticated (인증 계정별 Rate Limiting 분당 `5`회, 초과 시 `429 COMMON_TOO_MANY_REQUESTS`)
+- **Request Body**: 없음
+- **동작 규칙**:
+  - 인증 사용자 본인의 활성 `PushSubscription` 단말에 `title: "[약이음] 알림 테스트"`, `body: "이 기기에서 약이음 복약 알림을 정상적으로 수신할 수 있습니다."`, `url: "/settings?tab=notifications"`, `tag: "yakieum-test-notification"`, `data.type: "TEST_NOTIFICATION"` 페이로드를 `Encoding.AES128GCM` + `Urgency: HIGH` 규격으로 즉시(제한 시간 대기) 발송한다.
+  - 진단 전용 유형(`TEST_NOTIFICATION`)이므로 `notification_logs` 인앱 이력함에는 적재하지 않는다.
+  - 방해 금지 시간대(`quietHoursActive == true`)라도 사용자가 명시적으로 요청한 테스트 발송은 즉시 전송해 단말 수신 가능 여부를 검증할 수 있도록 한다(단, `user.pushEnabled == false`이거나 활성 구독이 `0`건이면 발송하지 않고 진단 카운트와 안내 메시지를 반환한다).
+  - 만료 단말(`404`/`410 GONE`)이 감지되면 즉시 비활성화하고 `goneCount`에 집계한다.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "활성 구독 1개 기기로 테스트 알림을 발송했습니다.",
+  "data": {
+    "vapidEnabled": true,
+    "pushEnabled": true,
+    "quietHoursActive": false,
+    "activeSubscriptionCount": 1,
+    "sentCount": 1,
+    "failedCount": 0,
+    "goneCount": 0
+  },
+  "timestamp": "2026-11-26T20:55:00+09:00"
+}
+```
+
 ---
 
 ## 11. Dashboard API (`com.yakieum.domain.intake`)
@@ -1929,5 +2007,91 @@
     }
   },
   "timestamp": "2026-11-19T21:30:00+09:00"
+}
+```
+
+---
+
+## 15. Internal Scheduler Trigger API (Phase 17 예정)
+
+> **서버리스 운영 인증 규격**:
+> - 모든 `/api/internal/scheduler/**` 엔드포인트는 JWT 대신 전용 요청 헤더 `X-Scheduler-Secret: <SCHEDULER_TRIGGER_SECRET>`를 상수 시간 비교(`MessageDigest.isEqual`)로 검증한다.
+> - 서버 환경변수 `SCHEDULER_TRIGGER_SECRET`이 비어 있거나 헤더가 누락·불일치하면 항상 `403 Forbidden`을 반환한다(Fail-Closed).
+> - GCP Cloud Scheduler 무료 한도(월 3개 Job) 및 Neon 무료 티어(월 100 CU-hours, 5분 무활동 절전) 보존을 위해 3개 엔드포인트로 구성한다.
+
+### 15.1 (Phase 17 예정) 정시·다시 알림 및 미복용 전환 1분 트리거 (`POST /api/internal/scheduler/tick`)
+- **권한**: `X-Scheduler-Secret`
+- **호출 주기**: 매 1분 (`* * * * *`, `Asia/Seoul`)
+- **동작 규칙**:
+  - DB 연결 전 Upstash Redis 키 `yakieum:scheduler:next-due-epoch-sec`를 선조회한다. `now < nextDueEpochSec`이면 DB에 접속하지 않고 `skipped: true`를 즉시 반환한다.
+  - 도래 시각 도달 또는 캐시 미스(또는 Redis 장애 Fail-Open) 시 `LOCK_INTAKE_REMINDER` 분산 락 하에 `processDueReminders(now)`(`schedule.alarmEnabled == true && schedule.active == true`)와 `processMissedIntakeLogs(now)`를 수행하고, 응답 반환 전 Web Push 발송 완료를 제한 시간(`awaitDispatchTimeoutMs`) 내 대기한 뒤 다음 도래 시각을 Redis에 갱신한다.
+- **Response (`200 OK`) — 유휴 스킵 시**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "예정된 알림 도래 전이므로 DB 조회를 건너뛰었습니다.",
+  "data": {
+    "skipped": true,
+    "lockAcquired": false,
+    "remindersSent": 0,
+    "missedCount": 0,
+    "nextDueEpochSec": 1795694400
+  },
+  "timestamp": "2026-11-26T20:55:00+09:00"
+}
+```
+- **Response (`200 OK`) — 도래 실행 시**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "정시·다시 알림 및 미복용 점검 배치를 실행했습니다.",
+  "data": {
+    "skipped": false,
+    "lockAcquired": true,
+    "remindersSent": 2,
+    "missedCount": 1,
+    "nextDueEpochSec": 1795701600
+  },
+  "timestamp": "2026-11-26T21:00:00+09:00"
+}
+```
+
+### 15.2 (Phase 17 예정) 일일 유지보수(당일 로그 선생성 + 30일 경과 알림 정리) 트리거 (`POST /api/internal/scheduler/daily-maintenance`)
+- **권한**: `X-Scheduler-Secret`
+- **호출 주기**: 매일 `00:01 KST` (`1 0 * * *`, `Asia/Seoul`)
+- **동작 규칙**:
+  - `LOCK_DAILY_MATERIALIZE` 하에 `materializeDailyIntakeLogs(now)`를 실행하고, `LOCK_NOTIFICATION_LOG_CLEANUP` 하에 30일 경과 `notification_logs` 정리(`cleanupExpiredNotifications(now)`)를 수행한 뒤 Smart Gate 캐시(`yakieum:scheduler:next-due-epoch-sec`)를 무효화한다.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "일일 복약 기록 선생성 및 만료 알림 이력 정리를 완료했습니다.",
+  "data": {
+    "materializedCount": 12,
+    "cleanedNotificationCount": 5
+  },
+  "timestamp": "2026-11-27T00:01:00+09:00"
+}
+```
+
+### 15.3 (Phase 17 예정) 약물 소진 임박 알림 트리거 (`POST /api/internal/scheduler/low-stock`)
+- **권한**: `X-Scheduler-Secret`
+- **호출 주기**: 매일 `09:00 KST` (`0 9 * * *`, `Asia/Seoul`)
+- **동작 규칙**:
+  - `LOCK_LOW_STOCK_ALERT` 하에 `processLowStockAlerts(now)`를 실행해 소진 임박 정기 약물(`daysRemaining <= 3` 또는 `lowStockWarning == true`) 대상자에게 `LOW_STOCK_ALERT` Web Push 및 인앱 알림을 발송한다.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "code": "SUCCESS",
+  "message": "소진 임박 알림 배치를 실행했습니다.",
+  "data": {
+    "lockAcquired": true,
+    "alertCount": 1
+  },
+  "timestamp": "2026-11-27T09:00:00+09:00"
 }
 ```

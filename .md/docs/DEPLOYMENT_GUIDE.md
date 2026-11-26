@@ -21,6 +21,8 @@
 7. **커스텀 도메인 연결 (`yakieum-api.ttagyulab.com` & `yakieum.ttagyulab.com`)**
 8. **외부 서비스 운영 Redirect URI 등록 (Kakao / Google OAuth2)**
 9. **식약처 낱알 카탈로그(약 25,500건) Neon DB 최초 1회 적재 및 최종 검증**
+10. **배포 완료 후 최종 검증 체크리스트**
+11. **서버리스 복약 알림 스케줄러 구성 (GCP Cloud Scheduler 무료 3 Job + Redis Smart Gate)**
 
 ---
 
@@ -146,7 +148,11 @@ GitHub Actions가 이미지를 배포하기 전에, Cloud Run 서비스 껍데�
      | `JWT_SECRET` | 32바이트 이상 랜덤 문자열 (PowerShell: `[Convert]::ToBase64String((1..48 \| ForEach-Object { Get-Random -Max 256 }))`) |
      | `JWT_COOKIE_SECURE` | `true` |
      | `CORS_ALLOWED_ORIGINS` | `https://yakieum.ttagyulab.com` |
-     | `SCHEDULING_ENABLED` | `false` |
+     | `SCHEDULING_ENABLED` | `false` (내장 `@Scheduled` 비활성화, Step 11의 Cloud Scheduler HTTP 트리거 사용) |
+     | `SCHEDULER_TRIGGER_SECRET` | 32바이트 이상 랜덤 문자열 (Step 11의 Cloud Scheduler `X-Scheduler-Secret` 헤더와 동일) |
+     | `SCHEDULER_DUE_CACHE_ENABLED` | `true` (Upstash Redis Smart Gate 유휴 스킵 활성화) |
+     | `VAPID_ENABLED` / `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push 실발송 활성화 시 `true` 및 P-256 VAPID 키쌍 등록 |
+     | `VAPID_SUBJECT` / `VAPID_AWAIT_DISPATCH_TIMEOUT_MS` | `mailto:admin@ttagyulab.com` / `8000` (응답 전 Push 완료 대기 제한 시간 ms) |
      | `MFDS_API_SERVICE_KEY` | 식약처 공공데이터포털 인증키 |
      | `MFDS_PILL_ID_ENABLED` | `true` |
      | `MFDS_PILL_ID_SYNC_ON_STARTUP` | `false` (Step 9에서 초기 1회 동기화 안내 참고) |
@@ -247,3 +253,62 @@ Cloud Run은 요청이 없을 때 CPU를 절전(throttling)하므로, 최초 1�
 3. **Actuator 보안 차단**: `https://yakieum-api.ttagyulab.com/actuator/prometheus` -> 미인증 **`401 Unauthorized`**, 인증 외부 **`403 Forbidden`**
 4. **프론트엔드 연동**: `https://yakieum.ttagyulab.com`에서 로그인·회원가입·새로고침(Refresh Cookie `Secure`/`HttpOnly` 유지)·약 검색·낱알 식별 동작 확인
 5. **GCP 결제 대시보드**: 24시간 뒤 요금 `$0` 유지 및 Artifact Registry 이미지 수 `<= 2` 확인
+
+---
+
+## Step 11. 서버리스 복약 알림 스케줄러 구성 (GCP Cloud Scheduler 무료 3 Job + Redis Smart Gate)
+
+Cloud Run(`--min-instances 0`, 요청 처리 중에만 CPU 할당)과 `SCHEDULING_ENABLED=false` 정책을 유지하면서 정시·스누즈·미복용·소진 임박 복약 알림을 무료(`$0`)로 안정 구동하기 위해 **GCP Cloud Scheduler 무료 3 Job**과 **Upstash Redis Smart Gate**를 연결합니다.
+
+### 11-1. Cloud Scheduler API 활성화 및 시크릿 등록
+1. GCP 콘솔 -> **API 및 서비스(APIs & Services)** -> **라이브러리** -> **Cloud Scheduler API** 검색 후 **사용(Enable)** 클릭.
+2. 강력한 32바이트 이상 랜덤 `SCHEDULER_TRIGGER_SECRET` 값을 생성합니다(실제 생성 값은 절대 Git에 기록 금지):
+   ```powershell
+   [Convert]::ToBase64String((1..36 | ForEach-Object { Get-Random -Max 256 })) -replace '[+/=]', ''
+   ```
+3. Cloud Run 비밀 볼륨(`/secrets/.env`, Secret Manager `yakieum-secrets-key` 새 버전) 또는 Cloud Run 환경변수에 아래 항목을 반영하고 새 리비전을 배포합니다:
+   - `SCHEDULING_ENABLED=false`
+   - `SCHEDULER_TRIGGER_SECRET=<생성한 시크릿 값>`
+   - `SCHEDULER_DUE_CACHE_ENABLED=true`
+   - `VAPID_ENABLED=true`
+   - `VAPID_PUBLIC_KEY=<VAPID 공개키>`
+   - `VAPID_PRIVATE_KEY=<VAPID 개인키>`
+   - `VAPID_SUBJECT=mailto:admin@ttagyulab.com`
+   - `VAPID_AWAIT_DISPATCH_TIMEOUT_MS=8000`
+
+### 11-2. GCP Cloud Scheduler 무료 3 Job 생성 (`asia-northeast1`, `Asia/Seoul`)
+GCP Cloud Scheduler는 결제 계정당 **월 3개 Job까지 영구 무료**입니다. 좌측 메뉴 -> **Cloud Scheduler** -> **작업 만들기(Create job)** 에서 아래 3개 Job을 정확히 생성합니다.
+
+| Job 이름 | 빈도 (Cron) | 시간대 | 대상 URL (`HTTP POST`) | 필수 헤더 |
+| :--- | :--- | :--- | :--- | :--- |
+| `yakieum-scheduler-tick` | `* * * * *` | `Asia/Seoul` | `https://yakieum-api.ttagyulab.com/api/internal/scheduler/tick` | `X-Scheduler-Secret: <SCHEDULER_TRIGGER_SECRET>` |
+| `yakieum-scheduler-daily-maintenance` | `1 0 * * *` | `Asia/Seoul` | `https://yakieum-api.ttagyulab.com/api/internal/scheduler/daily-maintenance` | `X-Scheduler-Secret: <SCHEDULER_TRIGGER_SECRET>` |
+| `yakieum-scheduler-low-stock` | `0 9 * * *` | `Asia/Seoul` | `https://yakieum-api.ttagyulab.com/api/internal/scheduler/low-stock` | `X-Scheduler-Secret: <SCHEDULER_TRIGGER_SECRET>` |
+
+- **공통 세부 옵션**:
+  - **리전**: `asia-northeast1 (도쿄)`
+  - **대상 유형**: `HTTP` / **HTTP 메서드**: `POST` / **Auth 헤더**: `없음` (커스텀 `X-Scheduler-Secret` 헤더 사용)
+  - **시도 기한(Attempt deadline)**: `tick`은 `30초`, `daily-maintenance`·`low-stock`은 `60초`
+  - **재시도 횟수(Max retry attempts)**: `tick`은 `0`(다음 1분 주기에 자동 재시도), 일일 Job 2종은 `2`
+- **무료 티어 안전성 근거**:
+  - **GCP Cloud Scheduler**: 총 3 Job (무료 한도 3 Job 내 `$0`).
+  - **Upstash Redis**: 매 1분 Smart Gate `GET` 1회 = 월 약 `43,200` 커맨드 (무료 월 `500,000` 커맨드의 ~8.6%).
+  - **Neon PostgreSQL**: 예정 도래 시각 전 유휴 `tick`은 DB 커넥션을 열지 않고 즉시 `skipped: true`를 반환하므로 5분 무활동 자동 절전(Scale-to-Zero)이 정상 유지됩니다.
+
+### 11-3. 운영 트리거 및 실단말 알림 진단 검증
+1. **시크릿 Fail-Closed 차단 검증 (`403 Forbidden`)**:
+   ```powershell
+   curl.exe -i -X POST "https://yakieum-api.ttagyulab.com/api/internal/scheduler/tick"
+   curl.exe -i -X POST -H "X-Scheduler-Secret: invalid-secret" "https://yakieum-api.ttagyulab.com/api/internal/scheduler/tick"
+   ```
+   - 헤더 누락·불일치 모두 **`HTTP 403 Forbidden`** 반환을 확인합니다.
+2. **Smart Gate 정상 동작 및 Zero-DB 유휴 스킵 검증 (`200 OK`)**:
+   ```powershell
+   curl.exe -i -X POST -H "X-Scheduler-Secret: <SCHEDULER_TRIGGER_SECRET>" "https://yakieum-api.ttagyulab.com/api/internal/scheduler/tick"
+   # 직후 2회차 호출(다음 예정 알림 도래 전)
+   curl.exe -i -X POST -H "X-Scheduler-Secret: <SCHEDULER_TRIGGER_SECRET>" "https://yakieum-api.ttagyulab.com/api/internal/scheduler/tick"
+   ```
+   - 1회차: `"skipped": false`, `"lockAcquired": true`, `"nextDueEpochSec": <다음 도래 시각>` 확인.
+   - 2회차: `"skipped": true`, `"lockAcquired": false` 반환 및 즉시 응답(DB 미접속) 확인.
+3. **실단말 Web Push 진단 (`POST /api/v1/notifications/test`)**:
+   - `https://yakieum.ttagyulab.com` 로그인 및 알림 구독 허용 상태에서 `POST https://yakieum-api.ttagyulab.com/api/v1/notifications/test`(`Authorization: Bearer <ACCESS_TOKEN>`)를 호출해 `"vapidEnabled": true`, `"sentCount" >= 1`, `"failedCount": 0` 응답과 실제 기기 푸시 수신(`[약이음] 알림 테스트`)을 확인합니다. (분당 5회 초과 호출 시 `429 COMMON_TOO_MANY_REQUESTS` 확인)

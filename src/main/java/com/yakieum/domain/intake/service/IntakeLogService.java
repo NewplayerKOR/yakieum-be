@@ -13,6 +13,7 @@ import com.yakieum.domain.intake.entity.IntakeStatus;
 import com.yakieum.domain.intake.repository.IntakeLogRepository;
 import com.yakieum.domain.medication.entity.AdministrationRoute;
 import com.yakieum.domain.notification.dto.WebPushPayload;
+import com.yakieum.domain.notification.event.SchedulerDueCacheInvalidationEvent;
 import com.yakieum.domain.notification.event.WebPushDispatchEvent;
 import com.yakieum.domain.profile.entity.Profile;
 import com.yakieum.domain.profile.entity.ProfileShare;
@@ -129,6 +130,7 @@ public class IntakeLogService {
 					: log.getProfile();
 			dispatchCaregiverTakenAlert(effectiveProfile, checker, List.of(log));
 		}
+		publishDueCacheInvalidation("intake-status-update");
 
 		return IntakeStatusUpdateResponse.of(log, previousStatus);
 	}
@@ -198,6 +200,9 @@ public class IntakeLogService {
 					: newlyTakenLogs.getFirst().getProfile();
 			dispatchCaregiverTakenAlert(effectiveProfile, checker, newlyTakenLogs);
 		}
+		if (updatedCount > 0) {
+			publishDueCacheInvalidation("intake-batch-status-update");
+		}
 
 		return new IntakeBatchStatusUpdateResponse(
 				targetStatus,
@@ -238,6 +243,7 @@ public class IntakeLogService {
 		ZoneId zoneId = resolveZoneId(profile);
 		OffsetDateTime nextSnoozeAt = OffsetDateTime.now(zoneId).plusMinutes(request.snoozeMinutes());
 		log.snooze(nextSnoozeAt);
+		publishDueCacheInvalidation("intake-snooze");
 
 		return IntakeSnoozeResponse.of(log, MAX_SNOOZE_COUNT);
 	}
@@ -249,6 +255,7 @@ public class IntakeLogService {
 		List<IntakeSchedule> activeSchedules = intakeScheduleRepository
 				.findAllWithMedicationByProfileIdAndActive(profile.getId(), true);
 
+		boolean createdAny = false;
 		for (IntakeSchedule schedule : activeSchedules) {
 			if (!scheduleTimeCalculator.isScheduledOnDate(schedule, targetDate)) {
 				continue;
@@ -271,6 +278,10 @@ public class IntakeLogService {
 					.build();
 
 			intakeLogRepository.save(log);
+			createdAny = true;
+		}
+		if (createdAny) {
+			publishDueCacheInvalidation("intake-ondemand-materialize");
 		}
 	}
 
@@ -418,6 +429,12 @@ public class IntakeLogService {
 	private IntakeLog findIntakeLogOrThrow(Long logId, Long profileId) {
 		return intakeLogRepository.findWithDetailsByIdAndProfileId(logId, profileId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.INTAKE_LOG_NOT_FOUND));
+	}
+
+	private void publishDueCacheInvalidation(String reason) {
+		if (applicationEventPublisher != null) {
+			applicationEventPublisher.publishEvent(SchedulerDueCacheInvalidationEvent.of(reason));
+		}
 	}
 
 	private ZoneId resolveZoneId(Profile profile) {

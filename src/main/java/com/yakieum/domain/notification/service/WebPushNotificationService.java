@@ -1,5 +1,7 @@
 package com.yakieum.domain.notification.service;
 
+import com.yakieum.domain.notification.config.WebPushProperties;
+import com.yakieum.domain.notification.dto.NotificationTestResponse;
 import com.yakieum.domain.notification.dto.PushSendResult;
 import com.yakieum.domain.notification.dto.PushSendStatus;
 import com.yakieum.domain.notification.dto.WebPushPayload;
@@ -8,25 +10,39 @@ import com.yakieum.domain.notification.entity.PushSubscription;
 import com.yakieum.domain.notification.repository.PushSubscriptionRepository;
 import com.yakieum.domain.user.entity.User;
 import com.yakieum.domain.user.repository.UserRepository;
+import com.yakieum.global.error.BusinessException;
+import com.yakieum.global.error.ErrorCode;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 /**
- * Java 25 Virtual Threads 기반 비동기 Web Push 알림 발송, 알림 세부 설정·방해 금지 시간 판정 및 인앱 이력 적재 서비스.
+ * Java 25 Virtual Threads 기반 비동기 Web Push 알림 발송, 알림 세부 설정·방해 금지 시간 판정,
+ * 인앱 이력 적재 및 테스트 알림 즉시 진단 서비스.
  */
 @Slf4j
 @Service
 public class WebPushNotificationService {
+
+	private static final String TEST_NOTIFICATION_TITLE = "[약이음] 알림 테스트";
+	private static final String TEST_NOTIFICATION_BODY = "이 기기에서 약이음 복약 알림을 정상적으로 수신할 수 있습니다.";
+	private static final String TEST_NOTIFICATION_URL = "/settings?tab=notifications";
+	private static final String TEST_NOTIFICATION_TAG = "yakieum-test-notification";
+	private static final String TEST_NOTIFICATION_TYPE = "TEST_NOTIFICATION";
 
 	private final PushSubscriptionRepository pushSubscriptionRepository;
 	private final PushSubscriptionService pushSubscriptionService;
@@ -35,6 +51,7 @@ public class WebPushNotificationService {
 	private final WebPushSender webPushSender;
 	private final ExecutorService notificationExecutor;
 	private final Clock notificationClock;
+	private final WebPushProperties webPushProperties;
 
 	public WebPushNotificationService(
 			PushSubscriptionRepository pushSubscriptionRepository,
@@ -43,7 +60,8 @@ public class WebPushNotificationService {
 			NotificationHistoryService notificationHistoryService,
 			WebPushSender webPushSender,
 			@Qualifier("notificationExecutor") ExecutorService notificationExecutor,
-			@Qualifier("notificationClock") Clock notificationClock
+			@Qualifier("notificationClock") Clock notificationClock,
+			WebPushProperties webPushProperties
 	) {
 		this.pushSubscriptionRepository = pushSubscriptionRepository;
 		this.pushSubscriptionService = pushSubscriptionService;
@@ -52,6 +70,7 @@ public class WebPushNotificationService {
 		this.webPushSender = webPushSender;
 		this.notificationExecutor = notificationExecutor;
 		this.notificationClock = notificationClock;
+		this.webPushProperties = webPushProperties;
 	}
 
 	/**
@@ -164,5 +183,117 @@ public class WebPushNotificationService {
 					}
 					return results;
 				});
+	}
+
+	/**
+	 * 인증 사용자 본인의 활성 구독 단말에 테스트 Web Push를 즉시 발송하고 연동 상태를 진단한다 (API_SPEC.md 10.10절).
+	 * 진단 전용 유형(TEST_NOTIFICATION)이므로 notification_logs에는 적재하지 않으며,
+	 * 방해 금지 시간대(quietHoursActive=true)여도 사용자 명시 테스트 요청이므로 즉시 발송한다.
+	 */
+	public NotificationTestResponse sendTestNotification(Long userId) {
+		User user = userRepository.findById(userId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+
+		OffsetDateTime now = OffsetDateTime.now(notificationClock);
+		boolean vapidEnabled = webPushProperties != null && webPushProperties.enabled();
+		boolean pushEnabled = user.isPushEnabled();
+		boolean quietHoursActive = user.isInQuietHours(now);
+
+		List<PushSubscription> activeSubscriptions = pushSubscriptionRepository.findByUserIdAndActiveTrue(userId);
+		int activeSubscriptionCount = activeSubscriptions != null ? activeSubscriptions.size() : 0;
+
+		if (!pushEnabled || activeSubscriptionCount == 0) {
+			return new NotificationTestResponse(
+					vapidEnabled,
+					pushEnabled,
+					quietHoursActive,
+					activeSubscriptionCount,
+					0,
+					0,
+					0
+			);
+		}
+
+		WebPushPayload payload = new WebPushPayload(
+				TEST_NOTIFICATION_TITLE,
+				TEST_NOTIFICATION_BODY,
+				TEST_NOTIFICATION_URL,
+				TEST_NOTIFICATION_TAG,
+				Map.of("type", TEST_NOTIFICATION_TYPE)
+		);
+
+		List<CompletableFuture<PushSendResult>> futures = activeSubscriptions.stream()
+				.map(subscription -> CompletableFuture.supplyAsync(
+						() -> sendSafely(subscription, payload),
+						notificationExecutor
+				))
+				.toList();
+
+		long timeoutMs = webPushProperties != null
+				? webPushProperties.awaitDispatchTimeoutMs()
+				: WebPushProperties.DEFAULT_AWAIT_DISPATCH_TIMEOUT_MS;
+		try {
+			CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+					.get(timeoutMs, TimeUnit.MILLISECONDS);
+		} catch (TimeoutException ex) {
+			log.warn("테스트 Web Push 발송 대기가 제한 시간({}ms)을 초과했습니다. userId={}", timeoutMs, userId);
+		} catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			log.warn("테스트 Web Push 발송 대기 중 인터럽트가 발생했습니다. userId={}", userId, ex);
+		} catch (ExecutionException ex) {
+			log.warn("테스트 Web Push 발송 처리 중 오류가 발생했습니다. userId={}", userId, ex);
+		}
+
+		int sentCount = 0;
+		int failedCount = 0;
+		int goneCount = 0;
+		List<Long> goneSubscriptionIds = new ArrayList<>();
+
+		for (CompletableFuture<PushSendResult> future : futures) {
+			if (!future.isDone() || future.isCompletedExceptionally()) {
+				failedCount++;
+				continue;
+			}
+			PushSendResult result = future.join();
+			if (result == null) {
+				failedCount++;
+				continue;
+			}
+			switch (result.status()) {
+				case SUCCESS -> sentCount++;
+				case GONE -> {
+					goneCount++;
+					if (result.subscriptionId() != null) {
+						goneSubscriptionIds.add(result.subscriptionId());
+					}
+				}
+				case FAILED -> failedCount++;
+			}
+		}
+
+		if (!goneSubscriptionIds.isEmpty()) {
+			pushSubscriptionService.deactivateSubscriptionsByIds(
+					goneSubscriptionIds.stream().distinct().toList()
+			);
+		}
+
+		return new NotificationTestResponse(
+				vapidEnabled,
+				pushEnabled,
+				quietHoursActive,
+				activeSubscriptionCount,
+				sentCount,
+				failedCount,
+				goneCount
+		);
+	}
+
+	private PushSendResult sendSafely(PushSubscription subscription, WebPushPayload payload) {
+		try {
+			return webPushSender.send(subscription, payload);
+		} catch (RuntimeException ex) {
+			log.warn("테스트 Web Push 단건 발송 중 예외가 발생했습니다. subscriptionId={}", subscription.getId(), ex);
+			return PushSendResult.failed(subscription, 0, ex.getMessage());
+		}
 	}
 }
