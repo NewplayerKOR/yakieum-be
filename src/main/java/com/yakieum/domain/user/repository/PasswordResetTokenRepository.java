@@ -17,4 +17,9 @@ public interface PasswordResetTokenRepository {
 	 * 토큰에 매핑된 회원 ID를 원자적으로 조회하고 즉시 삭제하여 1회용 재사용을 차단한다.
 	 */
 	Optional<Long> consumeUserId(String token);
+
+	/**
+	 * 메일 발송 실패 등으로 미전송된 1회용 토큰을 즉시 삭제해 고아 토큰 잔류를 방지한다.
+	 */
+	void delete(String token);
 }
