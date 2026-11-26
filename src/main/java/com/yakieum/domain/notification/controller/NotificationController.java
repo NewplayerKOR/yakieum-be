@@ -5,12 +5,14 @@ import com.yakieum.domain.notification.dto.NotificationPreferencesResponse;
 import com.yakieum.domain.notification.dto.NotificationPreferencesUpdateRequest;
 import com.yakieum.domain.notification.dto.NotificationReadAllResponse;
 import com.yakieum.domain.notification.dto.NotificationReadResponse;
+import com.yakieum.domain.notification.dto.NotificationTestResponse;
 import com.yakieum.domain.notification.dto.PushSubscriptionCreateRequest;
 import com.yakieum.domain.notification.dto.PushSubscriptionDeleteRequest;
 import com.yakieum.domain.notification.dto.PushSubscriptionResponse;
 import com.yakieum.domain.notification.service.NotificationHistoryService;
 import com.yakieum.domain.notification.service.NotificationPreferenceService;
 import com.yakieum.domain.notification.service.PushSubscriptionService;
+import com.yakieum.domain.notification.service.WebPushNotificationService;
 import com.yakieum.global.common.ApiResponse;
 import com.yakieum.global.security.CustomUserPrincipal;
 import jakarta.validation.Valid;
@@ -29,7 +31,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * PWA Web Push 구독 관리, 알림 세부 수신 설정·방해 금지 시간 및 인앱 알림 이력함 API 컨트롤러 (API_SPEC.md 10.1~10.9절).
+ * PWA Web Push 구독 관리, 알림 세부 수신 설정·방해 금지 시간, 인앱 알림 이력함 및 테스트 알림 진단 API 컨트롤러 (API_SPEC.md 10.1~10.10절).
  */
 @RestController
 @RequestMapping("/api/v1/notifications")
@@ -39,6 +41,7 @@ public class NotificationController {
 	private final PushSubscriptionService pushSubscriptionService;
 	private final NotificationPreferenceService notificationPreferenceService;
 	private final NotificationHistoryService notificationHistoryService;
+	private final WebPushNotificationService webPushNotificationService;
 
 	/**
 	 * PWA Web Push 구독 등록 (POST /api/v1/notifications/subscriptions).
@@ -137,5 +140,30 @@ public class NotificationController {
 	) {
 		NotificationReadAllResponse response = notificationHistoryService.markAllAsRead(principal.userId());
 		return ResponseEntity.ok(ApiResponse.ok("미읽음 알림을 모두 읽음 처리했습니다.", response));
+	}
+
+	/**
+	 * 본인 활성 단말 Web Push 테스트 알림 즉시 발송 및 연동 상태 진단 (POST /api/v1/notifications/test).
+	 */
+	@PostMapping("/test")
+	public ResponseEntity<ApiResponse<NotificationTestResponse>> sendTestNotification(
+			@AuthenticationPrincipal CustomUserPrincipal principal
+	) {
+		NotificationTestResponse response = webPushNotificationService.sendTestNotification(principal.userId());
+		String message = resolveTestNotificationMessage(response);
+		return ResponseEntity.ok(ApiResponse.ok(message, response));
+	}
+
+	private String resolveTestNotificationMessage(NotificationTestResponse response) {
+		if (!response.pushEnabled()) {
+			return "전체 푸시 알림 수신 설정이 꺼져 있어 테스트 알림을 발송하지 않았습니다.";
+		}
+		if (response.activeSubscriptionCount() == 0) {
+			return "등록된 활성 푸시 구독 기기가 없어 테스트 알림을 발송하지 않았습니다.";
+		}
+		if (response.sentCount() > 0) {
+			return "활성 구독 " + response.activeSubscriptionCount() + "개 기기로 테스트 알림을 발송했습니다.";
+		}
+		return "테스트 알림 발송에 실패했거나 만료된 구독만 감지되었습니다.";
 	}
 }

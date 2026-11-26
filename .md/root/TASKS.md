@@ -23,32 +23,6 @@
 
 ### [DEV]
 
-- [ ] `TASK-P17-DEV-01` 서버리스 알림 스케줄러 HTTP 트리거 3종(`/api/internal/scheduler/{tick,daily-maintenance,low-stock}`), `X-Scheduler-Secret` 보안 인가, Upstash Redis Smart Gate 및 `alarmEnabled` 필터 구현
-  - **Phase**: Phase 17 | **담당**: DEV | **우선순위**: P0
-  - **선행 조건**: `TASK-P17-PM-01` 완료 (`SRS.md` `5.18`절, `API_SPEC.md` `15`절)
-  - **목표**:
-    1. `SchedulingTriggerProperties`(`yakieum.scheduling.trigger-secret`, `due-cache-enabled`)와 `SecurityConfig` 내 `/api/internal/scheduler/**` 전용 상수 시간(`MessageDigest.isEqual`) `X-Scheduler-Secret` 인가(시크릿 미설정·불일치 시 Fail-Closed `403`)를 구현한다.
-    2. `SchedulerDueCacheService`(Upstash Redis 키 `yakieum:scheduler:next-due-epoch-sec`, Fail-Open) 및 `InternalSchedulerController`(`tick`, `daily-maintenance`, `low-stock`)를 구현해 `tick` 유휴 시 DB 트랜잭션·JPA 호출 없이 즉시 `200 OK { skipped: true }`를 반환하여 Neon 자동 절전을 보호한다.
-    3. `IntakeLogRepository.findPendingDueForReminder`에 `schedule.alarmEnabled = true AND schedule.active = true` 필터를 추가하고, `IntakeNotificationBatchService.computeNextDueTime(now)`(정시·스누즈·미복용 마감·다음 자정 KST 중 최솟값) 및 스케줄/복약/프로필/일일생성 변경 시 Smart Gate 캐시 무효화 훅을 연동한다.
-  - **완료 기준 (DoD)**:
-    - `X-Scheduler-Secret` 누락/불일치/미설정 시 `403`, 정상 시크릿 시 `200` 응답 확인.
-    - Redis Smart Gate 히트 시 `IntakeLogRepository`/DB 호출 0회(Zero-DB), 미스·도래·Redis 장애(Fail-Open) 시 정상 배치 실행 및 다음 도래 시각 갱신 단위/통합 테스트 통과.
-    - `alarmEnabled = false` 스케줄이 정시 알림 대상에서 제외됨을 테스트로 검증.
-    - `.\gradlew.bat check --no-daemon` 전체 테스트 100% 통과(Checkstyle `main`/`test` 0건).
-
-- [ ] `TASK-P17-DEV-02` `VapidWebPushSender` `Encoding.AES128GCM`·`Urgency: HIGH` 표준화·단위 테스트, `WebPushEventListener` Cloud Run 제한 시간 대기, `POST /api/v1/notifications/test` 진단 API 및 배포 가이드 갱신
-  - **Phase**: Phase 17 | **담당**: DEV | **우선순위**: P0
-  - **선행 조건**: `TASK-P17-PM-01` 완료 (`SRS.md` `5.18`절, `API_SPEC.md` `10.10`절; `TASK-P17-DEV-01`과 병행 가능)
-  - **목표**:
-    1. `VapidWebPushSender`가 구형 `Encoding.AESGCM` 대신 `Encoding.AES128GCM` + `Urgency.HIGH` 헤더로 발송하고, 4xx/5xx 실패 시 응답 본문 요약(최대 300자, 민감정보 제외)을 로깅하도록 개선하며 실제 P-256 키쌍 기반 `VapidWebPushSenderTest` 단위 테스트를 신설한다.
-    2. `WebPushProperties`에 `awaitDispatchTimeoutMs`(`VAPID_AWAIT_DISPATCH_TIMEOUT_MS`, 기본 `8000`ms)를 추가하고 `WebPushEventListener`가 Virtual Threads 병렬 발송 결과를 제한 시간 내 대기(타임아웃 시 경고 로그 후 예외 격리)하도록 수정해 Cloud Run CPU 동결 중단 문제를 해소한다.
-    3. `POST /api/v1/notifications/test`(인증 사용자 활성 구독 즉시 진단 발송, `TEST_NOTIFICATION` 유형으로 `notification_logs` 미적재, `NotificationTestResponse` 반환, `RateLimitFilter` 사용자당 분당 5회 제한)를 구현한다.
-    4. `application.yaml`, `.env.prod.example`, `.md/docs/DEPLOYMENT_GUIDE.md`(Step 11: `SCHEDULER_TRIGGER_SECRET` 등록 및 GCP Cloud Scheduler 무료 3 Job 생성·검증 가이드)를 갱신한다.
-  - **완료 기준 (DoD)**:
-    - `VapidWebPushSenderTest`, `WebPushEventListenerTest`, `NotificationControllerTest`(`POST /api/v1/notifications/test` 및 Rate Limit) 신규/확장 테스트 통과.
-    - `.env.prod.example` 및 `DEPLOYMENT_GUIDE.md`에 실제 시크릿 값 미노출, UTF-8(No BOM)·`CJK=0` 준수.
-    - `.\gradlew.bat check --no-daemon` 전체 테스트 100% 통과(Checkstyle `main`/`test` 0건).
-
 - [ ] `TASK-P18-DEV-01` 운영 Mail Sender 하드닝 — SMTP 타임아웃, HTML+Plain-Text 멀티파트 템플릿, 발신자 표시명, 기본 URL 교정, 실패 시 토큰 정리 및 Resend 기준 배포 가이드
   - **Phase**: Phase 18 | **담당**: DEV | **우선순위**: P1
   - **선행 조건**: `TASK-P18-PM-01` 완료 (`SRS.md` `5.19`절 1항)
@@ -116,6 +90,16 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P17-DEV-02` `VapidWebPushSender` `Encoding.AES128GCM`·`Urgency: HIGH` 표준화·단위 테스트, `WebPushEventListener` Cloud Run 제한 시간 대기, `POST /api/v1/notifications/test` 진단 API 및 배포 가이드 갱신 (완료일: 2026-11-26)
+  - 핵심 결과: `VapidWebPushSender`를 `Encoding.AES128GCM` + `Urgency.HIGH` 및 4xx/5xx 300자 요약 로깅으로 표준화하고 실제 P-256 키쌍·인프로세스 HTTP 서버 기반 `VapidWebPushSenderTest`를 신설했으며, `WebPushProperties.awaitDispatchTimeoutMs`(기본 `8000`ms)·`WebPushEventListener` 제한 시간 대기, `POST /api/v1/notifications/test` 즉시 진단 API(`notification_logs` 미적재·방해 금지 우회·`410 GONE` 비활성화·계정별 분당 5회 Rate Limit) 및 `application.yaml`·`.env.prod.example`·`DEPLOYMENT_GUIDE.md` Step 11을 반영함.
+  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **90개 클래스 / 398개 테스트 100% 통과**(`VapidWebPushSenderTest`·`WebPushEventListenerTest`·`NotificationControllerTest`·`Phase09SecurityHardeningIntegrationTest` 등 포함), JaCoCo Line `91.25%` / Instruction `92.44%`, 변경 파일 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·시크릿 미노출 확인 완료.
+  - 원문 링크: [TASKS_PHASE_17.md](archive/TASKS_PHASE_17.md)
+
+- [x] `TASK-P17-DEV-01` 서버리스 알림 스케줄러 HTTP 트리거 3종(`/api/internal/scheduler/{tick,daily-maintenance,low-stock}`), `X-Scheduler-Secret` 보안 인가, Upstash Redis Smart Gate 및 `alarmEnabled` 필터 구현 (완료일: 2026-11-26)
+  - 핵심 결과: `SchedulingTriggerProperties`·`SecurityConfig` 상수 시간(`MessageDigest.isEqual`) Fail-Closed `403` 인가, `SchedulerDueCacheService`(Upstash Redis Smart Gate, Fail-Open)·`SchedulerLockManager.executeWithLockFailOpen`, `InternalSchedulerController`(`tick`, `daily-maintenance`, `low-stock`, 유휴 Zero-DB), `IntakeLogRepository.findPendingDueForReminder` `alarmEnabled`/`active` 필터, `computeNextDueTime(now)` 및 도메인 변경 `AFTER_COMMIT` Smart Gate 무효화 훅을 구현함.
+  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **90개 클래스 / 398개 테스트 100% 통과**(`SchedulerDueCacheServiceTest`·`InternalSchedulerControllerTest`·`Phase17ServerlessSchedulerIntegrationTest` 등 포함, Smart Gate Zero-DB·Redis 장애 Fail-Open·`alarmEnabled=false` 제외·`403`/`200` 검증), JaCoCo Line `91.25%`, `bootJar`(`86.79 MB`) 확인 완료.
+  - 원문 링크: [TASKS_PHASE_17.md](archive/TASKS_PHASE_17.md)
+
 - [x] `TASK-P18-PM-01` Phase 18 운영 Mail Sender 하드닝 및 Cloudflare R2 프로필 이미지 업로드 `SRS.md`/`API_SPEC.md` v2.2.0 개정, Phase 18 WBS 할당 및 프론트엔드 계약 문서 동기화 (완료일: 2026-11-26)
   - 핵심 결과: 사용자 승인 계획(Phase 18/20 독립 분리, Resend SMTP 기준 + Brevo/Gmail 호환, Cloudflare R2 `https://media.ttagyulab.com`)에 따라 `SRS.md` v2.2.0(`5.19`절·ERD)과 `API_SPEC.md` v2.2.0(`5.7`절 `POST`/`DELETE /api/v1/profiles/{profileId}/image`, `profileImageUrl` 전파, 신규 `ErrorCode` 2종, 합계 70개 API·35개 `ErrorCode`)을 개정하고, `TASKS.md` Backlog에 Phase 18 WBS 4건(`DEV-01`~`DEV-02`, `QA-01`, `PM-02`)을 추가 등록하며 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF}.md`를 동기화함.
   - 검증 범위: 수정·신설 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_18.md` 보관·`Recent Completions` 5건 제한(`OPEN_BACKLOG=8`) 및 `src/` 무변경 확인 완료.
@@ -129,16 +113,6 @@
 - [x] `TASK-P16-PM-02` Phase 16 `약이음 (yakieum)` 리브랜딩 최종 검수, 백엔드·프론트엔드 전체 활성 문서 최종 현행화 및 릴리스 마감 (완료일: 2026-11-26)
   - 핵심 결과: `com.yakieum` 347개 Java 파일(`main` 262 / `test` 85)·20개 컨트롤러 64개 API·33개 `ErrorCode` 보존 및 코드·설정·워크플로우·배포 가이드 365개 파일 잔존 구 브랜드 0건을 최종 검수하고, 백엔드 활성 문서(`SRS.md`, `API_SPEC.md`, `README.md`, `AGENTS.md`, `REBRANDING_YAKIEUM_GUIDE.md`, `FEATURES.md`, `TASKS.md`, `TASKS_PHASE_16.md`) 및 프론트엔드 전달 문서 4종(`front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW,REBRANDING_YAKIEUM_GUIDE}.md`) 전체를 `약이음 (yakieum)` v2.0.0 완료 상태로 최종 동기화해 Phase 16 릴리스를 마감함.
   - 검증 범위: PM 독립 Gradle 재검증(JUnit `85개 클래스 / 370개 테스트` 100% 통과, Checkstyle 0건, JaCoCo Line `90.70%` / Instruction `91.83%`), 활성 문서 12종 UTF-8(No BOM)·`FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md`(`DIFF=6`)·`REBRANDING_YAKIEUM_GUIDE.md`(`DIFF=0`) 일치, `OPEN_BACKLOG=0`/`RECENT=5` 및 `src/` 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
-
-- [x] `TASK-P16-QA-01` Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩 잔존 키워드 전수 감사, 전체 회귀 및 `yakieum` DB 실서버 스모크 검증 (완료일: 2026-11-26)
-  - 핵심 결과: 코드·설정·워크플로우·배포 가이드 365개 파일 전수 감사에서 잔존 구 브랜드(`phillog`/`phill-log`/`필로그`/`PL-`) **0건**을 확인하고, 전체 Gradle 회귀(`85개 클래스 / 370개 테스트`, Checkstyle 0건, JaCoCo Line `90.77%`, `yakieum-back-0.0.1-SNAPSHOT.jar`) 및 로컬 PostgreSQL 18 신규 `yakieum` DB + Redis 7 `prod`(`ddl-auto: validate`) Flyway `V1`~`V5` 기동·실 API 스모크(`/api/health` `yakieum-back`, `/actuator/health` 상세 미노출, `/actuator/prometheus` `application="yakieum-back"`, 초대 코드 `YI-`, CSV/JSON 내보내기 `yakieum-intake-...`)를 통과한 뒤 `FEATURES.md`를 `약이음 (yakieum)` 기준으로 현행화함.
-  - 검증 범위: 전수 감사 365개 파일 0건, JUnit 85개 클래스 / 370개 테스트 100% 통과, 신규 `yakieum` DB Flyway `V1`~`V5`(`pg_trgm` GIN 5종)·`prod` 실 API 스모크(잔여 QA 계정 0건), 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
-  - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
-
-- [x] `TASK-P16-DEV-02` `약이음 (yakieum)` Tier 3 리브랜딩 (2) — 설정·Docker·프로퍼티/메트릭(`yakieum.*`)·대외 노출 문자열(`yakieum-back`, `YI-`, `yakieum-intake-`, 메일·OAuth2) 일괄 전환 (완료일: 2026-11-25)
-  - 핵심 결과: `docker-compose.yml`, `.env.example`, `.env.prod.example`, `.github/workflows/{ci,deploy-cloudrun}.yml`(`yakieum`/`yakieum-back`), `DEPLOYMENT_GUIDE.md`, `application.yaml`(main/test), `V1__init.sql`, Spring 프로퍼티·조건 빈 10종(`yakieum.*`), 메트릭 4종(`yakieum.*`), 대외 노출 문자열(`yakieum-back`, `YI-`, `yakieum-intake-`, `"약이음 사용자"`, `"[약이음] 비밀번호 재설정 안내"`) 및 56개 테스트 파일 전면 전환(`OAuth2ClientTest` 폴백·`SmtpPasswordResetMailSenderTest` 추가)을 완료함.
-  - 검증 범위: 전수 감사 잔존 구 브랜드 **0건**, Gradle Checkstyle(`main`/`test` 0건)·JUnit **85개 클래스 / 370개 테스트 100% 통과**·JaCoCo Line `90.77%`·변경 90개 파일 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 검증 완료.
   - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
 
 ---

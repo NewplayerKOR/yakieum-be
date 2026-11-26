@@ -76,7 +76,9 @@ import org.springframework.web.context.WebApplicationContext;
 		"yakieum.rate-limit.signup-max-requests=2",
 		"yakieum.rate-limit.signup-window-seconds=60",
 		"yakieum.rate-limit.drug-search-max-requests=2",
-		"yakieum.rate-limit.drug-search-window-seconds=60"
+		"yakieum.rate-limit.drug-search-window-seconds=60",
+		"yakieum.rate-limit.notification-test-max-requests=2",
+		"yakieum.rate-limit.notification-test-window-seconds=60"
 })
 class Phase09SecurityHardeningIntegrationTest {
 
@@ -335,6 +337,27 @@ class Phase09SecurityHardeningIntegrationTest {
 		mockMvc.perform(get("/api/v1/drugs/search")
 						.param("keyword", "타이레놀")
 						.header("X-Forwarded-For", "10.20.0.3")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "55"))
+				.andExpect(jsonPath("$.code").value(RateLimitFilter.CODE_TOO_MANY_REQUESTS));
+
+		// 4. /api/v1/notifications/test (인증 계정 userId별 한도 2회 - IP가 달라도 동일 계정이면 429 차단)
+		mockMvc.perform(post("/api/v1/notifications/test")
+						.header("X-Forwarded-For", "10.30.0.1")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT, "2"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "1"));
+
+		mockMvc.perform(post("/api/v1/notifications/test")
+						.header("X-Forwarded-For", "10.30.0.2")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "0"));
+
+		mockMvc.perform(post("/api/v1/notifications/test")
+						.header("X-Forwarded-For", "10.30.0.3")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isTooManyRequests())
 				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "55"))

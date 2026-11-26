@@ -3,7 +3,7 @@ package com.yakieum.global.security;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * 핵심 인증·의약품 검색 엔드포인트 대상 Redis 기반 Rate Limiting 정책 프로퍼티.
+ * 핵심 인증·의약품 검색·테스트 알림 엔드포인트 대상 Redis 기반 Rate Limiting 정책 프로퍼티.
  */
 @ConfigurationProperties(prefix = "yakieum.rate-limit")
 public record RateLimitProperties(
@@ -15,7 +15,9 @@ public record RateLimitProperties(
 		int drugSearchMaxRequests,
 		long drugSearchWindowSeconds,
 		int passwordResetMaxRequests,
-		long passwordResetWindowSeconds
+		long passwordResetWindowSeconds,
+		int notificationTestMaxRequests,
+		long notificationTestWindowSeconds
 ) {
 
 	public boolean isEnabled() {
@@ -52,5 +54,13 @@ public record RateLimitProperties(
 
 	public long resolvedPasswordResetWindowSeconds() {
 		return passwordResetWindowSeconds > 0 ? passwordResetWindowSeconds : 60L;
+	}
+
+	public int resolvedNotificationTestMaxRequests() {
+		return notificationTestMaxRequests > 0 ? notificationTestMaxRequests : 5;
+	}
+
+	public long resolvedNotificationTestWindowSeconds() {
+		return notificationTestWindowSeconds > 0 ? notificationTestWindowSeconds : 60L;
 	}
 }

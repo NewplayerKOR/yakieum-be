@@ -22,7 +22,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 핵심 인증(/api/v1/auth/login, /api/v1/auth/signup) 및 의약품 검색(/api/v1/drugs/search) API에
+ * 핵심 인증(/api/v1/auth/login, /api/v1/auth/signup, /api/v1/auth/password-reset/request),
+ * 의약품 검색(/api/v1/drugs/search) 및 테스트 알림(/api/v1/notifications/test) API에
  * IP·계정별 Redis Rate Limiting(429 Too Many Requests)을 적용하는 서블릿 필터.
  */
 @Component
@@ -38,6 +39,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 	private static final String SIGNUP_PATH = "/api/v1/auth/signup";
 	private static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/auth/password-reset/request";
 	private static final String DRUG_SEARCH_PATH = "/api/v1/drugs/search";
+	private static final String NOTIFICATION_TEST_PATH = "/api/v1/notifications/test";
 
 	private final RateLimitProperties rateLimitProperties;
 	private final ObjectProvider<RedisRateLimiter> redisRateLimiterProvider;
@@ -120,6 +122,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
 					"rate-limit:drugs:search:" + subject,
 					rateLimitProperties.resolvedDrugSearchMaxRequests(),
 					rateLimitProperties.resolvedDrugSearchWindowSeconds()
+			);
+		}
+
+		if (HttpMethod.POST.matches(method) && NOTIFICATION_TEST_PATH.equals(path)) {
+			String subject = resolveAuthenticatedUserOrIp(request);
+			return new RateLimitRule(
+					"rate-limit:notifications:test:" + subject,
+					rateLimitProperties.resolvedNotificationTestMaxRequests(),
+					rateLimitProperties.resolvedNotificationTestWindowSeconds()
 			);
 		}
 

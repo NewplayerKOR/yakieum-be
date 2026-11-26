@@ -11,14 +11,21 @@ public record WebPushProperties(
 		String publicKey,
 		String privateKey,
 		String subject,
-		int ttlSeconds
+		int ttlSeconds,
+		long awaitDispatchTimeoutMs
 ) {
+
+	public static final long DEFAULT_AWAIT_DISPATCH_TIMEOUT_MS = 8000L;
+
 	public WebPushProperties {
 		if (subject == null || subject.isBlank()) {
 			subject = "mailto:admin@yakieum.com";
 		}
 		if (ttlSeconds <= 0) {
 			ttlSeconds = 3600;
+		}
+		if (awaitDispatchTimeoutMs <= 0L) {
+			awaitDispatchTimeoutMs = DEFAULT_AWAIT_DISPATCH_TIMEOUT_MS;
 		}
 	}
 }
