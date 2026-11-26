@@ -79,3 +79,55 @@
     - JaCoCo (`build/reports/jacoco/test/jacocoTestReport.xml`): Line **90.77% (6276/6914)**, Instruction **91.88% (29844/32480)**, Branch **71.33% (2555/3582)**.
     - UTF-8 무결성 검사: 변경·신설 90개 파일(코드·설정·워크플로우·문서) 전체 `BOM=0`, `U+FFFD=0`, `CJK=0`, `DecodeErr=0`.
   - **미실행 사항**: 로컬 `yakieum` PostgreSQL 18 + Redis 7 `prod`(`ddl-auto: validate`) 실기동 스모크 및 `FEATURES.md` 현행화는 후속 `TASK-P16-QA-01`에서 수행함.
+
+---
+
+- [x] `TASK-P16-QA-01` Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩 잔존 키워드 전수 감사, 전체 회귀 및 `yakieum` DB 실서버 스모크 검증
+  - **Phase**: Phase 16
+  - **담당**: QA / DevOps
+  - **우선순위**: P1
+  - **완료일**: 2026-11-26
+  - **관련 브랜치**: `qa/task-p16-qa-01`
+  - **목표**: `TASK-P16-DEV-01`~`DEV-02` 산출물의 잔존 `phillog`/`phill-log`/`필로그` 0건을 전수 감사하고, 전체 회귀 빌드·신규 `yakieum` PostgreSQL 18 + Redis 7 `prod`(`ddl-auto: validate`) Flyway `V1`~`V5` 기동·실 API 스모크(`/api/health` `yakieum-back`, 초대코드 `YI-`, CSV `yakieum-intake-...`) 검증 완료 후 `FEATURES.md`를 `약이음 (yakieum)` 기준으로 현행화한다.
+  - **완료 기준 (DoD)**:
+    - 코드/설정 파일 잔존 구 브랜드 키워드 0건 확인.
+    - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` 전체 100% 통과(Checkstyle 0건), 로컬 PostgreSQL 18 `yakieum` DB `prod` 기동·실 API 스모크 통과 및 `FEATURES.md` 갱신.
+  - **실제 결과**:
+    - 잔존 구 브랜드 키워드 전수 감사: `src/`, `.github/`, `config/`, `build.gradle.kts`, `settings.gradle.kts`, `docker-compose.yml`, `.env.example`, `.env.prod.example`, `Dockerfile`, `.md/docs/DEPLOYMENT_GUIDE.md` 총 **365개 파일** 스캔 결과 `phillog`/`phill-log`/`필로그`/`PL-` 매치 **0건** 확인.
+    - 전체 Gradle 회귀 및 `bootJar` 빌드 검증: JUnit **85개 클래스 / 370개 테스트 100% 통과** (`failures=0`, `errors=0`, `skipped=0`), Checkstyle `main`/`test` **0건**, JaCoCo Line **90.77% (6276/6914)** / Instruction **91.88% (29844/32480)** / Branch **71.33% (2555/3582)**, `yakieum-back-0.0.1-SNAPSHOT.jar`(86.76 MB, `Start-Class: com.yakieum.YakieumBackApplication`, `Implementation-Title: yakieum-back`) 검증 완료.
+    - 로컬 PostgreSQL 18 신규 `yakieum` DB + Redis 7 `prod`(`ddl-auto: validate`) 기동 및 실 API 스모크 검증:
+      - Flyway `V1`~`V5` 클린 적용(`public` 테이블 15개, `pill_identification_items` `pg_trgm` GIN 인덱스 5종).
+      - `GET /api/health` → `200 OK` (`"service": "yakieum-back"`, `"status": "UP"`).
+      - `GET /actuator/health` → `200 OK` (`{"groups":["liveness","readiness"],"status":"UP"}`, `show-details: never` 상세 미노출).
+      - `GET /actuator/prometheus` → `200 OK` (`application="yakieum-back"` 태그 확인).
+      - `POST /api/v1/auth/signup` → `201 Created`, 기본 `SELF` 프로필 생성 후 `POST /api/v1/profiles/1/shares/invite` → `201 Created` (`YI-973W-VR6X`, `^YI-[A-Z0-9]{4}-[A-Z0-9]{4}$` 일치).
+      - `GET /api/v1/profiles/1/intake-logs/export?format=CSV` / `JSON` → `200 OK`, `Content-Disposition: attachment; filename="yakieum-intake-1-2026-11-26_2026-11-26.{csv|json}"`.
+      - `DELETE /api/v1/users/me` → `200 OK`, 잔여 사용자 `0`건 정리 완료.
+    - `FEATURES.md` 기능 카탈로그(`yakieum-back`, `YI-XXXX-XXXX`, `yakieum-intake-...`) 및 Changelog 현행화 완료.
+  - **진행 중 실패·판단 이력**:
+    - 최초 `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` 실행 시 `DEV-01`·`DEV-02`와 동일하게 백그라운드 IntelliJ IDEA JPS 자동 컴파일러가 `:clean` 직후 `build/classes/java/main`을 동시 덮어써 `:compileTestJava`에서 `NoSuchFileException`이 발생함. `compileJava compileTestJava` 안정화 후 `checkstyleMain`, `checkstyleTest`, `test`, `jacocoTestReport`, `bootJar` 전 태스크를 `--rerun`으로 재실행해 100% 통과를 검증함.
+    - 로컬 `yakieum-postgres` 컨테이너가 기존 `.env`의 `phillog` DB로 초기화되어 있어, 기존 로컬 데이터를 보존하면서 신규 `yakieum` 데이터베이스를 별도 생성(`CREATE DATABASE yakieum`)해 Flyway `V1`~`V5` 클린 마이그레이션과 `prod` 실서버 스모크를 검증함.
+  - **검증 범위 및 증거**:
+    - 전수 감사 365개 파일 `RESIDUAL_MATCHES=0`, JUnit `85개 클래스 / 370개 테스트` 100% 통과, Checkstyle 0건, JaCoCo Line `90.77%`, `bootJar` 86.76 MB, 로컬 신규 `yakieum` DB + Redis 7 `prod` 스모크 통과(`users=0`), `src/main/` 무변경, 수정 문서 3종(`FEATURES.md`, `TASKS.md`, `TASKS_PHASE_16.md`) UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
+  - **미실행 사항**: `README.md`·`front/.md/docs/*` 최종 동기화 및 Phase 16 릴리스 마감은 후속 `TASK-P16-PM-02`에서 수행함.
+
+---
+
+- [x] `TASK-P16-PM-02` Phase 16 `약이음 (yakieum)` 리브랜딩 최종 검수, 백엔드·프론트엔드 전체 활성 문서 최종 현행화 및 릴리스 마감
+  - **Phase**: Phase 16
+  - **담당**: PM
+  - **우선순위**: P1
+  - **완료일**: 2026-11-26
+  - **목표**: `TASK-P16-DEV-01`~`DEV-02`, `TASK-P16-QA-01` 완료 산출물을 최종 검수하고 `API_SPEC.md`·`SRS.md`·`README.md`·`AGENTS.md`·`FEATURES.md`·`REBRANDING_YAKIEUM_GUIDE.md`·`TASKS.md`·`archive/TASKS_PHASE_16.md` 및 `front/.md/docs/*` 전체를 `약이음 (yakieum)` v2.0.0 최종 완료 상태로 동기화한다.
+  - **완료 기준 (DoD)**:
+    - `com.yakieum` 패키지 구조(`com/phillog` 완전 제거), 20개 컨트롤러 64개 API·33개 `ErrorCode` 보존, 코드·설정·워크플로우·배포 가이드 잔존 구 브랜드 0건 및 전체 Gradle 회귀 테스트 100% 통과를 독립 재확인한다.
+    - 백엔드 및 프론트엔드 전체 활성 문서(`SRS.md`, `API_SPEC.md`, `README.md`, `AGENTS.md`, `FEATURES.md`, `REBRANDING_YAKIEUM_GUIDE.md`, `TASKS.md`, `TASKS_PHASE_16.md`, `front/.md/docs/*`)가 `약이음 (yakieum)` v2.0.0 완료 상태로 동기화되며 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 및 `REBRANDING_YAKIEUM_GUIDE.md` 정합성·`TASKS.md` `OPEN_BACKLOG=0`/`RECENT=5`·`src/main/` 무변경 기준을 통과한다.
+  - **실제 결과**:
+    - 코드·인프라 최종 감사: 구 `com/phillog` 디렉터리 완전 제거(`old_main=False`, `old_test=False`), `com.yakieum` 총 347개 Java 파일(`main` 262 / `test` 85), 20개 컨트롤러 64개 API·33개 `ErrorCode` 보존, 코드·설정·워크플로우·배포 가이드 365개 파일 잔존 구 브랜드 키워드 **0건**, 핵심 브랜드 식별자 14종(`com.yakieum`, `yakieum-back`, `YakieumBackApplication`, `YI-`, `yakieum-intake-`, `"약이음 사용자"`, `"[약이음] 비밀번호 재설정 안내"`, `yakieum.mfds.api.duration`, `yakieum-postgres`, `CLOUD_RUN_SERVICE: yakieum-back` 등) 및 `bootJar`(`yakieum-back-0.0.1-SNAPSHOT.jar`, 86.76 MB) 일치 확인 완료.
+    - 백엔드 활성 문서 최종 현행화: `SRS.md`(v2.0.0 완료, 패키지 트리·엔티티 패키지 `com.yakieum.domain.*`·`yakieum-intake-`·`5.17`절 완료 갱신), `API_SPEC.md`(v2.0.0 완료, `yakieum-back`·`com.yakieum.domain.*`·`user@yakieum.com`·`YI-9F8A-2C4B`·`yakieum-intake-`), `README.md`(제목·개요·Phase 16 완료·`docker build -t yakieum-back:latest`·Flyway `V1`~`V5`·`yakieum.*` 메트릭), `AGENTS.md`(프로젝트명 `약이음 (yakieum)`), `REBRANDING_YAKIEUM_GUIDE.md`(Phase 16 완료 반영), `FEATURES.md`(Changelog 추가), `TASKS.md`(`OPEN_BACKLOG=0`, `RECENT=5`) 및 `archive/TASKS_PHASE_16.md` 최종 갱신 완료.
+    - 프론트엔드 전달 문서 최종 동기화: `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW,REBRANDING_YAKIEUM_GUIDE}.md` 4종 전체를 `약이음 (yakieum)` v2.0.0 완료 상태로 동기화(`YI-XXXX-XXXX`, `yakieum-back`, `yakieum-last-user`, `yakieum-offline-intake-queue`, `CORS_ALLOWED_ORIGINS` 안내 현행화).
+  - **검증 범위 및 증거**:
+    - PM 독립 재검증 명령(JDK 25, 대상 커밋 `c2b7a1a`): `.\gradlew.bat checkstyleMain --rerun checkstyleTest --rerun test --rerun jacocoTestReport --rerun --no-daemon` → **BUILD SUCCESSFUL (50s)**.
+    - JUnit(`build/test-results/test/TEST-*.xml`): **85개 클래스 / 370개 테스트 100% 통과** (`failures=0`, `errors=0`, `skipped=0`), Checkstyle `main`/`test` 위반 **0건**, JaCoCo(`build/reports/jacoco/test/jacocoTestReport.xml`): Line **90.70% (6271/6914)**, Instruction **91.83% (29827/32480)**, Branch **71.33% (2555/3582)**.
+    - 문서 무결성 검증: 백엔드·프론트엔드 활성 문서 12종 UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md` 참조 치환 3줄(`API_SPEC_DIFF_LINES=6`) 외 100% 일치, 양방향 `REBRANDING_YAKIEUM_GUIDE.md` 100% 일치, 활성 명세(`README.md`, `AGENTS.md`, `API_SPEC.md`, `FRONTEND_HANDOFF.md`, `PROJECT_OVERVIEW.md`, `DEPLOYMENT_GUIDE.md`) 잔존 구 브랜드 키워드 0건, `TASKS.md` `OPEN_BACKLOG=0`/`RECENT=5`, 과거 아카이브 `TASKS_PHASE_01`~`15` 및 제품 소스 코드(`src/`) 무변경 확인 완료.
+  - **미실행 사항**: 운영 Cloud Run(`yakieum-back`)·Neon·커스텀 도메인(`yakieum-api.ttagyulab.com`, `yakieum.ttagyulab.com`) 및 프론트엔드 리브랜딩 배포 전환은 별도 운영 전환 시점에 수행함.

@@ -21,24 +21,21 @@
 
 ## 2. Backlog (대기 중인 작업)
 
-### [QA / DevOps]
-
-- [ ] `TASK-P16-QA-01` Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩 잔존 키워드 전수 감사, 전체 회귀 및 `yakieum` DB 실서버 스모크 검증
-  - **Phase**: Phase 16 | **담당**: QA / DevOps | **우선순위**: P1
-  - **목표**: `TASK-P16-DEV-01`~`DEV-02` 산출물의 잔존 `phillog`/`phill-log`/`필로그` 0건을 전수 감사하고, 전체 회귀 빌드·신규 `yakieum` PostgreSQL 18 + Redis 7 `prod`(`ddl-auto: validate`) Flyway `V1`~`V5` 기동·실 API 스모크(`/api/health` `yakieum-back`, 초대코드 `YI-`, CSV `yakieum-intake-...`) 검증 완료 후 `FEATURES.md`를 `약이음 (yakieum)` 기준으로 현행화한다.
-  - **완료 기준 (DoD)**:
-    - 코드/설정 파일 잔존 구 브랜드 키워드 0건 확인.
-    - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` 전체 100% 통과(Checkstyle 0건), 로컬 PostgreSQL 18 `yakieum` DB `prod` 기동·실 API 스모크 통과 및 `FEATURES.md` 갱신.
-
-### [PM]
-
-- [ ] `TASK-P16-PM-02` Phase 16 `약이음 (yakieum)` 리브랜딩 최종 검수, 백엔드·프론트엔드 전체 활성 문서 최종 현행화 및 릴리스 마감
-  - **Phase**: Phase 16 | **담당**: PM | **우선순위**: P1
-  - **목표**: `TASK-P16-DEV-01`~`DEV-02`, `TASK-P16-QA-01` 완료 산출물을 최종 검수하고 `API_SPEC.md`·`SRS.md`·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_16.md` 및 `front/.md/docs/*` 전체를 `약이음 (yakieum)` v2.0.0 최종 완료 상태로 동기화한다.
+(현재 대기 중인 작업 없음)
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P16-PM-02` Phase 16 `약이음 (yakieum)` 리브랜딩 최종 검수, 백엔드·프론트엔드 전체 활성 문서 최종 현행화 및 릴리스 마감 (완료일: 2026-11-26)
+  - 핵심 결과: `com.yakieum` 347개 Java 파일(`main` 262 / `test` 85)·20개 컨트롤러 64개 API·33개 `ErrorCode` 보존 및 코드·설정·워크플로우·배포 가이드 365개 파일 잔존 구 브랜드 0건을 최종 검수하고, 백엔드 활성 문서(`SRS.md`, `API_SPEC.md`, `README.md`, `AGENTS.md`, `REBRANDING_YAKIEUM_GUIDE.md`, `FEATURES.md`, `TASKS.md`, `TASKS_PHASE_16.md`) 및 프론트엔드 전달 문서 4종(`front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW,REBRANDING_YAKIEUM_GUIDE}.md`) 전체를 `약이음 (yakieum)` v2.0.0 완료 상태로 최종 동기화해 Phase 16 릴리스를 마감함.
+  - 검증 범위: PM 독립 Gradle 재검증(JUnit `85개 클래스 / 370개 테스트` 100% 통과, Checkstyle 0건, JaCoCo Line `90.70%` / Instruction `91.83%`), 활성 문서 12종 UTF-8(No BOM)·`FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md`(`DIFF=6`)·`REBRANDING_YAKIEUM_GUIDE.md`(`DIFF=0`) 일치, `OPEN_BACKLOG=0`/`RECENT=5` 및 `src/` 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
+
+- [x] `TASK-P16-QA-01` Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩 잔존 키워드 전수 감사, 전체 회귀 및 `yakieum` DB 실서버 스모크 검증 (완료일: 2026-11-26)
+  - 핵심 결과: 코드·설정·워크플로우·배포 가이드 365개 파일 전수 감사에서 잔존 구 브랜드(`phillog`/`phill-log`/`필로그`/`PL-`) **0건**을 확인하고, 전체 Gradle 회귀(`85개 클래스 / 370개 테스트`, Checkstyle 0건, JaCoCo Line `90.77%`, `yakieum-back-0.0.1-SNAPSHOT.jar`) 및 로컬 PostgreSQL 18 신규 `yakieum` DB + Redis 7 `prod`(`ddl-auto: validate`) Flyway `V1`~`V5` 기동·실 API 스모크(`/api/health` `yakieum-back`, `/actuator/health` 상세 미노출, `/actuator/prometheus` `application="yakieum-back"`, 초대 코드 `YI-`, CSV/JSON 내보내기 `yakieum-intake-...`)를 통과한 뒤 `FEATURES.md`를 `약이음 (yakieum)` 기준으로 현행화함.
+  - 검증 범위: 전수 감사 365개 파일 0건, JUnit 85개 클래스 / 370개 테스트 100% 통과, 신규 `yakieum` DB Flyway `V1`~`V5`(`pg_trgm` GIN 5종)·`prod` 실 API 스모크(잔여 QA 계정 0건), 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
+  - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
 
 - [x] `TASK-P16-DEV-02` `약이음 (yakieum)` Tier 3 리브랜딩 (2) — 설정·Docker·프로퍼티/메트릭(`yakieum.*`)·대외 노출 문자열(`yakieum-back`, `YI-`, `yakieum-intake-`, 메일·OAuth2) 일괄 전환 (완료일: 2026-11-25)
   - 핵심 결과: `docker-compose.yml`, `.env.example`, `.env.prod.example`, `.github/workflows/{ci,deploy-cloudrun}.yml`(`yakieum`/`yakieum-back`), `DEPLOYMENT_GUIDE.md`, `application.yaml`(main/test), `V1__init.sql`, Spring 프로퍼티·조건 빈 10종(`yakieum.*`), 메트릭 4종(`yakieum.*`), 대외 노출 문자열(`yakieum-back`, `YI-`, `yakieum-intake-`, `"약이음 사용자"`, `"[약이음] 비밀번호 재설정 안내"`) 및 56개 테스트 파일 전면 전환(`OAuth2ClientTest` 폴백·`SmtpPasswordResetMailSenderTest` 추가)을 완료함.
@@ -46,7 +43,7 @@
   - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
 
 - [x] `TASK-P16-DEV-01` `약이음 (yakieum)` Tier 3 리브랜딩 (1) — Java 루트 패키지 `com.phillog` → `com.yakieum` 346개 파일 전면 이전 및 빌드/메인 클래스 정비 (완료일: 2026-11-25)
-  - 핵심 결과: `build.gradle.kts`(`group = "com.yakieum"`)·`settings.gradle.kts`(`rootProject.name = "yakieum-back"`) 전환, `src/main/java`(262개)·`src/test/java`(84개) 총 346개 Java 파일 `com.yakieum` 전면 이전(JPQL FQN 5곳 포함), `YakieumBackApplication`/`YakieumBackApplicationTests` 개명, 구 `com/phillog` 디렉터리 완전 제거 및 `Dockerfile` `bootJar`(`yakieum-back-0.0.1-SNAPSHOT.jar`, `Start-Class: com.yakieum.YakieumBackApplication`) 호환 확인을 완료함.
+  - 핵심 결과: `build.gradle.kts`(`group = "com.yakieum"`)·`settings.gradle.kts`(`rootProject.name = "yakieum-back"`) 전환, `src/main/java/com/phillog/**`(262개)·`src/test/java/com/phillog/**`(84개) 총 346개 Java 파일 `com.yakieum` 전면 이전(JPQL FQN 5곳 포함), `YakieumBackApplication`/`YakieumBackApplicationTests` 개명, 구 `com/phillog` 디렉터리 완전 제거 및 `Dockerfile` `bootJar`(`yakieum-back-0.0.1-SNAPSHOT.jar`, `Start-Class: com.yakieum.YakieumBackApplication`) 호환 확인을 완료함.
   - 검증 범위: Gradle 컴파일·Checkstyle(`main`/`test` 0건)·JUnit **84개 클래스 / 366개 테스트 100% 통과**·JaCoCo Line `90.41%`·`bootJar` 매니페스트 및 348개 파일 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 검증 완료.
   - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
 
@@ -54,16 +51,6 @@
   - 핵심 결과: `main`을 `origin/main`(`b2f00dc`, Phase 14~15 반영 완료)으로 최신 동기화하고, 신규 브랜드 `약이음 (yakieum)` Tier 3 전면 리브랜딩 매핑(`com.yakieum`, `YakieumBackApplication`, `yakieum-back`, `yakieum.*`, Docker/DB `yakieum`, 초대코드 `YI-XXXX-XXXX`, 내보내기 `yakieum-intake-...`, 메일·OAuth2 기본 닉네임)을 `SRS.md`/`API_SPEC.md` v2.0.0에 확정 반영한 뒤 Phase 16 WBS 4건(`DEV-01`~`DEV-02`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/*` 3종 동기화를 완료함.
   - 검증 범위: 수정 문서 8종 UTF-8(No BOM)·CJK/치환문자 0건·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_16.md` 보관·`Recent Completions` 5건 제한(`OPEN_BACKLOG=4`) 및 `src/main/` 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_16.md](archive/TASKS_PHASE_16.md)
-
-- [x] `TASK-P15-QA-01` `https://phill-log-api.ttagyulab.com` 실 운영 배포 E2E 스모크·보안·CORS 및 Neon 낱알 카탈로그(25,502건) 적재 검증 (완료일: 2026-11-25)
-  - 핵심 결과: 운영 Neon PostgreSQL에 식약처 낱알 카탈로그 **25,502건**을 적재하고 실측 용량(테이블+인덱스 9종 **20 MB**, 전체 DB **29 MB** / 무료 티어 500 MB의 5.8%)을 확인했으며, `https://phill-log-api.ttagyulab.com` 실 운영 환경에서 `/api/health`(200), `/actuator/health`(200 `UP`, 상세 미노출), `/actuator/prometheus`(미인증 401 / 인증 외부 403 차단), `https://phill-log.ttagyulab.com` CORS(`Allow-Credentials: true`, `Content-Disposition` 노출)·비허용 Origin(403), 회원가입·Refresh 쿠키(`Secure; HttpOnly; SameSite=Lax`) 왕복·로테이션, 낱알 식별 검색(`totalElements=7337`, 2회차 Redis 캐시 히트 `987ms -> 450ms`), 임시 QA 계정 탈퇴 정리(잔여 0건)를 최종 검증함.
-  - 검증 범위: 실 운영 Cloud Run(`asia-northeast1`) + Neon DB(`V1`~`V5`) + Upstash Redis 라이브 E2E 스모크 통과, `src/main/` 무변경, 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
-  - 원문 링크: [TASKS_PHASE_15.md](archive/TASKS_PHASE_15.md)
-
-- [x] `TASK-P15-OPS-01` GCP Cloud Run · Neon · Upstash · DNS(`ttagyulab.com`) · Vercel 수동 인프라 구축 상세 가이드 작성 (완료일: 2026-11-24)
-  - 핵심 결과: 사용자가 직접 콘솔에 접속해 월 $0~$1 수준의 포트폴리오 운영 인프라를 구축할 수 있도록 `.md/docs/DEPLOYMENT_GUIDE.md`(Step 1~10: Neon DB, Upstash TLS Redis, GCP 예산 경보·Artifact Registry 정리 정책·Service Account, Cloud Run 서비스·환경변수, GitHub Secrets, `ttagyulab.com` DNS·SSL 매핑, OAuth2 Redirect URI, 낱알 카탈로그 초기 적재 및 검증 체크리스트)를 작성함.
-  - 검증 범위: `.md/docs/DEPLOYMENT_GUIDE.md` UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
-  - 원문 링크: [TASKS_PHASE_15.md](archive/TASKS_PHASE_15.md)
 
 ---
 

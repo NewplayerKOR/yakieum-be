@@ -1,9 +1,9 @@
 # 약이음 (yakieum) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v2.0.0 (Phase 16 `약이음(yakieum)` Tier 3 전면 리브랜딩 사전 계약 반영)
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-25)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`
-- **대상 패키지 루트**: `com.yakieum` *(Phase 16 `TASK-P16-DEV-01`에서 `com.phillog` → `com.yakieum` 전면 이전 예정)*
+- **문서 버전**: v2.0.0 (Phase 16 `약이음(yakieum)` Tier 3 전면 리브랜딩 구현·QA·최종 검수 완료)
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-26)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`
+- **대상 패키지 루트**: `com.yakieum` *(Phase 16 `TASK-P16-DEV-01`~`PM-02`에서 `com.phillog` → `com.yakieum` 전면 이전 및 검증 완료)*
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
 ---
@@ -13,8 +13,8 @@
 도메인 응집도를 높이고 계층 간 결합도를 낮추기 위해 도메인 중심 패키지와 하위 계층(`entity`, `repository`, `service`, `controller`, `dto`) 분리 구조를 채택한다.
 
 ```text
-com.phillog
-├── PhillLogBackApplication.java
+com.yakieum
+├── YakieumBackApplication.java
 ├── global
 │   ├── common          # BaseTimeEntity, ApiResponse, PageResponse 등 공통 모델
 │   ├── config          # JPA, Redis, Security, WebMvc, RestClient 설정
@@ -283,7 +283,7 @@ erDiagram
 
 ### 4.1 `User` (회원 계정)
 - **테이블명**: `users`
-- **패키지**: `com.phillog.domain.user`
+- **패키지**: `com.yakieum.domain.user`
 - **역할**: 서비스에 로그인하는 주체(본인 복용자, 부모, 보호자, 간병인)의 인증 및 기본 환경 정보를 관리한다.
 
 | 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
@@ -308,7 +308,7 @@ erDiagram
 
 ### 4.2 `Profile` (복용 대상자 프로필)
 - **테이블명**: `profiles`
-- **패키지**: `com.phillog.domain.profile`
+- **패키지**: `com.yakieum.domain.profile`
 - **역할**: 실제 약을 복용하는 대상(본인, 부모님, 자녀, 환자 등)의 프로필과 생활 시간대(슬롯 기준 시각)를 관리한다. 피보호자는 별도 회원가입 없이 프로필로 생성한다.
 
 | 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
@@ -339,7 +339,7 @@ erDiagram
 
 ### 4.3 `ProfileShare` (보호자 간 프로필 공유 및 위임)
 - **테이블명**: `profile_shares`
-- **패키지**: `com.phillog.domain.profile`
+- **패키지**: `com.yakieum.domain.profile`
 - **역할**: 초대 코드 기반으로 다른 보호자(부부, 형제, 간병인)에게 특정 프로필의 복약 체크 권한 또는 열람/알림 권한을 공유한다.
 
 | 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
@@ -369,7 +369,7 @@ erDiagram
 
 ### 4.4 `DrugCache` (식약처 의약품 공공데이터 하이브리드 캐시)
 - **테이블명**: `drug_caches`
-- **패키지**: `com.phillog.domain.drug`
+- **패키지**: `com.yakieum.domain.drug`
 - **역할**: 식품의약품안전처 **'의약품 제품 허가정보'(`DrugPrdtPrmsnInfoService08`)**와 **'e약은요'(`DrbEasyDrugInfoService`)** OpenAPI를 통해 온디맨드로 검색·선택된 전문의약품(Rx) 및 일반의약품(OTC) 정보를 통합 영속화하여 외부 API 장애 및 호출 제한으로부터 서비스를 격리한다.
 
 | 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
@@ -411,7 +411,7 @@ erDiagram
 
 ### 4.5 `Medication` (프로필별 복용 의약품/영양제)
 - **테이블명**: `medications`
-- **패키지**: `com.phillog.domain.medication`
+- **패키지**: `com.yakieum.domain.medication`
 - **역할**: 특정 프로필이 복용 중인 개별 약물 또는 처방약 묶음, 복용 단위, 잔여 수량을 관리한다.
 
 | 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
@@ -443,7 +443,7 @@ erDiagram
 
 ### 4.6 `IntakeSchedule` (하이브리드 복약 스케줄)
 - **테이블명**: `intake_schedules`
-- **패키지**: `com.phillog.domain.schedule`
+- **패키지**: `com.yakieum.domain.schedule`
 - **역할**: 약물의 복용 시점과 주기를 정의한다. 라이프사이클 슬롯('아침/점심/저녁/취침전') 방식과 특정 시각('HH:mm') 및 시간 간격('N시간마다') 방식을 모두 지원한다.
 
 | 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
@@ -476,7 +476,7 @@ erDiagram
 
 ### 4.7 `IntakeLog` (일일 복약 기록 및 3단계 상태 관리)
 - **테이블명**: `intake_logs`
-- **패키지**: `com.phillog.domain.intake`
+- **패키지**: `com.yakieum.domain.intake`
 - **역할**: 일자별·스케줄별 실제 복용 이력, 복용 체크 주체(본인 또는 대리 보호자), 다시 알림(Snooze) 상태 및 미복용(`MISSED`) 판정 결과를 기록한다.
 
 | 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
@@ -512,7 +512,7 @@ erDiagram
 
 ### 4.8 `DrugDurCache` (식약처 DUR 품목별 안전성 정보 캐시)
 - **테이블명**: `drug_dur_caches`
-- **패키지**: `com.phillog.domain.drug`
+- **패키지**: `com.yakieum.domain.drug`
 - **역할**: 식품의약품안전처 **'의약품안전사용서비스(DUR)품목정보'(`DURPrdlstInfoService03`)**의 8대 임상 안전성 오퍼레이션(병용금기, 특정연령대금기, 임부금기, 용량주의, 투여기간주의, 노인주의, 효능군중복, 서방정분할주의) 조회 결과를 품목기준코드(`itemSeq`) 단위로 캐싱하여 프로필 약물 목록 조회 및 다건 사전 체크 시 외부 API 재호출 없이 고속 교차 검증을 지원한다.
 
 | 필드명 (Java) | 컬럼명 (DB) | 데이터 타입 (Java / DB) | Null 허용 | 기본값 | 설명 및 제약사항 |
@@ -749,8 +749,8 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - **시간대 슬롯별 패턴(`byTimeSlot`)**: `IntakeSchedule.timeSlot`(`MORNING`/`LUNCH`/`DINNER`/`BEDTIME`) 또는 비슬롯 스케줄(`OTHER`)별로 `totalCount`, `takenCount`, `missedCount`, `skippedCount`, `adherenceRate`, `missRate`를 집계하고, 기록이 1건 이상인 슬롯 중 `adherenceRate`가 가장 낮은(동률 시 `missedCount` 높은 순) 슬롯을 `weakestTimeSlot`으로 반환한다.
 4. **복약 이력 CSV/JSON 백업 내보내기 (`GET /api/v1/profiles/{profileId}/intake-logs/export`, F12)**:
    - `VIEWER` 이상 권한자가 `startDate`·`endDate`(필수, `startDate <= endDate`, 최대 `366`일 초과 시 `400 COMMON_INVALID_INPUT`), `format`(`csv` | `json`, 기본 `csv`), `includePrn`(기본 `true`), `bom`(CSV 전용, 기본 `true`) 파라미터로 정기 및 PRN 복약 이력을 다운로드한다.
-   - `format=csv` 응답은 `Content-Type: text/csv; charset=UTF-8`, `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.csv"` 헤더를 설정하며, `bom=true` 시 UTF-8 BOM(`\uFEFF`)을 선두에 포함해 Excel 한글 깨짐을 방지하고, 수식 주입 문자(`=`, `+`, `-`, `@`, `\t`, `\r`)로 시작하는 텍스트 셀은 선두 `'` 이스케이프 및 RFC 4180 따옴표 규칙으로 CSV Injection을 방어한다.
-   - `format=json` 응답은 `Content-Type: application/json; charset=UTF-8` 및 `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.json"` 헤더와 함께 표준 `ApiResponse<IntakeExportResponse>` 형식으로 반환한다.
+   - `format=csv` 응답은 `Content-Type: text/csv; charset=UTF-8`, `Content-Disposition: attachment; filename="yakieum-intake-{profileId}-{startDate}_{endDate}.csv"` 헤더를 설정하며, `bom=true` 시 UTF-8 BOM(`\uFEFF`)을 선두에 포함해 Excel 한글 깨짐을 방지하고, 수식 주입 문자(`=`, `+`, `-`, `@`, `\t`, `\r`)로 시작하는 텍스트 셀은 선두 `'` 이스케이프 및 RFC 4180 따옴표 규칙으로 CSV Injection을 방어한다.
+   - `format=json` 응답은 `Content-Type: application/json; charset=UTF-8` 및 `Content-Disposition: attachment; filename="yakieum-intake-{profileId}-{startDate}_{endDate}.json"` 헤더와 함께 표준 `ApiResponse<IntakeExportResponse>` 형식으로 반환한다.
 
 ### 5.14 외부 연동 및 계정 복구 확장 규칙 (Phase 12 확정)
 1. **DB 스키마 무변경 및 `Mock`/Real 어댑터 분리 원칙**:
@@ -792,17 +792,17 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - 실연동 모드(`MFDS_PILL_ID_ENABLED=true`)에서는 기존 API 계약(`GET /api/v1/drugs/identify`)과 Redis 6시간 Fail-Open 캐시를 그대로 유지하면서, 로컬 DB `Specification`으로 4종 외형 조건(`shape`, `color`=`colorClass1` OR `colorClass2`, `printFront`, `printBack`) 대소문자 무관 부분 일치(LIKE 와일드카드 `%`/`_` 이스케이프) 및 `itemName ASC, itemSeq ASC` 페이징 검색을 수행한다.
    - 초기 기동 직후 카탈로그가 비어 있는 경우 비동기 초기 적재를 트리거하고 외부 클라이언트 폴백 응답을 반환하되(Redis 캐시 미저장), `Mock` 모드(`MFDS_PILL_ID_ENABLED=false`)는 기존 동작을 100% 유지한다.
 
-### 5.17 `약이음 (yakieum)` Tier 3 전면 리브랜딩 규칙 (Phase 16 확정)
+### 5.17 `약이음 (yakieum)` Tier 3 전면 리브랜딩 규칙 (Phase 16 완료)
 1. **브랜드 및 식별자 표준 전환 (`phill-log` → `yakieum`)**:
    - 서비스 국문명 `약이음`, 영문 슬러그 `yakieum`, 백엔드 프로젝트명 및 `/api/health` `service` 식별자 `yakieum-back`으로 통일한다.
-   - Gradle `group` 및 Java 루트 패키지를 `com.phillog` → `com.yakieum`으로 346개 Java 파일(`src/main`, `src/test`) 전면 이전하고, 메인 클래스를 `PhillLogBackApplication` → `YakieumBackApplication`으로 개명한다.
+   - Gradle `group` 및 Java 루트 패키지를 `com.phillog` → `com.yakieum`으로 전체 Java 파일(기존 346개 전면 이전 + `DEV-02` 단위 테스트 보강 포함 총 347개: `main` 262 / `test` 85) 이전 완료하고, 메인 클래스를 `PhillLogBackApplication` → `YakieumBackApplication`으로 개명한다.
 2. **설정·인프라·메트릭 및 대외 노출 문자열 전환**:
    - Spring `@ConfigurationProperties` / `@ConditionalOnProperty` 및 Micrometer 메트릭 prefix를 `phillog.*` → `yakieum.*`으로 통일한다.
    - `docker-compose.yml`·`.env.example`·`application.yaml`의 로컬 인프라 식별자를 `yakieum-local`, `yakieum-postgres`, `yakieum-redis`, DB명 `yakieum`, 계정 `yakieum_user`, 볼륨 `yakieum_postgres_data`/`yakieum_redis_data`, H2 테스트 DB `yakieum_test`, 기본 발신자 `no-reply@yakieum.com` / `mailto:admin@yakieum.com`으로 전환한다.
    - 대외 노출 문자열: OAuth2 기본 닉네임 `"약이음 사용자"`, 비밀번호 재설정 메일 `[약이음] 비밀번호 재설정 안내` (`약이음(yakieum)`), CSV/JSON 백업 파일명 `yakieum-intake-{profileId}-{startDate}_{endDate}.csv|json`, 프로필 공유 초대 코드 접두사 `YI-` (`YI-XXXX-XXXX`)로 전환한다.
-   - 실 운영 Cloud Run·Neon·커스텀 도메인(`ttagyulab.com`) 및 `.github/workflows/deploy-cloudrun.yml`·`.env.prod.example`·`DEPLOYMENT_GUIDE.md`의 운영 리소스명 전환 시 콘솔/DNS 변경 순서와 충돌하지 않도록 단계적으로 동기화한다.
+   - 운영 배포 정의(`.github/workflows/{ci,deploy-cloudrun}.yml`, `.env.prod.example`, `DEPLOYMENT_GUIDE.md`)도 `yakieum`/`yakieum-back`·`yakieum.ttagyulab.com`·`yakieum-api.ttagyulab.com` 기준으로 일괄 전환했으며, 실제 Cloud Run·Neon·DNS·OAuth2 Redirect URI 전환 시 프론트엔드와 동시 반영한다.
 3. **과거 완료 아카이브 보존 원칙**:
-   - `archive/TASKS_PHASE_01.md`~`TASKS_PHASE_15.md`는 과거 완료 시점의 역사 기록이므로 원문을 유지하고, 현재 활성 명세(`SRS.md`, `API_SPEC.md`, `FEATURES.md`, `README.md`, `TASKS.md`, `front/.md/docs/*`)만 `약이음 (yakieum)` 기준으로 현행화한다.
+   - `archive/TASKS_PHASE_01.md`~`TASKS_PHASE_15.md`는 과거 완료 시점의 역사 기록이므로 원문을 유지하고, 현재 활성 명세(`SRS.md`, `API_SPEC.md`, `FEATURES.md`, `README.md`, `AGENTS.md`, `TASKS.md`, `REBRANDING_YAKIEUM_GUIDE.md`, `front/.md/docs/*`)만 `약이음 (yakieum)` 기준으로 현행화한다.
 
 ---
 

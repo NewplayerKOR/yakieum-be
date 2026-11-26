@@ -1,12 +1,12 @@
 # 약이음 (yakieum) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v2.0.0 (Phase 16 `약이음(yakieum)` Tier 3 전면 리브랜딩 사전 계약 반영)
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-25)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`
+- **문서 버전**: v2.0.0 (Phase 16 `약이음(yakieum)` Tier 3 전면 리브랜딩 구현·QA·최종 검수 완료)
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-26)
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크는 `/api/health`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~15 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵, Phase 13 OCR 3단계 폴백·외용제 `AdministrationRoute` 6종·`DosageUnit` 10종·Flyway `V4`, Phase 14 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화·SQL 검색·Flyway `V5`, Phase 15 GCP Cloud Run·Neon·Upstash 실 운영 배포 검증 포함)는 백엔드 구현 및 독립 QA·실서버 검증(`84개 클래스 / 366개 테스트 통과`, Checkstyle 0건, JaCoCo Line 90.34%)이 완료된 상태다. **Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩 사양(패키지 `com.yakieum`, `/api/health` `service: "yakieum-back"`, 초대 코드 `YI-XXXX-XXXX`, CSV/JSON 파일명 `yakieum-intake-...`, `yakieum.*` 설정/메트릭, 메일·OAuth2 기본 닉네임 — 엔드포인트 URI 및 `ErrorCode` 수 변화 없음)은 `TASK-P16-PM-01`에서 사전 확정되었으며, `TASK-P16-DEV-01`~`DEV-02` 및 `TASK-P16-QA-01` 구현·검증 예정**이다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~16 전체 **64개 엔드포인트** 및 **33개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵, Phase 13 OCR 3단계 폴백·외용제 `AdministrationRoute` 6종·`DosageUnit` 10종·Flyway `V4`, Phase 14 식약처 낱알식별 `Service03` 로컬 카탈로그 동기화·SQL 검색·Flyway `V5`, Phase 15 GCP Cloud Run·Neon·Upstash 운영 배포 검증, **Phase 16 `약이음 (yakieum)` Tier 3 전면 리브랜딩 — 패키지 `com.yakieum`, `/api/health` `service: "yakieum-back"`, 초대 코드 `YI-XXXX-XXXX`, CSV/JSON 파일명 `yakieum-intake-...`, `yakieum.*` 설정/메트릭, 메일·OAuth2 기본 닉네임**)는 백엔드 구현·독립 QA·PM 최종 검수(`85개 클래스 / 370개 테스트 통과`, Checkstyle 0건, JaCoCo Line `90.70%` / QA `90.77%`, 코드·설정 365개 파일 잔존 구 브랜드 0건, 신규 `yakieum` DB Flyway `V1`~`V5` `prod` 실서버 스모크 완료)가 완료된 상태다.
 
 ---
 
@@ -207,7 +207,7 @@
   "message": "OK",
   "data": {
     "status": "UP",
-    "service": "phill-log-back"
+    "service": "yakieum-back"
   },
   "timestamp": "2026-11-09T08:00:00+09:00"
 }
@@ -215,14 +215,14 @@
 
 ---
 
-## 4. Auth & User API (`com.phillog.domain.user`)
+## 4. Auth & User API (`com.yakieum.domain.user`)
 
 ### 4.1 이메일 회원가입 (`POST /api/v1/auth/signup`)
 - **설명**: 신규 회원을 생성하고, 즉시 약물 관리를 시작할 수 있도록 기본 본인(`relationship = SELF`) 프로필을 함께 생성한다.
 - **Request Body**:
 ```json
 {
-  "email": "user@phillog.com",
+  "email": "user@yakieum.com",
   "password": "Password123!",
   "name": "홍길동",
   "birthDate": "1990-05-15",
@@ -241,7 +241,7 @@
   "message": "회원가입이 완료되었습니다.",
   "data": {
     "userId": 1,
-    "email": "user@phillog.com",
+    "email": "user@yakieum.com",
     "name": "홍길동",
     "defaultProfileId": 10,
     "accessToken": "eyJhbGciOiJIUzI1NiIs...",
@@ -256,7 +256,7 @@
 - **Request Body**:
 ```json
 {
-  "email": "user@phillog.com",
+  "email": "user@yakieum.com",
   "password": "Password123!"
 }
 ```
@@ -322,7 +322,7 @@
   "message": "조회 성공",
   "data": {
     "userId": 1,
-    "email": "user@phillog.com",
+    "email": "user@yakieum.com",
     "name": "홍길동",
     "authProvider": "LOCAL",
     "pushEnabled": true,
@@ -370,7 +370,7 @@
 
 ---
 
-## 5. Profile & ProfileShare API (`com.phillog.domain.profile`)
+## 5. Profile & ProfileShare API (`com.yakieum.domain.profile`)
 
 ### 5.1 복용 대상자 프로필 생성 (`POST /api/v1/profiles`)
 - **Request Body**:
@@ -482,7 +482,7 @@
   "data": {
     "shareId": 50,
     "profileId": 12,
-    "inviteCode": "PL-9F8A-2C4B",
+    "inviteCode": "YI-9F8A-2C4B",
     "shareRole": "CAREGIVER_EDITOR",
     "receiveMissedAlert": true,
     "inviteExpiresAt": "2026-11-10T08:00:00+09:00",
@@ -497,7 +497,7 @@
 - **Request Body**:
 ```json
 {
-  "inviteCode": "PL-9F8A-2C4B"
+  "inviteCode": "YI-9F8A-2C4B"
 }
 ```
 - **Response (`200 OK`)**:
@@ -529,7 +529,7 @@
 
 ---
 
-## 6. Public Drug Search API (`com.phillog.domain.drug`)
+## 6. Public Drug Search API (`com.yakieum.domain.drug`)
 
 ### 6.1 식약처 허가정보 + e약은요 통합 의약품 검색 (`GET /api/v1/drugs/search`)
 - **Query Parameters**:
@@ -668,7 +668,7 @@
 
 ---
 
-## 7. Medication API (`com.phillog.domain.medication`)
+## 7. Medication API (`com.yakieum.domain.medication`)
 
 ### 7.1 복용 약물 등록 (`POST /api/v1/profiles/{profileId}/medications`)
 - **권한**: `EDITOR` 이상 (`OWNER` 또는 `CAREGIVER_EDITOR`)
@@ -836,7 +836,7 @@
 
 ---
 
-## 8. IntakeSchedule API (`com.phillog.domain.schedule`)
+## 8. IntakeSchedule API (`com.yakieum.domain.schedule`)
 
 ### 8.1 하이브리드 복약 스케줄 등록 (`POST /api/v1/profiles/{profileId}/schedules`)
 - **권한**: `EDITOR` 이상
@@ -992,7 +992,7 @@
 
 ---
 
-## 9. IntakeLog & Adherence Statistics API (`com.phillog.domain.intake`)
+## 9. IntakeLog & Adherence Statistics API (`com.yakieum.domain.intake`)
 
 ### 9.1 일자별 복약 체크리스트 조회 (`GET /api/v1/profiles/{profileId}/intake-logs`)
 - **권한**: `VIEWER` 이상
@@ -1231,7 +1231,7 @@
 
 ---
 
-## 10. Web Push Notification API (`com.phillog.domain.notification`)
+## 10. Web Push Notification API (`com.yakieum.domain.notification`)
 
 ### 10.1 PWA Web Push 구독 등록 (`POST /api/v1/notifications/subscriptions`)
 - **권한**: Authenticated
@@ -1444,7 +1444,7 @@
 
 ---
 
-## 11. Dashboard API (`com.phillog.domain.intake`)
+## 11. Dashboard API (`com.yakieum.domain.intake`)
 
 ### 11.1 (Phase 09 신규) 가족 전체 오늘 복약 대시보드 통합 조회 (`GET /api/v1/dashboard/today`)
 - **권한**: Authenticated
@@ -1798,12 +1798,12 @@
 - **Response (`200 OK`)**:
   - **`format=csv`**:
     - `Content-Type: text/csv; charset=UTF-8`
-    - `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.csv"`
+    - `Content-Disposition: attachment; filename="yakieum-intake-{profileId}-{startDate}_{endDate}.csv"`
     - 헤더 컬럼: `type,date,scheduledAt,actualTakenAt,medicationName,groupName,dosageAmount,dosageUnit,status,checkedByUserName,note`
     - 수식 주입 문자(`=`, `+`, `-`, `@`, `\t`, `\r`) 선두 셀 `'` 이스케이프 및 RFC 4180 따옴표 적용.
   - **`format=json`**:
     - `Content-Type: application/json; charset=UTF-8`
-    - `Content-Disposition: attachment; filename="phill-log-intake-{profileId}-{startDate}_{endDate}.json"`
+    - `Content-Disposition: attachment; filename="yakieum-intake-{profileId}-{startDate}_{endDate}.json"`
     - 표준 `ApiResponse<IntakeExportResponse>` (`profileId`, `startDate`, `endDate`, `includePrn`, `totalCount`, `items[]`) 반환.
 
 ---

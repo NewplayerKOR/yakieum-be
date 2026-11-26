@@ -1,4 +1,4 @@
-# 필로그 (phill-log) - 백엔드 시스템
+# 약이음 (yakieum) - 백엔드 시스템
 
 > **복약 여부를 혼동하는 현대인, 영유아 부모, 고령자 간병인을 위한 복용 알림, 원터치 복약 체크, 다중 프로필 관리 및 의약품 정보 서비스**
 
@@ -8,7 +8,7 @@
 
 현대인의 불규칙한 생활 습관, 만성질환자의 다약제 복용(Polypharmacy), 영유아 및 고령 환자의 복약 관리 어려움으로 인해 *"내가 약을 먹었나, 안 먹었나?"* 하는 복약 혼선이 빈번하게 발생합니다.
 
-**필로그(phill-log)**는 직관적인 원터치 복약 체크, 3단계 상태 관리(복용/건너뜀/Snooze 재알림), 가족 및 간병인을 위한 다중 프로필 공유, 그리고 공공데이터(식약처 의약품 제품 허가정보·e약은요·DUR) 기반의 의약품 상세·안전성 정보를 제공하여 안전하고 지속 가능한 복약 루틴을 지원합니다.
+**약이음(yakieum)**은 직관적인 원터치 복약 체크, 3단계 상태 관리(복용/건너뜀/Snooze 재알림), 가족 및 간병인을 위한 다중 프로필 공유, 그리고 공공데이터(식약처 의약품 제품 허가정보·e약은요·DUR) 기반의 의약품 상세·안전성 정보를 제공하여 안전하고 지속 가능한 복약 루틴을 지원합니다.
 
 ---
 
@@ -112,8 +112,9 @@
   - 통합 E2E 회귀(`84개 테스트 클래스 / 366개 케이스`, Checkstyle 0건, JaCoCo Line `90.34%`)·로컬 PostgreSQL 18 Flyway `V1`~`V5` `prod`(`ddl-auto: validate`) 실 식약처 25,502건 동기화·검색 라이브 스모크 검증 및 `SRS.md`/`API_SPEC.md` v1.10.0·프론트엔드 전달 문서 최종 동기화 (`TASK-P14-QA-01`, `TASK-P14-PM-01`)
 - **Phase 15: GCP Cloud Run · Neon PostgreSQL · Upstash Redis 실 운영 배포 및 E2E 검증 (완료)**
   - `PORT`·`forward-headers-strategy`·서버리스 HikariCP·`REDIS_SSL_ENABLED`·`Dockerfile` 정비, GitHub Actions Cloud Run CD 워크플로우(`.github/workflows/deploy-cloudrun.yml`), 운영 구축 가이드(`.md/docs/DEPLOYMENT_GUIDE.md`), Neon 낱알 카탈로그 25,502건 적재 및 실 운영 E2E 보안·CORS·인증·검색 스모크 검증 완료 (`TASK-P15-DEV-01`, `TASK-P15-OPS-01`, `TASK-P15-QA-01`)
-- **Phase 16: `약이음 (yakieum)` Tier 3 전면 리브랜딩 (진행 중 — 명세 확정)**
-  - 서비스명을 `필로그(phill-log)`에서 `약이음(yakieum)`으로 전면 전환: Java 패키지 `com.yakieum` 346개 파일 이전·`YakieumBackApplication`, `yakieum.*` 설정/메트릭, Docker/DB(`yakieum`), 대외 문자열(`yakieum-back`, 초대코드 `YI-XXXX-XXXX`, 내보내기 파일명 `yakieum-intake-...`, 메일·OAuth2 기본 닉네임) 및 `SRS.md`/`API_SPEC.md` v2.0.0·프론트엔드 문서 동기화 (`TASK-P16-PM-01` 완료, `TASK-P16-DEV-01`~`PM-02` 진행 예정)
+- **Phase 16: `약이음 (yakieum)` Tier 3 전면 리브랜딩 (완료)**
+  - 서비스명을 `약이음 (yakieum)`으로 전면 전환: Java 패키지 `com.yakieum` 전체 파일 이전·`YakieumBackApplication`/`yakieum-back`, `yakieum.*` 설정/메트릭, Docker/DB(`yakieum`)·CI/CD 워크플로우·배포 가이드, 대외 노출 문자열(`/api/health` `yakieum-back`, 초대코드 `YI-XXXX-XXXX`, 내보내기 파일명 `yakieum-intake-...`, 메일·OAuth2 기본 닉네임) 전환 (`TASK-P16-PM-01`, `TASK-P16-DEV-01`, `TASK-P16-DEV-02`)
+  - 코드·설정·워크플로우·배포 가이드 365개 파일 잔존 구 브랜드 0건 감사, 전체 회귀 검증(`85개 테스트 클래스 / 370개 케이스`, Checkstyle 0건, JaCoCo Line `90.70%` / QA `90.77%`, `yakieum-back-0.0.1-SNAPSHOT.jar`), 로컬 PostgreSQL 18 신규 `yakieum` DB + Redis 7 `prod`(`ddl-auto: validate`) Flyway `V1`~`V5` 실서버 스모크 검증 및 백엔드·프론트엔드 활성 문서 v2.0.0 최종 동기화 완료 (`TASK-P16-QA-01`, `TASK-P16-PM-02`)
 
 ---
 
@@ -135,7 +136,7 @@ docker compose --env-file .env.example up -d
 ./gradlew clean check jacocoTestReport --no-daemon
 
 # 프로덕션 멀티스테이지 Docker 이미지 빌드
-docker build -t phill-log-back:latest .
+docker build -t yakieum-back:latest .
 
 # 로컬 개발 서버 실행
 ./gradlew bootRun
@@ -143,12 +144,12 @@ docker build -t phill-log-back:latest .
 
 ### 운영 DB 마이그레이션(Flyway) 및 관측성(Actuator · Micrometer)
 - **Flyway 마이그레이션 (`src/main/resources/db/migration/`)**:
-  - `V1__init.sql` (기준 10개 테이블 스키마) 및 `V2__add_drug_caches_pg_trgm_index.sql` (`pg_trgm` 확장·GIN 인덱스 2종)을 `prod` 프로파일(`ddl-auto: validate`) 기동 전 자동 적용합니다.
+  - `V1__init.sql` (기준 10개 테이블 스키마), `V2__add_drug_caches_pg_trgm_index.sql` (`pg_trgm` 확장·GIN 인덱스 2종), `V3__phase10_prn_refill_symptom.sql` (PRN·리필·이상반응 테이블 및 컬럼), `V4__phase13_medication_administration_route.sql` (투여경로 컬럼), `V5__phase14_pill_identification_catalog.sql` (`pill_identification_items` 및 `pg_trgm` GIN 인덱스 5종)을 `prod` 프로파일(`ddl-auto: validate`) 기동 전 자동 적용합니다.
   - 기존 스키마가 이미 존재하는 DB 호환을 위해 `spring.flyway.baseline-on-migrate=true`(`baseline-version=1`)가 기본 활성화되어 있습니다. (`test` 프로파일 H2에서는 비활성화)
 - **Spring Boot Actuator & Prometheus 메트릭**:
   - `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`: 컨테이너 헬스 프로브 허용(DB/Redis 상태 점검; `prod` 기본 상세 숨김 `ACTUATOR_HEALTH_SHOW_DETAILS=never`).
   - `/actuator/metrics`, `/actuator/prometheus`: `ACTUATOR_ALLOWED_CIDRS`(기본 루프백 및 RFC 1918 사설망 대역) 내부망 IP에서만 접근 허용, 외부 공인 IP 차단.
-  - 핵심 관측 메트릭: `hikaricp.connections.*`, `phillog.mfds.api.duration`(식약처 OpenAPI 응답 지연), `phillog.drug.swr.requests` / `phillog.drug.swr.inflight` / `phillog.drug.swr.permits.available`(SWR 히트·중복제거·동시성 제어).
+  - 핵심 관측 메트릭: `hikaricp.connections.*`, `yakieum.mfds.api.duration`(식약처 OpenAPI 응답 지연), `yakieum.drug.swr.requests` / `yakieum.drug.swr.inflight` / `yakieum.drug.swr.permits.available`(SWR 히트·중복제거·동시성 제어).
 
 ### 거버넌스 및 규칙
 - 모든 작업 규칙과 라이프사이클은 [.md/root/AGENTS.md](.md/root/AGENTS.md)를 따릅니다.
