@@ -26,11 +26,25 @@ public class RedisSchedulerLockManager implements SchedulerLockManager {
 
 	@Override
 	public boolean executeWithLock(String lockKey, Duration ttl, Runnable task) {
+		return executeInternal(lockKey, ttl, task, false);
+	}
+
+	@Override
+	public boolean executeWithLockFailOpen(String lockKey, Duration ttl, Runnable task) {
+		return executeInternal(lockKey, ttl, task, true);
+	}
+
+	private boolean executeInternal(String lockKey, Duration ttl, Runnable task, boolean failOpenOnError) {
 		String lockToken = UUID.randomUUID().toString();
 		boolean acquired;
 		try {
 			acquired = Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(lockKey, lockToken, ttl));
 		} catch (Exception ex) {
+			if (failOpenOnError) {
+				log.warn("Redis 분산 락 획득 중 오류가 발생하여 Fail-Open으로 스케줄 작업을 실행합니다. lockKey={}", lockKey, ex);
+				task.run();
+				return true;
+			}
 			log.warn("Redis 분산 락 획득 중 오류가 발생하여 이번 스케줄 실행을 건너뜁니다. lockKey={}", lockKey, ex);
 			return false;
 		}

@@ -3,6 +3,7 @@ package com.yakieum.domain.notification.service;
 import com.yakieum.domain.intake.entity.IntakeLog;
 import com.yakieum.domain.intake.entity.IntakeStatus;
 import com.yakieum.domain.intake.repository.IntakeLogRepository;
+import com.yakieum.domain.intake.repository.IntakeLogRepository.PendingMissedDeadlineProjection;
 import com.yakieum.domain.intake.repository.IntakeLogRepository.ScheduleDateKey;
 import com.yakieum.domain.medication.dto.MedicationResponse;
 import com.yakieum.domain.medication.entity.AdministrationRoute;
@@ -12,6 +13,7 @@ import com.yakieum.domain.medication.service.MedicationDepletionCalculator;
 import com.yakieum.domain.medication.service.MedicationDepletionCalculator.DepletionEstimate;
 import com.yakieum.domain.notification.dto.WebPushPayload;
 import com.yakieum.domain.notification.entity.NotificationType;
+import com.yakieum.domain.notification.event.SchedulerDueCacheInvalidationEvent;
 import com.yakieum.domain.notification.event.WebPushDispatchEvent;
 import com.yakieum.domain.profile.entity.Profile;
 import com.yakieum.domain.profile.entity.ProfileShare;
@@ -121,9 +123,67 @@ public class IntakeNotificationBatchService {
 
 		if (!newLogs.isEmpty()) {
 			intakeLogRepository.saveAll(newLogs);
+			applicationEventPublisher.publishEvent(
+					SchedulerDueCacheInvalidationEvent.of("daily-materialize")
+			);
 			log.info("일일 복약 기록 {}건을 선생성했습니다.", newLogs.size());
 		}
 		return newLogs.size();
+	}
+
+	/**
+	 * Smart Gate 캐싱용 다음 스케줄러 도래 시각을 산출한다 (SRS.md 5.18절).
+	 * ① 다음 정시 알림 예정 시각(PENDING, reminderSent=false, alarmEnabled=true, active=true),
+	 * ② 다음 다시 알림 예정 시각(SNOOZED, snoozeReminderSent=false),
+	 * ③ 미완료(PENDING/SNOOZED) 로그의 다음 미복용 마감 시각(scheduledDateTime + missedThresholdMinutes),
+	 * ④ 다음 자정(Asia/Seoul) 중 가장 이른 시각을 반환한다.
+	 */
+	@Transactional(readOnly = true)
+	public OffsetDateTime computeNextDueTime(OffsetDateTime now) {
+		OffsetDateTime effectiveNow = now != null ? now : OffsetDateTime.now(DEFAULT_ZONE_ID);
+		OffsetDateTime nextMidnightKst = effectiveNow.atZoneSameInstant(DEFAULT_ZONE_ID)
+				.toLocalDate()
+				.plusDays(1)
+				.atStartOfDay(DEFAULT_ZONE_ID)
+				.toOffsetDateTime();
+
+		OffsetDateTime earliest = nextMidnightKst;
+
+		OffsetDateTime nextOnTime = intakeLogRepository.findEarliestPendingReminderTime(
+				effectiveNow.minusMinutes(ON_TIME_LOOKBACK_MINUTES)
+		);
+		earliest = earlierOf(earliest, nextOnTime);
+
+		OffsetDateTime nextSnooze = intakeLogRepository.findEarliestSnoozeReminderTime();
+		earliest = earlierOf(earliest, nextSnooze);
+
+		List<PendingMissedDeadlineProjection> missedCandidates = intakeLogRepository
+				.findPendingMissedDeadlinesBefore(
+						List.of(IntakeStatus.PENDING, IntakeStatus.SNOOZED),
+						nextMidnightKst
+				);
+		if (missedCandidates != null) {
+			for (PendingMissedDeadlineProjection candidate : missedCandidates) {
+				if (candidate == null || candidate.scheduledDateTime() == null) {
+					continue;
+				}
+				int thresholdMinutes = Math.max(0, candidate.missedThresholdMinutes());
+				OffsetDateTime deadline = candidate.scheduledDateTime().plusMinutes(thresholdMinutes);
+				earliest = earlierOf(earliest, deadline);
+			}
+		}
+
+		return earliest;
+	}
+
+	private OffsetDateTime earlierOf(OffsetDateTime current, OffsetDateTime candidate) {
+		if (candidate == null) {
+			return current;
+		}
+		if (current == null || candidate.toInstant().isBefore(current.toInstant())) {
+			return candidate;
+		}
+		return current;
 	}
 
 	/**

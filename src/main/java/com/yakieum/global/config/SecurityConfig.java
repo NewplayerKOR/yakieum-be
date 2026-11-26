@@ -4,6 +4,7 @@ import com.yakieum.domain.drug.client.MfdsDurProperties;
 import com.yakieum.domain.drug.client.MfdsEasyDrugProperties;
 import com.yakieum.domain.drug.client.MfdsPermitProperties;
 import com.yakieum.domain.medication.config.PrescriptionOcrProperties;
+import com.yakieum.domain.notification.config.SchedulingTriggerProperties;
 import com.yakieum.domain.user.config.PasswordResetProperties;
 import com.yakieum.global.security.ActuatorSecurityProperties;
 import com.yakieum.global.security.CorsProperties;
@@ -15,6 +16,9 @@ import com.yakieum.global.security.OAuth2Properties;
 import com.yakieum.global.security.RateLimitFilter;
 import com.yakieum.global.security.RateLimitProperties;
 import com.yakieum.global.security.TokenRevocationProperties;
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -22,6 +26,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.Customizer;
@@ -55,10 +60,15 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 		MfdsPermitProperties.class,
 		MfdsDurProperties.class,
 		PasswordResetProperties.class,
-		PrescriptionOcrProperties.class
+		PrescriptionOcrProperties.class,
+		SchedulingTriggerProperties.class
 })
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+	public static final String HEADER_SCHEDULER_SECRET = "X-Scheduler-Secret";
+	private static final String SCHEDULER_PATH_ROOT = "/api/internal/scheduler";
+	private static final String SCHEDULER_PATH_PREFIX = "/api/internal/scheduler/";
 
 	private static final List<String> ALLOWED_CORS_METHODS =
 			List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
@@ -80,12 +90,18 @@ public class SecurityConfig {
 	@Bean
 	public SecurityFilterChain securityFilterChain(
 			HttpSecurity http,
-			ObjectProvider<ActuatorSecurityProperties> actuatorSecurityPropertiesProvider
+			ObjectProvider<ActuatorSecurityProperties> actuatorSecurityPropertiesProvider,
+			ObjectProvider<SchedulingTriggerProperties> schedulingTriggerPropertiesProvider
 	) throws Exception {
 		ActuatorSecurityProperties actuatorSecurityProperties = actuatorSecurityPropertiesProvider
 				.getIfAvailable(() -> new ActuatorSecurityProperties(null));
 		AuthorizationManager<RequestAuthorizationContext> internalNetworkOnly =
 				internalNetworkAuthorizationManager(actuatorSecurityProperties.resolvedAllowedCidrs());
+
+		SchedulingTriggerProperties schedulingTriggerProperties = schedulingTriggerPropertiesProvider
+				.getIfAvailable(() -> new SchedulingTriggerProperties(null, null));
+		AuthorizationManager<RequestAuthorizationContext> schedulerSecretOnly =
+				schedulerSecretAuthorizationManager(schedulingTriggerProperties);
 
 		http
 				.cors(Customizer.withDefaults())
@@ -94,7 +110,17 @@ public class SecurityConfig {
 				.httpBasic(AbstractHttpConfigurer::disable)
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.exceptionHandling(exception -> exception
-						.authenticationEntryPoint(jwtAuthenticationEntryPoint)
+						.authenticationEntryPoint((request, response, authException) -> {
+							if (isSchedulerPath(request)) {
+								jwtAccessDeniedHandler.handle(
+										request,
+										response,
+										new AccessDeniedException("내부 스케줄러 접근 권한이 없습니다.")
+								);
+								return;
+							}
+							jwtAuthenticationEntryPoint.commence(request, response, authException);
+						})
 						.accessDeniedHandler(jwtAccessDeniedHandler)
 				)
 				.authorizeHttpRequests(auth -> auth
@@ -107,6 +133,7 @@ public class SecurityConfig {
 								"/actuator/health/readiness"
 						).permitAll()
 						.requestMatchers("/actuator/**").access(internalNetworkOnly)
+						.requestMatchers("/api/internal/scheduler/**").access(schedulerSecretOnly)
 						.requestMatchers(
 								HttpMethod.POST,
 								"/api/v1/auth/signup",
@@ -139,6 +166,32 @@ public class SecurityConfig {
 			boolean allowed = remoteAddr != null && matchers.stream().anyMatch(matcher -> matcher.matches(remoteAddr));
 			return new AuthorizationDecision(allowed);
 		};
+	}
+
+	private AuthorizationManager<RequestAuthorizationContext> schedulerSecretAuthorizationManager(
+			SchedulingTriggerProperties properties
+	) {
+		return (authentication, context) -> {
+			if (properties == null || !properties.hasTriggerSecret()) {
+				return new AuthorizationDecision(false);
+			}
+			String provided = context.getRequest().getHeader(HEADER_SCHEDULER_SECRET);
+			if (provided == null || provided.isBlank()) {
+				return new AuthorizationDecision(false);
+			}
+			byte[] expectedBytes = properties.triggerSecret().trim().getBytes(StandardCharsets.UTF_8);
+			byte[] providedBytes = provided.trim().getBytes(StandardCharsets.UTF_8);
+			boolean matched = expectedBytes.length > 0 && MessageDigest.isEqual(expectedBytes, providedBytes);
+			return new AuthorizationDecision(matched);
+		};
+	}
+
+	private boolean isSchedulerPath(HttpServletRequest request) {
+		if (request == null) {
+			return false;
+		}
+		String uri = request.getRequestURI();
+		return uri != null && (SCHEDULER_PATH_ROOT.equals(uri) || uri.startsWith(SCHEDULER_PATH_PREFIX));
 	}
 
 	@Bean

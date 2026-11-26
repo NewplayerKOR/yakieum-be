@@ -6,6 +6,7 @@ import com.yakieum.domain.intake.entity.IntakeLog;
 import com.yakieum.domain.intake.entity.IntakeStatus;
 import com.yakieum.domain.intake.repository.IntakeLogRepository;
 import com.yakieum.domain.medication.repository.MedicationRepository;
+import com.yakieum.domain.notification.event.SchedulerDueCacheInvalidationEvent;
 import com.yakieum.domain.notification.repository.NotificationLogRepository;
 import com.yakieum.domain.profile.entity.Profile;
 import com.yakieum.domain.profile.entity.ProfileRole;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +56,7 @@ public class DashboardService {
 	private final MedicationRepository medicationRepository;
 	private final NotificationLogRepository notificationLogRepository;
 	private final ScheduleTimeCalculator scheduleTimeCalculator;
+	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
 	 * 인증 사용자가 소유(OWNER)하거나 공유 수락(ACCEPTED)한 전체 프로필의 지정 일자 복약 현황을 단일 요청으로 집계 반환한다.
@@ -227,6 +230,11 @@ public class DashboardService {
 				logsByProfileId
 						.computeIfAbsent(saved.getProfile().getId(), ignored -> new ArrayList<>())
 						.add(saved);
+			}
+			if (applicationEventPublisher != null) {
+				applicationEventPublisher.publishEvent(
+						SchedulerDueCacheInvalidationEvent.of("dashboard-ondemand-materialize")
+				);
 			}
 		}
 	}

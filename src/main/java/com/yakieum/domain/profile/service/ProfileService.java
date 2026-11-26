@@ -2,6 +2,7 @@ package com.yakieum.domain.profile.service;
 
 import com.yakieum.domain.intake.repository.IntakeLogRepository;
 import com.yakieum.domain.medication.repository.MedicationRepository;
+import com.yakieum.domain.notification.event.SchedulerDueCacheInvalidationEvent;
 import com.yakieum.domain.profile.dto.ProfileCreateRequest;
 import com.yakieum.domain.profile.dto.ProfileDetailResponse;
 import com.yakieum.domain.profile.dto.ProfileSummaryResponse;
@@ -23,6 +24,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +43,7 @@ public class ProfileService {
 	private final IntakeScheduleRepository intakeScheduleRepository;
 	private final IntakeLogRepository intakeLogRepository;
 	private final ProfileAccessValidator profileAccessValidator;
+	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
 	 * 복용 대상자 프로필을 추가 생성한다 (POST /api/v1/profiles).
@@ -140,6 +143,10 @@ public class ProfileService {
 				request.missedThresholdMinutes()
 		);
 
+		if (hasScheduleTimingChange(request)) {
+			publishDueCacheInvalidation("profile-timing-update");
+		}
+
 		return ProfileDetailResponse.of(profile, context.myRole(), LocalDate.now());
 	}
 
@@ -159,5 +166,20 @@ public class ProfileService {
 		medicationRepository.deleteByProfileId(profileId);
 		profileShareRepository.deleteByProfileId(profileId);
 		profileRepository.delete(profile);
+		publishDueCacheInvalidation("profile-delete");
+	}
+
+	private boolean hasScheduleTimingChange(ProfileUpdateRequest request) {
+		return request.morningSlotTime() != null
+				|| request.lunchSlotTime() != null
+				|| request.dinnerSlotTime() != null
+				|| request.bedtimeSlotTime() != null
+				|| request.missedThresholdMinutes() != null;
+	}
+
+	private void publishDueCacheInvalidation(String reason) {
+		if (applicationEventPublisher != null) {
+			applicationEventPublisher.publishEvent(SchedulerDueCacheInvalidationEvent.of(reason));
+		}
 	}
 }

@@ -5,6 +5,7 @@ import com.yakieum.domain.intake.entity.IntakeStatus;
 import com.yakieum.domain.intake.repository.IntakeLogRepository;
 import com.yakieum.domain.medication.entity.Medication;
 import com.yakieum.domain.medication.repository.MedicationRepository;
+import com.yakieum.domain.notification.event.SchedulerDueCacheInvalidationEvent;
 import com.yakieum.domain.profile.entity.Profile;
 import com.yakieum.domain.profile.service.ProfileAccessValidator;
 import com.yakieum.domain.schedule.dto.IntakeScheduleBatchCreateRequest;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +53,7 @@ public class IntakeScheduleService {
 	private final IntakeLogRepository intakeLogRepository;
 	private final ProfileAccessValidator profileAccessValidator;
 	private final ScheduleTimeCalculator scheduleTimeCalculator;
+	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
 	 * 하이브리드 복약 스케줄을 등록하고, 당일이 복용 기간 및 요일에 해당하면 당일 IntakeLog(PENDING)를 즉시 보정 생성한다 (POST /api/v1/profiles/{profileId}/schedules).
@@ -67,6 +70,7 @@ public class IntakeScheduleService {
 
 		IntakeSchedule saved = intakeScheduleRepository.save(schedule);
 		syncTodayIntakeLog(saved, profile);
+		publishDueCacheInvalidation("schedule-create");
 		return IntakeScheduleResponse.from(saved);
 	}
 
@@ -117,6 +121,7 @@ public class IntakeScheduleService {
 		if (!todayLogs.isEmpty()) {
 			intakeLogRepository.saveAll(todayLogs);
 		}
+		publishDueCacheInvalidation("schedule-batch-create");
 
 		List<IntakeScheduleResponse> responses = savedSchedules.stream()
 				.map(IntakeScheduleResponse::from)
@@ -208,6 +213,7 @@ public class IntakeScheduleService {
 		);
 
 		syncTodayIntakeLog(schedule, profile);
+		publishDueCacheInvalidation("schedule-update");
 		return IntakeScheduleResponse.from(schedule);
 	}
 
@@ -222,6 +228,7 @@ public class IntakeScheduleService {
 		schedule.deactivate();
 		ZoneId zoneId = resolveZoneId(profile);
 		cleanupTodayPendingOrSnoozedLog(schedule.getId(), LocalDate.now(zoneId));
+		publishDueCacheInvalidation("schedule-deactivate");
 	}
 
 	private Medication findProfileMedicationOrThrow(Long medicationId, Long profileId) {
@@ -339,6 +346,12 @@ public class IntakeScheduleService {
 						intakeLogRepository.delete(existingLog);
 					}
 				});
+	}
+
+	private void publishDueCacheInvalidation(String reason) {
+		if (applicationEventPublisher != null) {
+			applicationEventPublisher.publishEvent(SchedulerDueCacheInvalidationEvent.of(reason));
+		}
 	}
 
 	private ZoneId resolveZoneId(Profile profile) {

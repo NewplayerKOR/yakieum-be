@@ -25,6 +25,12 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 	record ScheduleDateKey(Long scheduleId, LocalDate scheduledDate) {
 	}
 
+	/**
+	 * Smart Gate 다음 미복용 마감 시각 계산용 경량 스칼라 프로젝션 (PostgreSQL/H2 이식성 보장).
+	 */
+	record PendingMissedDeadlineProjection(OffsetDateTime scheduledDateTime, int missedThresholdMinutes) {
+	}
+
 	boolean existsByScheduleIdAndScheduledDate(Long scheduleId, LocalDate scheduledDate);
 
 	@Query("""
@@ -96,17 +102,55 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 	@Query("""
 			SELECT l
 			FROM IntakeLog l
+			JOIN FETCH l.schedule s
 			JOIN FETCH l.profile p
 			JOIN FETCH p.ownerUser u
 			JOIN FETCH l.medication m
 			WHERE l.status = com.yakieum.domain.intake.entity.IntakeStatus.PENDING
 			  AND l.reminderSent = false
+			  AND s.alarmEnabled = true
+			  AND s.active = true
 			  AND l.scheduledDateTime BETWEEN :fromTime AND :toTime
 			ORDER BY l.scheduledDateTime ASC, l.id ASC
 			""")
 	List<IntakeLog> findPendingDueForReminder(
 			@Param("fromTime") OffsetDateTime fromTime,
 			@Param("toTime") OffsetDateTime toTime
+	);
+
+	@Query("""
+			SELECT MIN(l.scheduledDateTime)
+			FROM IntakeLog l
+			JOIN l.schedule s
+			WHERE l.status = com.yakieum.domain.intake.entity.IntakeStatus.PENDING
+			  AND l.reminderSent = false
+			  AND s.alarmEnabled = true
+			  AND s.active = true
+			  AND l.scheduledDateTime >= :fromTime
+			""")
+	OffsetDateTime findEarliestPendingReminderTime(@Param("fromTime") OffsetDateTime fromTime);
+
+	@Query("""
+			SELECT MIN(l.nextSnoozeAt)
+			FROM IntakeLog l
+			WHERE l.status = com.yakieum.domain.intake.entity.IntakeStatus.SNOOZED
+			  AND l.snoozeReminderSent = false
+			  AND l.nextSnoozeAt IS NOT NULL
+			""")
+	OffsetDateTime findEarliestSnoozeReminderTime();
+
+	@Query("""
+			SELECT new com.yakieum.domain.intake.repository.IntakeLogRepository$PendingMissedDeadlineProjection(
+				l.scheduledDateTime, p.missedThresholdMinutes
+			)
+			FROM IntakeLog l
+			JOIN l.profile p
+			WHERE l.status IN :statuses
+			  AND l.scheduledDateTime < :upperBound
+			""")
+	List<PendingMissedDeadlineProjection> findPendingMissedDeadlinesBefore(
+			@Param("statuses") Collection<IntakeStatus> statuses,
+			@Param("upperBound") OffsetDateTime upperBound
 	);
 
 	@Query("""
