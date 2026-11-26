@@ -32,6 +32,7 @@ public record ProfileDetailResponse(
 		@JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "HH:mm:ss")
 		LocalTime bedtimeSlotTime,
 		int missedThresholdMinutes,
+		String profileImageUrl,
 		ProfileRole myRole
 ) {
 
@@ -57,6 +58,7 @@ public record ProfileDetailResponse(
 				profile.getDinnerSlotTime(),
 				profile.getBedtimeSlotTime(),
 				profile.getMissedThresholdMinutes(),
+				profile.getProfileImageUrl(),
 				myRole
 		);
 	}

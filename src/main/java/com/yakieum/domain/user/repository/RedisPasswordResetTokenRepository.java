@@ -39,6 +39,14 @@ public class RedisPasswordResetTokenRepository implements PasswordResetTokenRepo
 		}
 	}
 
+	@Override
+	public void delete(String token) {
+		if (token == null || token.isBlank()) {
+			return;
+		}
+		redisTemplate.delete(buildKey(token));
+	}
+
 	public static String buildKey(String token) {
 		return KEY_PREFIX + token;
 	}

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,6 +21,7 @@ import com.yakieum.domain.profile.entity.AgeGroupWarningTarget;
 import com.yakieum.domain.profile.entity.Gender;
 import com.yakieum.domain.profile.entity.ProfileRole;
 import com.yakieum.domain.profile.entity.RelationshipType;
+import com.yakieum.domain.profile.service.ProfileImageService;
 import com.yakieum.domain.profile.service.ProfileService;
 import com.yakieum.global.config.SecurityConfig;
 import com.yakieum.global.error.BusinessException;
@@ -39,6 +41,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -67,6 +70,9 @@ class ProfileControllerTest {
 	@MockitoBean
 	private ProfileService profileService;
 
+	@MockitoBean
+	private ProfileImageService profileImageService;
+
 	@Test
 	@DisplayName("POST /api/v1/profiles 호출 시 201 Created와 HH:mm:ss 형식의 슬롯 시각을 포함한 프로필 정보를 반환한다")
 	void createProfileReturns201() throws Exception {
@@ -87,6 +93,7 @@ class ProfileControllerTest {
 				LocalTime.of(18, 0),
 				LocalTime.of(21, 30),
 				120,
+				null,
 				ProfileRole.OWNER
 		);
 
@@ -136,6 +143,7 @@ class ProfileControllerTest {
 						LocalDate.of(1990, 5, 15),
 						AgeGroupWarningTarget.ADULT,
 						false,
+						null,
 						ProfileRole.OWNER,
 						false,
 						null,
@@ -148,6 +156,7 @@ class ProfileControllerTest {
 						LocalDate.of(1952, 3, 10),
 						AgeGroupWarningTarget.SENIOR,
 						false,
+						"https://media.ttagyulab.com/profiles/12/avatar.jpg",
 						ProfileRole.CAREGIVER_EDITOR,
 						true,
 						"홍길동",
@@ -163,8 +172,10 @@ class ProfileControllerTest {
 				.andExpect(jsonPath("$.success").value(true))
 				.andExpect(jsonPath("$.data").isArray())
 				.andExpect(jsonPath("$.data[0].profileId").value(10))
+				.andExpect(jsonPath("$.data[0].profileImageUrl").value((Object) null))
 				.andExpect(jsonPath("$.data[0].ownerName").doesNotExist())
 				.andExpect(jsonPath("$.data[1].profileId").value(12))
+				.andExpect(jsonPath("$.data[1].profileImageUrl").value("https://media.ttagyulab.com/profiles/12/avatar.jpg"))
 				.andExpect(jsonPath("$.data[1].ownerName").value("홍길동"))
 				.andExpect(jsonPath("$.data[1].myRole").value("CAREGIVER_EDITOR"));
 	}
@@ -189,6 +200,7 @@ class ProfileControllerTest {
 				LocalTime.of(18, 30),
 				LocalTime.of(22, 30),
 				120,
+				null,
 				ProfileRole.OWNER
 		);
 
@@ -222,6 +234,7 @@ class ProfileControllerTest {
 				LocalTime.of(18, 0),
 				LocalTime.of(21, 0),
 				90,
+				"https://media.ttagyulab.com/profiles/12/avatar.jpg",
 				ProfileRole.OWNER
 		);
 
@@ -265,5 +278,75 @@ class ProfileControllerTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.success").value(false))
 				.andExpect(jsonPath("$.code").value("PROFILE_SELF_DELETE_FORBIDDEN"));
+	}
+
+	@Test
+	@DisplayName("POST/DELETE /api/v1/profiles/{profileId}/image 호출 시 200 OK와 갱신된 profileImageUrl을 반환한다")
+	void uploadAndDeleteProfileImageReturn200() throws Exception {
+		String accessToken = jwtTokenProvider.createAccessToken(1L, "user@yakieum.com");
+		ProfileDetailResponse uploadedResponse = new ProfileDetailResponse(
+				12L,
+				1L,
+				"어머니",
+				RelationshipType.PARENT,
+				LocalDate.of(1952, 3, 10),
+				74,
+				AgeGroupWarningTarget.SENIOR,
+				Gender.FEMALE,
+				false,
+				null,
+				LocalTime.of(8, 0),
+				LocalTime.of(12, 30),
+				LocalTime.of(18, 30),
+				LocalTime.of(22, 30),
+				120,
+				"https://media.ttagyulab.com/profiles/12/new-avatar.jpg",
+				ProfileRole.OWNER
+		);
+		ProfileDetailResponse deletedResponse = new ProfileDetailResponse(
+				12L,
+				1L,
+				"어머니",
+				RelationshipType.PARENT,
+				LocalDate.of(1952, 3, 10),
+				74,
+				AgeGroupWarningTarget.SENIOR,
+				Gender.FEMALE,
+				false,
+				null,
+				LocalTime.of(8, 0),
+				LocalTime.of(12, 30),
+				LocalTime.of(18, 30),
+				LocalTime.of(22, 30),
+				120,
+				null,
+				ProfileRole.OWNER
+		);
+
+		when(profileImageService.uploadProfileImage(eq(1L), eq(12L), any())).thenReturn(uploadedResponse);
+		when(profileImageService.deleteProfileImage(1L, 12L)).thenReturn(deletedResponse);
+
+		MockMultipartFile file = new MockMultipartFile(
+				"file",
+				"avatar.jpg",
+				MediaType.IMAGE_JPEG_VALUE,
+				new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x00}
+		);
+
+		mockMvc.perform(multipart("/api/v1/profiles/12/image")
+						.file(file)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.message").value("프로필 이미지가 업로드되었습니다."))
+				.andExpect(jsonPath("$.data.profileImageUrl")
+						.value("https://media.ttagyulab.com/profiles/12/new-avatar.jpg"));
+
+		mockMvc.perform(delete("/api/v1/profiles/12/image")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.message").value("프로필 이미지가 삭제되었습니다."))
+				.andExpect(jsonPath("$.data.profileImageUrl").value((Object) null));
 	}
 }

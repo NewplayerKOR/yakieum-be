@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * 약이음(yakieum) 전체 도메인의 표준 에러 코드 카탈로그.
- * API_SPEC.md 1.3절에 정의된 33개 표준 에러 코드를 관리한다.
+ * API_SPEC.md 1.3절에 정의된 35개 표준 에러 코드를 관리한다.
  */
 @Getter
 @RequiredArgsConstructor
@@ -75,6 +75,18 @@ public enum ErrorCode {
 			HttpStatus.BAD_GATEWAY,
 			"OCR_EXTERNAL_API_ERROR",
 			"외부 처방전 OCR 분석 서버 연동에 실패했습니다."
+	),
+
+	// 프로필/스토리지 (Profile Image & Cloudflare R2 Storage - Phase 18)
+	PROFILE_IMAGE_INVALID(
+			HttpStatus.BAD_REQUEST,
+			"PROFILE_IMAGE_INVALID",
+			"지원하지 않는 프로필 이미지 형식이거나 파일 크기가 제한(5MB)을 초과했습니다."
+	),
+	STORAGE_UPLOAD_FAILED(
+			HttpStatus.BAD_GATEWAY,
+			"STORAGE_UPLOAD_FAILED",
+			"프로필 이미지 저장소(Cloudflare R2) 연동에 실패했습니다."
 	);
 
 	private final HttpStatus status;

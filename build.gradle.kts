@@ -33,6 +33,12 @@ dependencies {
 	implementation("org.apache.httpcomponents:httpclient:4.5.14")
 	implementation("org.bitbucket.b_c:jose4j:0.9.6")
 	implementation("org.bouncycastle:bcprov-jdk18on:1.80")
+	implementation(platform("software.amazon.awssdk:bom:2.32.32"))
+	implementation("software.amazon.awssdk:s3") {
+		exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+		exclude(group = "software.amazon.awssdk", module = "apache-client")
+	}
+	implementation("software.amazon.awssdk:url-connection-client")
 	compileOnly("org.projectlombok:lombok")
 	developmentOnly("org.springframework.boot:spring-boot-devtools")
 	runtimeOnly("io.jsonwebtoken:jjwt-impl:0.12.6")

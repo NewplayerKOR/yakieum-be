@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -34,6 +35,8 @@ import com.yakieum.domain.profile.repository.ProfileShareRepository;
 import com.yakieum.domain.schedule.repository.IntakeScheduleRepository;
 import com.yakieum.domain.user.repository.RefreshTokenRepository;
 import com.yakieum.domain.user.repository.UserRepository;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -42,6 +45,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,6 +55,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -78,7 +83,9 @@ import org.springframework.web.context.WebApplicationContext;
 		"yakieum.rate-limit.drug-search-max-requests=2",
 		"yakieum.rate-limit.drug-search-window-seconds=60",
 		"yakieum.rate-limit.notification-test-max-requests=2",
-		"yakieum.rate-limit.notification-test-window-seconds=60"
+		"yakieum.rate-limit.notification-test-window-seconds=60",
+		"yakieum.rate-limit.profile-image-max-requests=2",
+		"yakieum.rate-limit.profile-image-window-seconds=60"
 })
 class Phase09SecurityHardeningIntegrationTest {
 
@@ -362,6 +369,48 @@ class Phase09SecurityHardeningIntegrationTest {
 				.andExpect(status().isTooManyRequests())
 				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "55"))
 				.andExpect(jsonPath("$.code").value(RateLimitFilter.CODE_TOO_MANY_REQUESTS));
+
+		// 5. POST /api/v1/profiles/{profileId}/image (인증 계정 userId별 한도 2회)
+		MvcResult profilesResult = mockMvc.perform(get("/api/v1/profiles")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isOk())
+				.andReturn();
+		Number profileIdNumber = JsonPath.read(
+				profilesResult.getResponse().getContentAsString(StandardCharsets.UTF_8),
+				"$.data[0].profileId"
+		);
+		long profileId = profileIdNumber.longValue();
+		byte[] samplePng = createTinyPngBytes();
+
+		mockMvc.perform(multipart("/api/v1/profiles/" + profileId + "/image")
+						.file(new MockMultipartFile("file", "avatar1.png", MediaType.IMAGE_PNG_VALUE, samplePng))
+						.header("X-Forwarded-For", "10.40.0.1")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT, "2"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "1"));
+
+		mockMvc.perform(multipart("/api/v1/profiles/" + profileId + "/image")
+						.file(new MockMultipartFile("file", "avatar2.png", MediaType.IMAGE_PNG_VALUE, samplePng))
+						.header("X-Forwarded-For", "10.40.0.2")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "0"));
+
+		mockMvc.perform(multipart("/api/v1/profiles/" + profileId + "/image")
+						.file(new MockMultipartFile("file", "avatar3.png", MediaType.IMAGE_PNG_VALUE, samplePng))
+						.header("X-Forwarded-For", "10.40.0.3")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "55"))
+				.andExpect(jsonPath("$.code").value(RateLimitFilter.CODE_TOO_MANY_REQUESTS));
+	}
+
+	private byte[] createTinyPngBytes() throws Exception {
+		BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+		ByteArrayOutputStream baos = new ByteArrayOutputStream();
+		ImageIO.write(image, "png", baos);
+		return baos.toByteArray();
 	}
 
 	private String signupAndGetAccessToken(String email, String password, String clientIp) throws Exception {

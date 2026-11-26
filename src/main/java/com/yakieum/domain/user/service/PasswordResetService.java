@@ -16,14 +16,16 @@ import java.util.Base64;
 import java.util.Locale;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 이메일 기반 비밀번호 찾기·재설정 비즈니스 로직을 처리하는 서비스 (SRS.md 5.14절, API_SPEC.md 14.2~14.3절).
+ * 이메일 기반 비밀번호 찾기·재설정 비즈니스 로직을 처리하는 서비스 (SRS.md 5.14, 5.19절, API_SPEC.md 14.2~14.3절).
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -57,7 +59,17 @@ public class PasswordResetService {
 		long ttlMinutes = passwordResetProperties.resolvedTokenTtlMinutes();
 		String resetToken = generateResetToken();
 		passwordResetTokenRepository.save(resetToken, user.getId(), Duration.ofMinutes(ttlMinutes));
-		passwordResetMailSender.sendPasswordResetMail(user.getEmail(), user.getName(), resetToken, ttlMinutes);
+		try {
+			passwordResetMailSender.sendPasswordResetMail(user.getEmail(), user.getName(), resetToken, ttlMinutes);
+		} catch (RuntimeException ex) {
+			deleteTokenQuietly(resetToken);
+			log.error(
+					"비밀번호 재설정 메일 발송에 실패해 미전송 1회용 토큰을 정리했습니다. userId={}, email={}",
+					user.getId(),
+					maskEmail(user.getEmail()),
+					ex
+			);
+		}
 	}
 
 	/**
@@ -75,6 +87,25 @@ public class PasswordResetService {
 
 		user.updatePasswordHash(passwordEncoder.encode(request.newPassword()));
 		applicationEventPublisher.publishEvent(new RefreshTokenRevokeEvent(user.getId()));
+	}
+
+	private void deleteTokenQuietly(String token) {
+		try {
+			passwordResetTokenRepository.delete(token);
+		} catch (RuntimeException ex) {
+			log.warn("미전송 비밀번호 재설정 토큰 정리 중 Redis 오류가 발생했습니다: {}", ex.getMessage());
+		}
+	}
+
+	private String maskEmail(String email) {
+		if (email == null || !email.contains("@")) {
+			return "***";
+		}
+		int atIndex = email.indexOf('@');
+		if (atIndex <= 2) {
+			return "*" + email.substring(atIndex);
+		}
+		return email.substring(0, 2) + "***" + email.substring(atIndex);
 	}
 
 	private String generateResetToken() {

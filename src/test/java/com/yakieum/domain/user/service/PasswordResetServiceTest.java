@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -60,8 +61,9 @@ class PasswordResetServiceTest {
 		PasswordResetProperties properties = new PasswordResetProperties(
 				false,
 				15L,
-				"http://localhost:3000/auth/password-reset",
-				"no-reply@yakieum.com"
+				"http://localhost:5173/reset-password",
+				"no-reply@yakieum.com",
+				"약이음"
 		);
 		this.passwordResetService = new PasswordResetService(
 				userRepository,
@@ -121,6 +123,47 @@ class PasswordResetServiceTest {
 		String issuedToken = tokenCaptor.getValue();
 		assertThat(issuedToken).isNotBlank().hasSizeGreaterThanOrEqualTo(32);
 		verify(mailSender).sendPasswordResetMail("local@example.com", "로컬회원", issuedToken, 15L);
+	}
+
+	@Test
+	@DisplayName("SMTP 메일 발송 실패 시 발급된 Redis 고아 토큰을 즉시 삭제하고 계정 열거 방지를 위해 예외 없이 종료한다")
+	void requestPasswordResetDeletesOrphanTokenWhenMailSendingFails() {
+		User localUser = User.builder()
+				.email("smtp-fail@example.com")
+				.passwordHash(passwordEncoder.encode("OldPassword!123"))
+				.name("메일실패회원")
+				.authProvider(AuthProvider.LOCAL)
+				.build();
+		ReflectionTestUtils.setField(localUser, "id", 21L);
+		when(userRepository.findByEmail("smtp-fail@example.com")).thenReturn(Optional.of(localUser));
+		doThrow(new RuntimeException("SMTP connection timeout"))
+				.when(mailSender).sendPasswordResetMail(eq("smtp-fail@example.com"), eq("메일실패회원"), anyString(), eq(15L));
+
+		passwordResetService.requestPasswordReset(new PasswordResetRequest("smtp-fail@example.com"));
+
+		ArgumentCaptor<String> tokenCaptor = ArgumentCaptor.forClass(String.class);
+		verify(tokenRepository).save(tokenCaptor.capture(), eq(21L), eq(Duration.ofMinutes(15)));
+		verify(tokenRepository).delete(tokenCaptor.getValue());
+	}
+
+	@Test
+	@DisplayName("SMTP 발송 실패 후 고아 토큰 정리 중 추가 오류가 발생해도 외부 응답 계약(예외 미전파)을 유지한다")
+	void requestPasswordResetAbsorbsSecondaryDeleteFailureOnMailFailure() {
+		User localUser = User.builder()
+				.email("smtp-fail2@example.com")
+				.passwordHash(passwordEncoder.encode("OldPassword!123"))
+				.name("메일실패회원2")
+				.authProvider(AuthProvider.LOCAL)
+				.build();
+		ReflectionTestUtils.setField(localUser, "id", 22L);
+		when(userRepository.findByEmail("smtp-fail2@example.com")).thenReturn(Optional.of(localUser));
+		doThrow(new RuntimeException("SMTP failure"))
+				.when(mailSender).sendPasswordResetMail(anyString(), anyString(), anyString(), anyLong());
+		doThrow(new RuntimeException("Redis down")).when(tokenRepository).delete(anyString());
+
+		passwordResetService.requestPasswordReset(new PasswordResetRequest("smtp-fail2@example.com"));
+
+		verify(tokenRepository).delete(anyString());
 	}
 
 	@Test

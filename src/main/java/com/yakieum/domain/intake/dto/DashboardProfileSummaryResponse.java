@@ -11,6 +11,7 @@ public record DashboardProfileSummaryResponse(
 		Long profileId,
 		String profileName,
 		RelationshipType relationship,
+		String profileImageUrl,
 		ProfileRole accessRole,
 		int totalCount,
 		int takenCount,
