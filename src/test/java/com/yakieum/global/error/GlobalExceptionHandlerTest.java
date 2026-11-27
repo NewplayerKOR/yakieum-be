@@ -37,11 +37,17 @@ class GlobalExceptionHandlerTest {
 	}
 
 	@Test
-	@DisplayName("ErrorCode 카탈로그에 API_SPEC.md 기준 35개 표준 에러 코드가 모두 정의되어 있다")
-	void errorCodeCatalogContainsAll35Codes() {
-		assertThat(ErrorCode.values()).hasSize(35);
+	@DisplayName("ErrorCode 카탈로그에 API_SPEC.md 기준 39개 표준 에러 코드가 모두 정의되어 있다")
+	void errorCodeCatalogContainsAll39Codes() {
+		assertThat(ErrorCode.values()).hasSize(39);
 		assertThat(ErrorCode.PROFILE_IMAGE_INVALID.getCode()).isEqualTo("PROFILE_IMAGE_INVALID");
 		assertThat(ErrorCode.STORAGE_UPLOAD_FAILED.getCode()).isEqualTo("STORAGE_UPLOAD_FAILED");
+		assertThat(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID.getCode()).isEqualTo("AUTH_EMAIL_VERIFICATION_INVALID");
+		assertThat(ErrorCode.AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED.getCode())
+				.isEqualTo("AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED");
+		assertThat(ErrorCode.AUTH_EMAIL_VERIFICATION_COOLDOWN.getCode())
+				.isEqualTo("AUTH_EMAIL_VERIFICATION_COOLDOWN");
+		assertThat(ErrorCode.AUTH_EMAIL_SEND_FAILED.getCode()).isEqualTo("AUTH_EMAIL_SEND_FAILED");
 	}
 
 	@Test

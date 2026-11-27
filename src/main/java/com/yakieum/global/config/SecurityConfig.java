@@ -6,6 +6,7 @@ import com.yakieum.domain.drug.client.MfdsPermitProperties;
 import com.yakieum.domain.medication.config.PrescriptionOcrProperties;
 import com.yakieum.domain.notification.config.SchedulingTriggerProperties;
 import com.yakieum.domain.user.config.PasswordResetProperties;
+import com.yakieum.domain.user.config.SignupEmailVerificationProperties;
 import com.yakieum.global.security.ActuatorSecurityProperties;
 import com.yakieum.global.security.CorsProperties;
 import com.yakieum.global.security.JwtAccessDeniedHandler;
@@ -60,6 +61,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 		MfdsPermitProperties.class,
 		MfdsDurProperties.class,
 		PasswordResetProperties.class,
+		SignupEmailVerificationProperties.class,
 		PrescriptionOcrProperties.class,
 		SchedulingTriggerProperties.class
 })
@@ -137,6 +139,8 @@ public class SecurityConfig {
 						.requestMatchers(
 								HttpMethod.POST,
 								"/api/v1/auth/signup",
+								"/api/v1/auth/signup/email-verification/request",
+								"/api/v1/auth/signup/email-verification/confirm",
 								"/api/v1/auth/login",
 								"/api/v1/auth/refresh",
 								"/api/v1/auth/oauth2/*",

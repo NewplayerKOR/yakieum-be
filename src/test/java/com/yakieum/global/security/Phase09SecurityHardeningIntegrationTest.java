@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -51,6 +52,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpHeaders;
@@ -85,7 +87,11 @@ import org.springframework.web.context.WebApplicationContext;
 		"yakieum.rate-limit.notification-test-max-requests=2",
 		"yakieum.rate-limit.notification-test-window-seconds=60",
 		"yakieum.rate-limit.profile-image-max-requests=2",
-		"yakieum.rate-limit.profile-image-window-seconds=60"
+		"yakieum.rate-limit.profile-image-window-seconds=60",
+		"yakieum.rate-limit.email-verification-request-max-requests=2",
+		"yakieum.rate-limit.email-verification-request-window-seconds=60",
+		"yakieum.rate-limit.email-verification-confirm-max-requests=2",
+		"yakieum.rate-limit.email-verification-confirm-window-seconds=60"
 })
 class Phase09SecurityHardeningIntegrationTest {
 
@@ -135,6 +141,7 @@ class Phase09SecurityHardeningIntegrationTest {
 	private final Map<Long, String> refreshStore = new ConcurrentHashMap<>();
 	private final Map<String, String> redisKvStore = new ConcurrentHashMap<>();
 	private final Map<String, AtomicLong> redisCounterStore = new ConcurrentHashMap<>();
+	private final Map<String, Map<Object, Object>> redisHashStore = new ConcurrentHashMap<>();
 
 	@SuppressWarnings("unchecked")
 	@BeforeEach
@@ -156,6 +163,7 @@ class Phase09SecurityHardeningIntegrationTest {
 		refreshStore.clear();
 		redisKvStore.clear();
 		redisCounterStore.clear();
+		redisHashStore.clear();
 
 		reset(refreshTokenRepository, stringRedisTemplate, mfdsPermitClient, mfdsEasyDrugClient);
 
@@ -171,18 +179,35 @@ class Phase09SecurityHardeningIntegrationTest {
 		}).when(refreshTokenRepository).deleteByUserId(anyLong());
 
 		ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+		HashOperations<String, Object, Object> hashOps = mock(HashOperations.class);
 		when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
+		when(stringRedisTemplate.opsForHash()).thenReturn(hashOps);
 
 		doAnswer(inv -> {
 			redisKvStore.put(inv.getArgument(0), inv.getArgument(1));
 			return null;
 		}).when(valueOps).set(anyString(), anyString(), any(Duration.class));
 
+		when(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenAnswer(inv ->
+				redisKvStore.putIfAbsent(inv.getArgument(0), inv.getArgument(1)) == null);
+
 		when(valueOps.get(anyString())).thenAnswer(inv -> redisKvStore.get(inv.getArgument(0)));
 
 		when(valueOps.increment(anyString())).thenAnswer(inv -> {
 			String key = inv.getArgument(0);
 			return redisCounterStore.computeIfAbsent(key, ignored -> new AtomicLong(0L)).incrementAndGet();
+		});
+		doAnswer(inv -> {
+			redisHashStore.put(inv.getArgument(0), new ConcurrentHashMap<>(inv.getArgument(1)));
+			return null;
+		}).when(hashOps).putAll(anyString(), anyMap());
+		when(hashOps.entries(anyString())).thenAnswer(inv -> {
+			Map<Object, Object> entries = redisHashStore.get(inv.getArgument(0));
+			return entries == null ? Map.of() : entries;
+		});
+		when(stringRedisTemplate.delete(anyString())).thenAnswer(inv -> {
+			String key = inv.getArgument(0);
+			return redisKvStore.remove(key) != null || redisHashStore.remove(key) != null;
 		});
 		when(stringRedisTemplate.expire(anyString(), any(Duration.class))).thenReturn(true);
 		when(stringRedisTemplate.getExpire(anyString(), any(TimeUnit.class))).thenReturn(55L);
@@ -403,6 +428,60 @@ class Phase09SecurityHardeningIntegrationTest {
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isTooManyRequests())
 				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "55"))
+				.andExpect(jsonPath("$.code").value(RateLimitFilter.CODE_TOO_MANY_REQUESTS));
+
+		// 6. POST /api/v1/auth/signup/email-verification/request (IP별 한도 2회)
+		String verifyReqIp = "10.50.0.1";
+		mockMvc.perform(post("/api/v1/auth/signup/email-verification/request")
+						.header("X-Forwarded-For", verifyReqIp)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"rl-verify-1@yakieum.com\"}"))
+				.andExpect(status().isOk())
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT, "2"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "1"));
+
+		mockMvc.perform(post("/api/v1/auth/signup/email-verification/request")
+						.header("X-Forwarded-For", verifyReqIp)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"rl-verify-2@yakieum.com\"}"))
+				.andExpect(status().isOk())
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "0"));
+
+		mockMvc.perform(post("/api/v1/auth/signup/email-verification/request")
+						.header("X-Forwarded-For", verifyReqIp)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"rl-verify-3@yakieum.com\"}"))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "55"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT, "2"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "0"))
+				.andExpect(jsonPath("$.code").value(RateLimitFilter.CODE_TOO_MANY_REQUESTS));
+
+		// 7. POST /api/v1/auth/signup/email-verification/confirm (IP별 한도 2회)
+		String verifyConfirmIp = "10.50.0.2";
+		mockMvc.perform(post("/api/v1/auth/signup/email-verification/confirm")
+						.header("X-Forwarded-For", verifyConfirmIp)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"rl-confirm@yakieum.com\",\"code\":\"123456\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT, "2"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "1"));
+
+		mockMvc.perform(post("/api/v1/auth/signup/email-verification/confirm")
+						.header("X-Forwarded-For", verifyConfirmIp)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"rl-confirm@yakieum.com\",\"code\":\"123456\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "0"));
+
+		mockMvc.perform(post("/api/v1/auth/signup/email-verification/confirm")
+						.header("X-Forwarded-For", verifyConfirmIp)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"rl-confirm@yakieum.com\",\"code\":\"123456\"}"))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "55"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT, "2"))
+				.andExpect(header().string(RateLimitFilter.HEADER_RATE_LIMIT_REMAINING, "0"))
 				.andExpect(jsonPath("$.code").value(RateLimitFilter.CODE_TOO_MANY_REQUESTS));
 	}
 

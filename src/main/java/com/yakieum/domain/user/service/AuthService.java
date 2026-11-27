@@ -5,6 +5,7 @@ import com.yakieum.domain.profile.entity.RelationshipType;
 import com.yakieum.domain.profile.repository.ProfileRepository;
 import com.yakieum.domain.user.client.OAuth2Client;
 import com.yakieum.domain.user.client.OAuth2UserProfile;
+import com.yakieum.domain.user.config.SignupEmailVerificationProperties;
 import com.yakieum.domain.user.dto.AuthTokenResponse;
 import com.yakieum.domain.user.dto.LoginRequest;
 import com.yakieum.domain.user.dto.OAuth2LoginRequest;
@@ -14,6 +15,7 @@ import com.yakieum.domain.user.dto.TokenRefreshResponse;
 import com.yakieum.domain.user.entity.AuthProvider;
 import com.yakieum.domain.user.entity.User;
 import com.yakieum.domain.user.repository.RefreshTokenRepository;
+import com.yakieum.domain.user.repository.SignupEmailVerificationRepository;
 import com.yakieum.domain.user.repository.UserRepository;
 import com.yakieum.global.error.BusinessException;
 import com.yakieum.global.error.ErrorCode;
@@ -45,6 +47,8 @@ public class AuthService {
 	private final JwtTokenProvider jwtTokenProvider;
 	private final JwtProperties jwtProperties;
 	private final List<OAuth2Client> oauth2Clients;
+	private final SignupEmailVerificationProperties signupEmailVerificationProperties;
+	private final SignupEmailVerificationRepository signupEmailVerificationRepository;
 
 	/**
 	 * 신규 회원을 등록하고 기본 본인(SELF) 프로필을 생성한 뒤 JWT 토큰 쌍을 발급한다.
@@ -52,9 +56,30 @@ public class AuthService {
 	@Transactional
 	public AuthResult signup(SignupRequest request) {
 		String normalizedEmail = normalizeEmail(request.email());
+		String verificationToken = normalizeOptionalToken(request.emailVerificationToken());
+		boolean shouldVerifyEmail = signupEmailVerificationProperties.isRequired() || verificationToken != null;
+
+		if (shouldVerifyEmail) {
+			if (verificationToken == null) {
+				throw new BusinessException(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID);
+			}
+			String preCheckedEmail = signupEmailVerificationRepository.findVerifiedEmail(verificationToken)
+					.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID));
+			if (!normalizedEmail.equals(preCheckedEmail)) {
+				throw new BusinessException(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID);
+			}
+		}
 
 		if (userRepository.existsByEmail(normalizedEmail)) {
 			throw new BusinessException(ErrorCode.USER_EMAIL_DUPLICATED);
+		}
+
+		if (shouldVerifyEmail) {
+			String consumedEmail = signupEmailVerificationRepository.consumeVerifiedEmail(verificationToken)
+					.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID));
+			if (!normalizedEmail.equals(consumedEmail)) {
+				throw new BusinessException(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID);
+			}
 		}
 
 		User user = User.builder()
@@ -267,6 +292,13 @@ public class AuthService {
 
 	private String normalizeEmail(String email) {
 		return email.trim().toLowerCase(Locale.ROOT);
+	}
+
+	private String normalizeOptionalToken(String token) {
+		if (token == null || token.isBlank()) {
+			return null;
+		}
+		return token.trim();
 	}
 
 	/**

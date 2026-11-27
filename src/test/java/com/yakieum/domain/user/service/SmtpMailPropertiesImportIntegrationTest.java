@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.yakieum.domain.user.config.PasswordResetProperties;
+import com.yakieum.domain.user.config.SignupEmailVerificationProperties;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,10 +76,19 @@ class SmtpMailPropertiesImportIntegrationTest {
 
 			assertThat(context.getBean(PasswordResetMailSender.class))
 					.isInstanceOf(SmtpPasswordResetMailSender.class);
+			assertThat(context.getBean(SignupVerificationMailSender.class))
+					.isInstanceOf(SmtpSignupVerificationMailSender.class);
 
 			PasswordResetProperties properties = context.getBean(PasswordResetProperties.class);
 			assertThat(properties.resolvedMailFrom()).isEqualTo("yakieum@mailsender.ttagyulab.com");
 			assertThat(properties.resolvedMailFromName()).isEqualTo("약이음");
+
+			SignupEmailVerificationProperties verificationProperties =
+					context.getBean(SignupEmailVerificationProperties.class);
+			assertThat(verificationProperties.isRequired()).isFalse();
+			assertThat(verificationProperties.isMailEnabled()).isTrue();
+			assertThat(verificationProperties.resolvedMailFrom()).isEqualTo("yakieum@mailsender.ttagyulab.com");
+			assertThat(verificationProperties.resolvedMailFromName()).isEqualTo("약이음");
 			assertThat(context.getEnvironment().getProperty("management.health.mail.enabled")).isEqualTo("false");
 		}
 	}
@@ -104,6 +114,9 @@ class SmtpMailPropertiesImportIntegrationTest {
 		try (ConfigurableApplicationContext context = runWithImportedProperties(envFile)) {
 			PasswordResetProperties properties = context.getBean(PasswordResetProperties.class);
 			assertThat(properties.resolvedMailFromName()).isEqualTo("약이음 알림");
+			SignupEmailVerificationProperties verificationProperties =
+					context.getBean(SignupEmailVerificationProperties.class);
+			assertThat(verificationProperties.resolvedMailFromName()).isEqualTo("약이음 알림");
 		}
 	}
 
@@ -166,10 +179,44 @@ class SmtpMailPropertiesImportIntegrationTest {
 			assertThat(context.getBean(PasswordResetMailSender.class))
 					.isInstanceOf(MockPasswordResetMailSender.class);
 			assertThat(context.getBeansOfType(SmtpPasswordResetMailSender.class)).isEmpty();
+			assertThat(context.getBean(SignupVerificationMailSender.class))
+					.isInstanceOf(MockSignupVerificationMailSender.class);
+			assertThat(context.getBeansOfType(SmtpSignupVerificationMailSender.class)).isEmpty();
+		}
+	}
+
+	@Test
+	@DisplayName("prod 프로파일에서는 SIGNUP_EMAIL_VERIFICATION_REQUIRED 미설정 시에도 required=true가 기본 적용된다")
+	void prodProfileEnablesSignupEmailVerificationRequiredByDefault() throws Exception {
+		Path prodEnvFile = tempDir.resolve("secrets-prod.env");
+		Files.writeString(
+				prodEnvFile,
+				"""
+				PASSWORD_RESET_MAIL_ENABLED=true
+				PASSWORD_RESET_MAIL_FROM=yakieum@mailsender.ttagyulab.com
+				SPRING_MAIL_HOST=smtp.resend.com
+				SPRING_MAIL_PORT=587
+				SPRING_MAIL_USERNAME=resend
+				SPRING_MAIL_PASSWORD=re_dummy_test_password
+				""",
+				StandardCharsets.UTF_8
+		);
+
+		try (ConfigurableApplicationContext context = runWithImportedProperties(prodEnvFile, "prod")) {
+			SignupEmailVerificationProperties verificationProperties =
+					context.getBean(SignupEmailVerificationProperties.class);
+			assertThat(verificationProperties.isRequired()).isTrue();
+			assertThat(verificationProperties.isMailEnabled()).isTrue();
+			assertThat(verificationProperties.resolvedMailFrom()).isEqualTo("yakieum@mailsender.ttagyulab.com");
+			assertThat(verificationProperties.resolvedMailFromName()).isEqualTo("약이음");
 		}
 	}
 
 	private ConfigurableApplicationContext runWithImportedProperties(Path envFile) {
+		return runWithImportedProperties(envFile, "test");
+	}
+
+	private ConfigurableApplicationContext runWithImportedProperties(Path envFile, String profile) {
 		String mainApplicationYaml = Path.of("src/main/resources/application.yaml")
 				.toAbsolutePath()
 				.normalize()
@@ -180,7 +227,7 @@ class SmtpMailPropertiesImportIntegrationTest {
 				.web(WebApplicationType.NONE)
 				.bannerMode(Banner.Mode.OFF)
 				.run(
-						"--spring.profiles.active=test",
+						"--spring.profiles.active=" + profile,
 						"--spring.config.location=file:" + mainApplicationYaml,
 						"--spring.config.import=file:" + normalizedEnvPath + "[.properties]"
 				);
@@ -188,8 +235,13 @@ class SmtpMailPropertiesImportIntegrationTest {
 
 	@Configuration(proxyBeanMethods = false)
 	@ImportAutoConfiguration(MailSenderAutoConfiguration.class)
-	@EnableConfigurationProperties(PasswordResetProperties.class)
-	@Import({SmtpPasswordResetMailSender.class, MockPasswordResetMailSender.class})
+	@EnableConfigurationProperties({PasswordResetProperties.class, SignupEmailVerificationProperties.class})
+	@Import({
+			SmtpPasswordResetMailSender.class,
+			MockPasswordResetMailSender.class,
+			SmtpSignupVerificationMailSender.class,
+			MockSignupVerificationMailSender.class
+	})
 	static class MailImportTestConfiguration {
 	}
 }

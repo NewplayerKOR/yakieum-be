@@ -182,12 +182,26 @@ yakieum:
     notification-test-window-seconds: ${RATE_LIMIT_NOTIFICATION_TEST_WINDOW_SECONDS:60}
     profile-image-max-requests: ${RATE_LIMIT_PROFILE_IMAGE_MAX_REQUESTS:10}
     profile-image-window-seconds: ${RATE_LIMIT_PROFILE_IMAGE_WINDOW_SECONDS:60}
+    email-verification-request-max-requests: ${RATE_LIMIT_EMAIL_VERIFICATION_REQUEST_MAX_REQUESTS:5}
+    email-verification-request-window-seconds: ${RATE_LIMIT_EMAIL_VERIFICATION_REQUEST_WINDOW_SECONDS:60}
+    email-verification-confirm-max-requests: ${RATE_LIMIT_EMAIL_VERIFICATION_CONFIRM_MAX_REQUESTS:10}
+    email-verification-confirm-window-seconds: ${RATE_LIMIT_EMAIL_VERIFICATION_CONFIRM_WINDOW_SECONDS:60}
   password-reset:
     mail-enabled: ${PASSWORD_RESET_MAIL_ENABLED:false}
     token-ttl-minutes: ${PASSWORD_RESET_TOKEN_TTL_MINUTES:15}
     reset-url-base: ${PASSWORD_RESET_URL_BASE:http://localhost:5173/reset-password}
     mail-from: ${PASSWORD_RESET_MAIL_FROM:no-reply@yakieum.com}
     mail-from-name: ${PASSWORD_RESET_MAIL_FROM_NAME:약이음}
+  email-verification:
+    required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:false}
+    mail-enabled: ${EMAIL_VERIFICATION_MAIL_ENABLED:${PASSWORD_RESET_MAIL_ENABLED:false}}
+    code-ttl-seconds: ${SIGNUP_EMAIL_VERIFICATION_CODE_TTL_SECONDS:300}
+    token-ttl-seconds: ${SIGNUP_EMAIL_VERIFICATION_TOKEN_TTL_SECONDS:900}
+    resend-cooldown-seconds: ${SIGNUP_EMAIL_VERIFICATION_COOLDOWN_SECONDS:60}
+    max-verify-attempts: ${SIGNUP_EMAIL_VERIFICATION_MAX_ATTEMPTS:5}
+    daily-send-limit: ${SIGNUP_EMAIL_VERIFICATION_DAILY_LIMIT:10}
+    mail-from: ${EMAIL_VERIFICATION_MAIL_FROM:${PASSWORD_RESET_MAIL_FROM:no-reply@yakieum.com}}
+    mail-from-name: ${EMAIL_VERIFICATION_MAIL_FROM_NAME:${PASSWORD_RESET_MAIL_FROM_NAME:약이음}}
   ocr:
     provider: ${OCR_PROVIDER:}
     enabled: ${OCR_ENABLED:false}
@@ -236,6 +250,10 @@ management:
 jwt:
   access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:1800000}
   cookie-secure: ${JWT_COOKIE_SECURE:true}
+
+yakieum:
+  email-verification:
+    required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:true}
 
 ---
 spring:

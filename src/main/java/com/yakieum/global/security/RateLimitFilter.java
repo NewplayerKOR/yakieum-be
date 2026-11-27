@@ -23,9 +23,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 핵심 인증(/api/v1/auth/login, /api/v1/auth/signup, /api/v1/auth/password-reset/request),
- * 의약품 검색(/api/v1/drugs/search), 테스트 알림(/api/v1/notifications/test) 및
- * 프로필 아바타 업로드(/api/v1/profiles/{profileId}/image) API에
+ * 핵심 인증(/api/v1/auth/login, /api/v1/auth/signup, /api/v1/auth/signup/email-verification/*,
+ * /api/v1/auth/password-reset/request), 의약품 검색(/api/v1/drugs/search),
+ * 테스트 알림(/api/v1/notifications/test) 및 프로필 아바타 업로드(/api/v1/profiles/{profileId}/image) API에
  * IP·계정별 Redis Rate Limiting(429 Too Many Requests)을 적용하는 서블릿 필터.
  */
 @Component
@@ -39,6 +39,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
 	private static final String LOGIN_PATH = "/api/v1/auth/login";
 	private static final String SIGNUP_PATH = "/api/v1/auth/signup";
+	private static final String EMAIL_VERIFICATION_REQUEST_PATH = "/api/v1/auth/signup/email-verification/request";
+	private static final String EMAIL_VERIFICATION_CONFIRM_PATH = "/api/v1/auth/signup/email-verification/confirm";
 	private static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/auth/password-reset/request";
 	private static final String DRUG_SEARCH_PATH = "/api/v1/drugs/search";
 	private static final String NOTIFICATION_TEST_PATH = "/api/v1/notifications/test";
@@ -108,6 +110,24 @@ public class RateLimitFilter extends OncePerRequestFilter {
 					"rate-limit:auth:signup:ip:" + clientIp,
 					rateLimitProperties.resolvedSignupMaxRequests(),
 					rateLimitProperties.resolvedSignupWindowSeconds()
+			);
+		}
+
+		if (HttpMethod.POST.matches(method) && EMAIL_VERIFICATION_REQUEST_PATH.equals(path)) {
+			String clientIp = resolveClientIp(request);
+			return new RateLimitRule(
+					"rate-limit:auth:signup-email-verify:request:ip:" + clientIp,
+					rateLimitProperties.resolvedEmailVerificationRequestMaxRequests(),
+					rateLimitProperties.resolvedEmailVerificationRequestWindowSeconds()
+			);
+		}
+
+		if (HttpMethod.POST.matches(method) && EMAIL_VERIFICATION_CONFIRM_PATH.equals(path)) {
+			String clientIp = resolveClientIp(request);
+			return new RateLimitRule(
+					"rate-limit:auth:signup-email-verify:confirm:ip:" + clientIp,
+					rateLimitProperties.resolvedEmailVerificationConfirmMaxRequests(),
+					rateLimitProperties.resolvedEmailVerificationConfirmWindowSeconds()
 			);
 		}
 
