@@ -1,8 +1,8 @@
 # 약이음 (yakieum) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v2.2.0 (Phase 17 서버리스 알림 파이프라인 정상화 + Phase 18 Mail Sender 운영 준비 · Cloudflare R2 프로필 이미지 업로드 명세 개정, 구현 예정)
-- **작성일**: 2026-11-09 (최종 개정: 2026-11-26)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P18-PM-01`
+- **문서 버전**: v2.2.0 (Phase 17 서버리스 알림 파이프라인 정상화 + Phase 18 Mail Sender 하드닝 · Cloudflare R2 프로필 이미지 업로드 구현·QA·최종 검수 완료)
+- **작성일**: 2026-11-09 (최종 개정: 2026-11-27)
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P17-PM-02`, `TASK-P18-PM-01`, `TASK-P18-PM-02`
 - **대상 패키지 루트**: `com.yakieum` *(Phase 16 `TASK-P16-DEV-01`~`PM-02`에서 `com.phillog` → `com.yakieum` 전면 이전 및 검증 완료)*
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -19,7 +19,8 @@ com.yakieum
 │   ├── common          # BaseTimeEntity, ApiResponse, PageResponse 등 공통 모델
 │   ├── config          # JPA, Redis, Security, WebMvc, RestClient 설정
 │   ├── error           # GlobalExceptionHandler, ErrorCode, BusinessException
-│   └── security        # JWT Provider, Filter, OAuth2 핸들러
+│   ├── security        # JWT Provider, Filter, OAuth2 핸들러, RateLimitFilter
+│   └── storage         # CloudflareR2StorageClient, MockObjectStorageClient, StorageObjectDeleteEvent
 └── domain
     ├── user            # entity(User, AuthProvider), repository(UserRepository), service, controller, dto
     ├── profile         # entity(Profile, ProfileShare, Enum), repository, service, controller, dto
@@ -328,6 +329,8 @@ erDiagram
 | `dinnerSlotTime` | `dinner_slot_time` | `LocalTime` / `TIME` | N | `'18:30:00'` | 저녁 기본 슬롯 기준 시각 |
 | `bedtimeSlotTime` | `bedtime_slot_time` | `LocalTime` / `TIME` | N | `'22:30:00'` | 취침전 기본 슬롯 기준 시각 |
 | `missedThresholdMinutes` | `missed_threshold_minutes` | `int` / `INT` | N | `120` | 예정 시각 경과 후 미복용(`MISSED`) 자동 판정 기준 시간(분) |
+| `profileImageKey` | `profile_image_key` | `String` / `VARCHAR(255)` | Y | `NULL` | Cloudflare R2 내부 오브젝트 키 (Flyway `V6`, 외부 API 비노출) |
+| `profileImageUrl` | `profile_image_url` | `String` / `VARCHAR(500)` | Y | `NULL` | 프로필 아바타 공개 조회 URL (Flyway `V6`, 예: `https://media.ttagyulab.com/profiles/...`) |
 | `createdAt` | `created_at` | `OffsetDateTime` / `TIMESTAMPTZ` | N | `NOW()` | 생성 일시 |
 | `updatedAt` | `updated_at` | `OffsetDateTime` / `TIMESTAMPTZ` | N | `NOW()` | 수정 일시 |
 
@@ -806,7 +809,7 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
 3. **과거 완료 아카이브 보존 원칙**:
    - `archive/TASKS_PHASE_01.md`~`TASKS_PHASE_15.md`는 과거 완료 시점의 역사 기록이므로 원문을 유지하고, 현재 활성 명세(`SRS.md`, `API_SPEC.md`, `FEATURES.md`, `README.md`, `AGENTS.md`, `TASKS.md`, `REBRANDING_YAKIEUM_GUIDE.md`, `front/.md/docs/*`)만 `약이음 (yakieum)` 기준으로 현행화한다.
 
-### 5.18 서버리스 알림 파이프라인 정상화 · Redis Smart Gate · Web Push `AES128GCM` 표준화 규칙 (Phase 17 예정)
+### 5.18 서버리스 알림 파이프라인 정상화 · Redis Smart Gate · Web Push `AES128GCM` 표준화 규칙 (Phase 17 완료)
 1. **DB 스키마 무변경 및 월 $0 무료 티어 유지 원칙**:
    - Phase 17은 신규 테이블이나 Flyway 마이그레이션 없이 기존 `intake_schedules`, `intake_logs`, `push_subscriptions`, `notification_logs`와 Upstash Redis를 활용해 구현한다.
    - Cloud Run `yakieum-back`은 무료 티어(`--min-instances 0`, 요청 처리 중에만 CPU 할당)를 유지하고, 운영 환경의 `SCHEDULING_ENABLED=false` 정책을 그대로 유지한 채 **외부 GCP Cloud Scheduler(무료 3 Job 한도)**가 백엔드 내부 트리거 HTTP 엔드포인트를 호출하는 서버리스 구조를 채택한다.
@@ -830,7 +833,7 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - `VapidWebPushSender`는 구형 `Encoding.AESGCM` 기본값 대신 RFC 8291 표준 **`Encoding.AES128GCM`**과 **`Urgency.HIGH`** 헤더를 명시해 iOS/macOS Safari PWA(APNs)·Android Chrome(FCM)·데스크톱 브라우저 전체 호환성과 절전 모드 즉시 전달을 보장하며, 비정상 HTTP 응답(4xx/5xx) 수신 시 응답 본문 요약(최대 300자, 민감정보 제외)을 로그로 남긴다.
    - `POST /api/v1/notifications/test`는 인증 사용자 본인의 활성 구독 단말에 `[약이음] 알림 테스트` Web Push(`data.type = "TEST_NOTIFICATION"`)를 즉시 동기 제한 시간 대기 발송한다. `TEST_NOTIFICATION`은 `NotificationType` 외 진단 전용 유형이므로 `notification_logs`를 오염시키지 않으며, `vapidEnabled`·`pushEnabled`·`quietHoursActive`·`activeSubscriptionCount`·`sentCount`·`failedCount`·`goneCount`를 반환해 설정 화면에서 단말·VAPID·Push 게이트웨이 연동 상태를 즉시 진단할 수 있다. 사용자당 분당 `5`회 Rate Limiting(`429 COMMON_TOO_MANY_REQUESTS`)을 적용한다.
 
-### 5.19 운영 Mail Sender 하드닝 및 Cloudflare R2 프로필 이미지 업로드 규칙 (Phase 18 예정)
+### 5.19 운영 Mail Sender 하드닝 및 Cloudflare R2 프로필 이미지 업로드 규칙 (Phase 18 완료)
 1. **운영 SMTP Mail Sender 하드닝 (`PasswordResetMailSender`, Resend SMTP 기준 + Brevo/Gmail 호환)**:
    - `application.yaml`에 SMTP 연결·읽기·쓰기 타임아웃 기본값(`connectiontimeout=5000`, `timeout=5000`, `writetimeout=5000`, `starttls.enable=true`, `starttls.required=true`, `default-encoding=UTF-8`)을 명시해 외부 SMTP 지연으로 Cloud Run 요청 스레드가 장기 점유되는 현상을 차단한다.
    - `yakieum.password-reset.reset-url-base` 기본값을 실제 프론트엔드 라우트(`/reset-password`)와 일치하는 `http://localhost:5173/reset-password`로 교정하고(운영 `https://yakieum.ttagyulab.com/reset-password`), 발신자 표시명 프로퍼티 `mail-from-name`(`PASSWORD_RESET_MAIL_FROM_NAME`, 기본 `"약이음"`)을 추가한다.

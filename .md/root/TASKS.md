@@ -21,20 +21,16 @@
 
 ## 2. Backlog (대기 중인 작업)
 
-### [QA / DevOps]
-
-- [ ] `TASK-P19-QA-01` Phase 19 Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 핫픽스 전체 회귀, 파일 볼륨 경로 `prod` 실기동 스모크 및 `FEATURES.md` 현행화
-  - **Phase**: Phase 19 | **담당**: QA / DevOps | **우선순위**: P1
-  - **선행 조건**: `TASK-P19-DEV-01` 완료
-  - **목표**: 전체 Gradle 회귀(`check`, `jacocoTestReport`, `bootJar`)와 함께, OS 환경변수에 `SPRING_MAIL_*`를 일절 주입하지 않고 오직 `--spring.config.import=file:<임시 .env>[.properties]` 파일 경로만으로 `prod` `bootJar`를 기동해 루프백 SMTP 실발송(UTF-8 발신자 표시명 `"약이음"` 깨짐 없음)·`SPRING_MAIL_HOST` 누락 Fail-Fast를 검증하고 `FEATURES.md`를 현행화한다.
-  - **완료 기준 (DoD)**:
-    - `.\gradlew.bat check jacocoTestReport bootJar --no-daemon` 전체 테스트 100% 통과(Checkstyle 0건, JaCoCo 회귀 없음).
-    - OS `SPRING_MAIL_*` 미주입 + `--spring.config.import=file:...[.properties]` `prod` 실기동 스모크에서 `fromName=약이음` 정상 기동·루프백 SMTP UTF-8 수신·`SPRING_MAIL_HOST` 누락 Fail-Fast 및 잔여 QA 데이터 0건 확인.
-    - `FEATURES.md` 변경 이력 반영 및 `TASKS_PHASE_19.md` 원문 보관 완료.
+(현재 대기 중인 작업 없음)
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P19-QA-01` Phase 19 Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 핫픽스 전체 회귀, 파일 볼륨 경로 `prod` 실기동 스모크 및 `FEATURES.md` 현행화 (완료일: 2026-11-27)
+  - 핵심 결과: 독립 Gradle 회귀 재실행 및 OS `SPRING_MAIL_*` 미주입 + `--spring.config.import=file:<임시 .env>[.properties]` 단독 `prod`(`ddl-auto: validate`) 실기동 스모크 4개 시나리오(19/19 통과: 기본 `fromName=약이음` 기동 및 루프백 SMTP `From: 약이음 <no-reply@ttagyulab.com>` UTF-8 깨짐 없음·토큰 확정·탈퇴 정리, `\uXXXX` 커스텀 한글 `fromName=약이음 알림`, `SPRING_MAIL_HOST` 누락 `exit=1` Fail-Fast `SMTP mail host is not configured`, `mail-enabled=false` 호환, 잔여 QA 계정 `0`건) 후 `FEATURES.md`를 현행화함.
+  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **97개 클래스 / 427개 테스트 100% 통과**(Phase 19 핵심 4개 클래스 / 17개 테스트 포함), JaCoCo Line `91.38%` / Instruction `92.56%` / Branch `71.89%`, `bootJar`(`94.7 MB`), 파일 import 단독 `prod` 스모크 19/19 통과(`users=0`), `src/` 무변경 및 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
+  - 원문 링크: [TASKS_PHASE_19.md](archive/TASKS_PHASE_19.md)
 
 - [x] `TASK-P19-DEV-01` Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 복구(`application.yaml`), 파일 import 회귀·키 정합성 감시 테스트 신설 및 ISO-8859-1 한글 발신자명 가이드 정비 (완료일: 2026-11-27)
   - 핵심 결과: `application.yaml` `spring.mail` 블록에 `host`/`port`/`username`/`password` `${SPRING_MAIL_*}` 브리지 4종을 추가해 Cloud Run 비밀 볼륨(`/secrets/.env[.properties]`)과 OS 환경변수 양쪽에서 `JavaMailSender` 자동 구성을 복구하고, 수정 전 장애(`JavaMailSender is not configured`) 재현 후 `SmtpMailPropertiesImportIntegrationTest`(파일 import 정상 바인딩·UTF-8 `"약이음"`·`\uXXXX`·Fail-Fast·비활성 호환)·`EnvProdExampleBindingConsistencyTest`(79개 키 브리지 및 활성 ASCII 정합성)를 신설했으며 `.env.prod.example`·`.env.example`·`DEPLOYMENT_GUIDE.md` Step 12에 `ISO-8859-1` 한글 표시명 주의사항을 반영함.
@@ -55,11 +51,6 @@
   - 핵심 결과: Phase 17 서버리스 알림 파이프라인 정상화(내부 트리거 3종·`X-Scheduler-Secret` Fail-Closed·Upstash Redis Smart Gate·`alarmEnabled` 필터·`VapidWebPushSender` `AES128GCM`/`Urgency: HIGH`·Cloud Run 응답 전 제한 시간 대기·`POST /api/v1/notifications/test`·`DEPLOYMENT_GUIDE.md` Step 11) 완료 산출물을 최종 검수하고, `SRS.md`·`API_SPEC.md`·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_17.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md`를 완료 상태로 최종 동기화해 Phase 17을 마감함.
   - 검증 범위: PM 독립 Gradle 재검증(JUnit `95개 클래스 / 421개 테스트` 100% 통과, Checkstyle 0건, JaCoCo Line `91.38%`), 활성 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md`(`DIFF=6`) 100% 일치, `OPEN_BACKLOG=0`/`RECENT=5` 및 `src/` 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_17.md](archive/TASKS_PHASE_17.md)
-
-- [x] `TASK-P18-QA-01` Phase 18 Mail Sender 하드닝 및 Cloudflare R2 프로필 이미지(Flyway `V6`) 전체 회귀·`prod` 실기동 검증 및 `FEATURES.md` 현행화 (완료일: 2026-11-26)
-  - 핵심 결과: 독립 Gradle 회귀 재실행 및 기존 `yakieum` DB(`V5`→`V6` 증분)·신규 클린 DB(`V1`~`V6`) PostgreSQL 18 + Redis 7 + 실 `CloudflareR2StorageClient`·`SmtpPasswordResetMailSender` `prod`(`ddl-auto: validate`) 실기동 스모크 57항목 전량 통과(JPEG `800×600`→`512×384` 축소·EXIF 제거, 알파 PNG 보존, 교체/삭제/프로필 삭제/회원탈퇴 `AFTER_COMMIT` R2 정리, DTO 3종 `profileImageUrl` 전파·`profileImageKey` 비노출, `VIEWER` `403`·매직 바이트 `400`·R2 장애 `502`·분당 10회 `429`, SMTP 실패 시 고아 토큰 정리·HTML/Plain 멀티파트·XSS 이스케이프·토큰 확정 및 구 토큰 즉시 `401` 무효화, 잔여 QA 데이터 `0`건) 후 `FEATURES.md`를 현행화함.
-  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **95개 클래스 / 421개 테스트 100% 통과**(Phase 18 핵심 12개 클래스 / 58개 테스트 포함), JaCoCo Line `91.38%` / Instruction `92.56%` / Branch `71.87%`, `bootJar`(`94.7 MB`), 기존·신규 DB `prod` 실기동 스모크 57/57 통과(`users=0`), `src/` 무변경 및 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
-  - 원문 링크: [TASKS_PHASE_18.md](archive/TASKS_PHASE_18.md)
 
 ---
 

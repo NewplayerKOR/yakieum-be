@@ -115,6 +115,13 @@
 - **Phase 16: `약이음 (yakieum)` Tier 3 전면 리브랜딩 (완료)**
   - 서비스명을 `약이음 (yakieum)`으로 전면 전환: Java 패키지 `com.yakieum` 전체 파일 이전·`YakieumBackApplication`/`yakieum-back`, `yakieum.*` 설정/메트릭, Docker/DB(`yakieum`)·CI/CD 워크플로우·배포 가이드, 대외 노출 문자열(`/api/health` `yakieum-back`, 초대코드 `YI-XXXX-XXXX`, 내보내기 파일명 `yakieum-intake-...`, 메일·OAuth2 기본 닉네임) 전환 (`TASK-P16-PM-01`, `TASK-P16-DEV-01`, `TASK-P16-DEV-02`)
   - 코드·설정·워크플로우·배포 가이드 365개 파일 잔존 구 브랜드 0건 감사, 전체 회귀 검증(`85개 테스트 클래스 / 370개 케이스`, Checkstyle 0건, JaCoCo Line `90.70%` / QA `90.77%`, `yakieum-back-0.0.1-SNAPSHOT.jar`), 로컬 PostgreSQL 18 신규 `yakieum` DB + Redis 7 `prod`(`ddl-auto: validate`) Flyway `V1`~`V5` 실서버 스모크 검증 및 백엔드·프론트엔드 활성 문서 v2.0.0 최종 동기화 완료 (`TASK-P16-QA-01`, `TASK-P16-PM-02`)
+- **Phase 17: 서버리스 알림 파이프라인 정상화 · Redis Smart Gate · Web Push `AES128GCM` 표준화 (완료)**
+  - GCP Cloud Scheduler 무료 3 Job 연동 내부 HTTP 트리거 3종(`/api/internal/scheduler/{tick,daily-maintenance,low-stock}`, `X-Scheduler-Secret` `MessageDigest.isEqual` Fail-Closed `403`), Upstash Redis Smart Gate(`yakieum:scheduler:next-due-epoch-sec`, 유휴 Zero-DB·Fail-Open·`AFTER_COMMIT` 무효화), `schedule.alarmEnabled=true AND active=true` 정시 알림 필터, `VapidWebPushSender` RFC 8291 `Encoding.AES128GCM`·`Urgency: HIGH`·4xx/5xx 300자 요약 로깅, `WebPushEventListener` Cloud Run 제한 시간 대기(`8000`ms), `POST /api/v1/notifications/test` 즉시 진단 API(계정별 분당 5회 Rate Limit) 및 `DEPLOYMENT_GUIDE.md` Step 11 구현 (`TASK-P17-PM-01`, `TASK-P17-DEV-01`, `TASK-P17-DEV-02`)
+  - 전체 회귀(`95개 클래스 / 421개 테스트`, Checkstyle 0건, JaCoCo Line `91.38%` / QA `91.41%`), 로컬 PostgreSQL 18 + Redis 7 + 실 `VapidWebPushSender` `prod` 실기동 스모크 47/47 통과 및 활성 문서 최종 동기화 완료 (`TASK-P17-QA-01`, `TASK-P17-PM-02`)
+- **Phase 18: 운영 Mail Sender 하드닝 · Cloudflare R2 프로필 아바타 이미지 및 Flyway `V6` (완료)**
+  - 운영 SMTP 타임아웃 3종(5,000ms)·STARTTLS 필수·`management.health.mail.enabled=false`, `/reset-password` 기본 링크 교정, UTF-8 HTML+Plain-Text 멀티파트(`HtmlUtils.htmlEscape`·발신자 표시명 `"약이음"`·기동 Fail-Fast·수신자 마스킹), 발송 실패 시 Redis 고아 토큰 삭제 및 `DEPLOYMENT_GUIDE.md` Step 12(Resend 기준·Brevo/Gmail 호환) 구현 (`TASK-P18-PM-01`, `TASK-P18-DEV-01`)
+  - Cloudflare R2 Storage(`AWS SDK v2 s3` + `url-connection-client`), Flyway `V6__phase18_profile_image.sql`, `ProfileImageProcessor`(5MB·매직 바이트·`512×512`px 축소·EXIF 제거·알파 PNG 보존), `POST`/`DELETE /api/v1/profiles/{profileId}/image`(분당 10회 Rate Limit), `ErrorCode` 2종 추가(총 35개), DTO 3종 `profileImageUrl` 전파, 교체·삭제·프로필 삭제·회원탈퇴 `AFTER_COMMIT` R2 연쇄 정리 및 `DEPLOYMENT_GUIDE.md` Step 13 구현 (`TASK-P18-DEV-02`)
+  - 전체 회귀(`95개 클래스 / 421개 테스트`, Checkstyle 0건, JaCoCo Line `91.38%`, `bootJar` `94.70 MB`), 기존 `yakieum` DB(`V5`→`V6`)·신규 클린 DB(`V1`~`V6`) `prod` 실기동 스모크 57/57 통과 및 백엔드·프론트엔드 활성 문서 v2.2.0 최종 동기화 완료 (`TASK-P18-QA-01`, `TASK-P18-PM-02`)
 
 ---
 
@@ -144,7 +151,7 @@ docker build -t yakieum-back:latest .
 
 ### 운영 DB 마이그레이션(Flyway) 및 관측성(Actuator · Micrometer)
 - **Flyway 마이그레이션 (`src/main/resources/db/migration/`)**:
-  - `V1__init.sql` (기준 10개 테이블 스키마), `V2__add_drug_caches_pg_trgm_index.sql` (`pg_trgm` 확장·GIN 인덱스 2종), `V3__phase10_prn_refill_symptom.sql` (PRN·리필·이상반응 테이블 및 컬럼), `V4__phase13_medication_administration_route.sql` (투여경로 컬럼), `V5__phase14_pill_identification_catalog.sql` (`pill_identification_items` 및 `pg_trgm` GIN 인덱스 5종)을 `prod` 프로파일(`ddl-auto: validate`) 기동 전 자동 적용합니다.
+  - `V1__init.sql` (기준 10개 테이블 스키마), `V2__add_drug_caches_pg_trgm_index.sql` (`pg_trgm` 확장·GIN 인덱스 2종), `V3__phase10_prn_refill_symptom.sql` (PRN·리필·이상반응 테이블 및 컬럼), `V4__phase13_medication_administration_route.sql` (투여경로 컬럼), `V5__phase14_pill_identification_catalog.sql` (`pill_identification_items` 및 `pg_trgm` GIN 인덱스 5종), `V6__phase18_profile_image.sql` (`profiles.profile_image_key`·`profile_image_url` 컬럼)을 `prod` 프로파일(`ddl-auto: validate`) 기동 전 자동 적용합니다.
   - 기존 스키마가 이미 존재하는 DB 호환을 위해 `spring.flyway.baseline-on-migrate=true`(`baseline-version=1`)가 기본 활성화되어 있습니다. (`test` 프로파일 H2에서는 비활성화)
 - **Spring Boot Actuator & Prometheus 메트릭**:
   - `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`: 컨테이너 헬스 프로브 허용(DB/Redis 상태 점검; `prod` 기본 상세 숨김 `ACTUATOR_HEALTH_SHOW_DETAILS=never`).

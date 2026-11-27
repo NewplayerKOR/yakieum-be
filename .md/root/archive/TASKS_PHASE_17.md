@@ -77,3 +77,62 @@
     - 실행 명령: `.\gradlew.bat checkstyleMain --rerun checkstyleTest --rerun test --rerun jacocoTestReport --rerun bootJar --rerun --no-daemon`.
     - 결과: Checkstyle(`main`/`test`) **0건**, JUnit **90개 클래스 / 398개 테스트 100% 통과**(`VapidWebPushSenderTest`, `WebPushEventListenerTest`, `NotificationControllerTest`, `WebPushNotificationServiceTest`, `Phase09SecurityHardeningIntegrationTest`, `Phase17ServerlessSchedulerIntegrationTest` 전체 통과), JaCoCo Line **91.25%** / Instruction **92.44%** / Branch **72.04%**, 변경 파일 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·실제 시크릿 미노출 확인.
   - **미실행 사항**: 실제 브라우저 단말 VAPID 푸시 수신 및 Cloud Scheduler 운영 Job 연동 검증은 `TASK-P17-QA-01` 및 `DEPLOYMENT_GUIDE.md` Step 11 운영 절차에서 수행.
+
+---
+
+- [x] `TASK-P17-QA-01` Phase 17 서버리스 알림 파이프라인 전체 회귀, Smart Gate Zero-DB·`AES128GCM`·테스트 알림 실기동 검증 및 `FEATURES.md` 현행화
+  - **Phase**: Phase 17
+  - **담당**: QA / DevOps
+  - **우선순위**: P1
+  - **완료일**: 2026-11-26
+  - **대상 브랜치 / 리비전**: `feat/task-p18-dev-01-02` (`6dcd50b`, `main` `4074507` Phase 17 병합분 포함)
+  - **목표**: `TASK-P17-DEV-01`~`DEV-02` 구현 결과에 대해 전체 Gradle 회귀(`check`, `jacocoTestReport`, `bootJar`)와 로컬 PostgreSQL 18 + Redis 7 `prod`(`ddl-auto: validate`) 실기동 스모크(`/api/internal/scheduler/{tick,daily-maintenance,low-stock}` 시크릿 인증·Redis Smart Gate `skipped=true`/`false` 분기·`POST /api/v1/notifications/test` 진단 응답·`alarmEnabled=false` 제외)를 검증하고 `FEATURES.md`를 현행화한다.
+  - **완료 기준 (DoD)**:
+    - `.\gradlew.bat check jacocoTestReport bootJar --no-daemon` 전체 테스트 100% 통과(Checkstyle 0건, JaCoCo 회귀 없음).
+    - 로컬 `prod` 프로파일 실서버 스모크에서 `403`/`200` 시크릿 차단, Smart Gate 스킵·무효화·도래 발송, `notification_logs` 적재 및 잔여 QA 데이터 0건 확인.
+    - `FEATURES.md`에 Phase 17 알림 진단·서버리스 트리거 명세 반영 및 `TASKS_PHASE_17.md` 원문 보관 완료.
+  - **실제 결과**:
+    - **전체 Gradle 독립 회귀 및 `bootJar` 빌드 검증 (JDK 25)**:
+      - 실행 명령: `.\gradlew.bat checkstyleMain --rerun checkstyleTest --rerun test --rerun check jacocoTestReport --rerun bootJar --rerun --no-daemon` → **BUILD SUCCESSFUL (1m 3s)**.
+      - JUnit(`build/test-results/test/TEST-*.xml`): **95개 클래스 / 421개 테스트 100% 통과** (`failures=0`, `errors=0`, `skipped=0`; Phase 17 핵심 10개 테스트 클래스 / 54개 테스트 전량 통과 포함: `Phase17ServerlessSchedulerIntegrationTest` 7, `InternalSchedulerControllerTest` 1, `SchedulerDueCacheServiceTest` 5, `VapidWebPushSenderTest` 4, `WebPushEventListenerTest` 4, `NotificationControllerTest` 11, `WebPushNotificationServiceTest` 7, `IntakeNotificationBatchServiceTest` 8, `RedisSchedulerLockManagerTest` 3, `Phase09SecurityHardeningIntegrationTest` 4).
+      - Checkstyle(`build/reports/checkstyle/{main,test}.xml`): `main` **0건**, `test` **0건**.
+      - JaCoCo(`build/reports/jacoco/test/jacocoTestReport.xml`): Line **91.41% (7002/7660)**, Instruction **92.59% (33067/35714)**, Branch **71.87% (2892/4024)** (Phase 16 90.77% 및 Phase 17 DEV 91.25% 대비 회귀 없음).
+      - `bootJar`: `build/libs/yakieum-back-0.0.1-SNAPSHOT.jar` (`94.7 MB`).
+    - **로컬 PostgreSQL 18 + Redis 7 + 실 `VapidWebPushSender` `prod`(`ddl-auto: validate`) 실기동 스모크 검증 (47/47 PASS)**:
+      - 기동 환경: 임시 클린 DB `yakieum_p17_qa`(기존 로컬 `phillog`·`yakieum` DB 보존) + 로컬 Redis 7(`yakieum-redis`) + JDK 25 인프로세스 루프백 Push 게이트웨이(임시 NIST P-256 키쌍 생성, `/push/ok` 201 · `/push/gone` 410), `SPRING_PROFILES_ACTIVE=prod`, `DB_POOL_MIN_IDLE=0`, `SCHEDULING_ENABLED=false`, `SCHEDULER_DUE_CACHE_ENABLED=true`, `RATE_LIMIT_ENABLED=true`, `VAPID_ENABLED=true`, `VAPID_AWAIT_DISPATCH_TIMEOUT_MS=8000`.
+      - 헬스·스키마 검증: `GET /api/health` → `200 OK` (`yakieum-back`), `GET /actuator/health` → `200 OK` (`UP`, `show-details: never` 상세 미노출), Flyway 6개 마이그레이션 클린 적용 및 `ddl-auto: validate` 통과.
+      - 내부 스케줄러 `X-Scheduler-Secret` Fail-Closed 인가: `/tick`·`/daily-maintenance`·`/low-stock` 헤더 누락·오류 시크릿·유효 JWT+오류 시크릿 전량 **`403 Forbidden`** 차단, 정상 시크릿(무JWT) **`200 OK`**.
+      - Upstash Redis Smart Gate Zero-DB 스킵 및 `AFTER_COMMIT` 무효화: 1회차 `/tick` 실행(`skipped=false`, `lockAcquired=true`, `nextDueEpochSec=1795705200`) 후 실 Redis 7 키 `yakieum:scheduler:next-due-epoch-sec` 저장(`TTL=2635s <= 21600s`) 확인 → 직후 2회차 `/tick` 즉시 **`skipped=true`, `lockAcquired=false`** Zero-DB 반환 확인 → 스케줄 생성 커밋 직후 Redis 키 즉시 삭제(`EXISTS=0`) 확인.
+      - `POST /api/v1/notifications/test` 실 `VapidWebPushSender` 와이어·진단·Rate Limit 검증: 방해 금지(`00:00~23:59`) 활성 + `/push/ok`·`/push/gone` 2개 구독 상태에서 1회차 호출 → `200 OK`(`vapidEnabled=true`, `pushEnabled=true`, `quietHoursActive=true`, `activeSubscriptionCount=2`, `sentCount=1`, `failedCount=0`, `goneCount=1`, `X-RateLimit-Limit=5`, `X-RateLimit-Remaining=4`), 루프백 Push 게이트웨이 실 와이어 헤더 **`Content-Encoding: aes128gcm`**, **`Urgency: high`**, **`TTL: 3600`**, **`Authorization: vapid t=..., k=...`**, 346B 암호문(평문 미노출) 확인, `notification_logs=0`건 미적재 및 `410 GONE` 구독 즉시 자동 비활성화(활성 2→1) 확인, 2~5회차 `200 OK` 후 6회차 **`429 COMMON_TOO_MANY_REQUESTS`**(`Retry-After: 59`) 확인.
+      - 도래 알림 발송·`alarmEnabled=false` 제외·Cloud Run 제한 시간 대기·`notification_logs` 적재·`low-stock`·`daily-maintenance` 검증: 도래 시각(`now - 2분`) 동일 스케줄 2건(`alarmEnabled=true` vs `alarmEnabled=false`) 등록 후 `/tick` → `remindersSent=1`, `missedCount=0`, `/tick` HTTP 응답 반환 전 루프백 Push 수신(`6→7`, `AES128GCM` + `Urgency: high`), DB `intake_logs.reminder_sent`(`alarmEnabled=true → t`, `alarmEnabled=false → f`), `notification_logs` `INTAKE_REMINDER` 1건 적재(`unreadCount=1`), 후속 `/tick` 즉시 `skipped=true` 재진입 확인; `/low-stock` → `lockAcquired=true`, `alertCount=1`, `LOW_STOCK_ALERT` 응답 전 수신 및 `unreadCount=2` 확인; `/daily-maintenance` → `200 OK` 및 Redis Smart Gate 키 무효화(`EXISTS=0`) 확인.
+      - QA 데이터 정리: `DELETE /api/v1/users/me` → `200 OK`, 7개 테이블 잔여 QA 행 **0건** 확인 후 임시 DB `yakieum_p17_qa` 삭제 및 Redis QA 키 정리 완료.
+    - `FEATURES.md` 기능 카탈로그(`Notification`·`Scheduler`) 및 Changelog에 Phase 17 명세·검증 결과 현행화 완료.
+  - **진행 중 실패·판단 이력**:
+    - 최초 스모크 실행 시 로컬 `.env`의 `ACTUATOR_HEALTH_SHOW_DETAILS=always`가 기본값(`never`)을 덮어쓴 점과 Windows PowerShell 5.1 `Invoke-WebRequest`가 `429` 오류 응답 본문을 `$_.ErrorDetails.Message`로 선소비하는 스크립트 특성을 확인해 스모크 스크립트를 보정한 뒤 47/47 전량 통과를 재확인함(제품 결함 없음).
+    - 기존 로컬 `yakieum` DB(현재 Flyway `V1`~`V5`)를 후속 `TASK-P18-QA-01`의 `V5→V6` 증분 마이그레이션 검증용으로 원형 보존하기 위해 별도 클린 임시 DB(`yakieum_p17_qa`)를 생성·검증·폐기함.
+  - **검증 범위 및 증거**:
+    - 독립 Gradle 재실행(`95개 클래스 / 421개 테스트` 100% 통과, Checkstyle `0`건, JaCoCo Line `91.41%`, `bootJar` `94.7 MB`), 로컬 PostgreSQL 18 + Redis 7 + 실 `VapidWebPushSender` `prod` 실기동 스모크 47/47 통과(`users=0`, 임시 DB·Redis 키 정리), 제품 소스 코드(`src/main/`, `src/test/`) 무변경, 수정 문서 3종(`FEATURES.md`, `TASKS.md`, `archive/TASKS_PHASE_17.md`) UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`·시크릿 미노출 확인 완료.
+  - **미실행 사항**:
+    - 실 운영 GCP Cloud Run(`yakieum-back`) Secret Manager(`SCHEDULER_TRIGGER_SECRET`, `VAPID_ENABLED=true`) 반영, GCP Cloud Scheduler 무료 3 Job 생성 및 실 모바일/데스크톱 브라우저 단말(FCM/APNs) 종단 간 수신 확인은 운영 배포 및 `DEPLOYMENT_GUIDE.md` Step 11 절차(프론트엔드 Phase 19 포함)에서 수행.
+    - Phase 17 최종 문서 검수·`SRS.md`/`API_SPEC.md` 완료 전환 및 릴리스 마감은 후속 `TASK-P17-PM-02`에서 수행.
+
+---
+
+- [x] `TASK-P17-PM-02` Phase 17 최종 검수, 백엔드·프론트엔드 활성 문서 최종 동기화 및 릴리스 마감
+  - **Phase**: Phase 17
+  - **담당**: PM
+  - **우선순위**: P1
+  - **완료일**: 2026-11-27
+  - **선행 조건**: `TASK-P17-QA-01` 완료
+  - **목표**: `TASK-P17-DEV-01`~`QA-01` 산출물과 검증 증거를 최종 검수하고, `SRS.md`, `API_SPEC.md`(구현 예정 → 구현·검증 완료 상태 전환), `README.md`, `FEATURES.md`, `TASKS.md`, `archive/TASKS_PHASE_17.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md`를 완료 상태로 최종 동기화해 Phase 17을 마감한다.
+  - **완료 기준 (DoD)**:
+    - `TASKS.md` Phase 17 항목 완료 처리, `Recent Completions` 최대 5건 및 `TASKS_PHASE_17.md` 아카이브 링크 정합성 확인.
+    - 수정 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·양방향 `API_SPEC.md` 3줄 치환 외 100% 일치 확인.
+  - **실제 결과**:
+    - 코드·계약 최종 검수: `InternalSchedulerController`(3종 `/tick`·`/daily-maintenance`·`/low-stock`), `SecurityConfig`(`MessageDigest.isEqual` 상수 시간 Fail-Closed `403`), `SchedulerDueCacheService`(`yakieum:scheduler:next-due-epoch-sec`), `IntakeLogRepository`(`alarmEnabled=true`), `VapidWebPushSender`(`AES128GCM`·`Urgency.HIGH`), `WebPushProperties`(`awaitDispatchTimeoutMs`), `NotificationController` `POST /api/v1/notifications/test` 및 `NotificationTestResponse`, `DEPLOYMENT_GUIDE.md` Step 11이 `SRS.md` `5.18`절 및 `API_SPEC.md` `10.10`/`15`절 계약과 100% 일치함을 확인함.
+    - 백엔드·프론트엔드 활성 문서 최종 동기화: `SRS.md`(`5.18`절 완료 전환), `API_SPEC.md`(`10.10`/`15`절·요약표·Rate Limit·구현 상태 안내 완료 전환), `README.md`(Phase 17 완료 로드맵 반영), `FEATURES.md`(Changelog 추가), `TASKS.md`, `archive/TASKS_PHASE_17.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md`를 완료 상태로 일괄 동기화함(`TASK-P18-PM-02`와 합쳐 최종 v2.2.0 마감).
+  - **검증 범위 및 증거**:
+    - 대상 리비전: `6dcd50b` (`origin/main` `64554e0`과 코드 diff 0건 확인).
+    - PM 독립 Gradle 재검증(JDK 25): `.\gradlew.bat checkstyleMain --rerun checkstyleTest --rerun test --rerun jacocoTestReport --rerun --no-daemon` → **BUILD SUCCESSFUL (1m 4s)**; JUnit **95개 클래스 / 421개 테스트 100% 통과** (`failures=0`, `errors=0`, `skipped=0`), Checkstyle `main`/`test` **0건**, JaCoCo Line **91.38% (7000/7660)** / Instruction **92.56% (33058/35714)** / Branch **71.87% (2892/4024)**, `bootJar` `94.70 MB`.
+    - 문서 무결성 검증: 수정 문서 전체 UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md` 참조 치환 3줄(`API_SPEC_DIFF_LINES=6`) 외 100% 일치, `Phase 17 예정` 잔존 0건, `TASKS.md` `OPEN_BACKLOG=0`/`RECENT=5`, `src/` 및 과거 아카이브 `TASKS_PHASE_01`~`16` 무변경 확인 완료.
+  - **미실행 사항**: 실 운영 GCP Cloud Run Secret Manager(`SCHEDULER_TRIGGER_SECRET`, `VAPID_ENABLED=true`) 반영·Cloud Scheduler 3 Job 생성 및 프론트엔드 Phase 19 연동은 운영 배포·프론트엔드 세션에서 수행함.
