@@ -1,8 +1,8 @@
 # 약이음 (yakieum) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v2.3.0 (Phase 01~19 완료 · Phase 20 이메일 회원가입 6자리 인증코드(OTP) 선인증 계약 반영)
+- **문서 버전**: v2.3.0 (Phase 01~20 완료 · 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 구현·QA·최종 검수 완료)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-27)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P17-PM-02`, `TASK-P18-PM-01`, `TASK-P18-PM-02`, `TASK-P19-PM-01`, `TASK-P20-PM-01`
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P17-PM-02`, `TASK-P18-PM-01`, `TASK-P18-PM-02`, `TASK-P19-PM-01`, `TASK-P20-PM-01`, `TASK-P20-PM-02`
 - **대상 패키지 루트**: `com.yakieum` *(Phase 16 `TASK-P16-DEV-01`~`PM-02`에서 `com.phillog` → `com.yakieum` 전면 이전 및 검증 완료)*
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -854,7 +854,7 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - `ProfileDetailResponse`, `ProfileSummaryResponse`, `DashboardProfileSummaryResponse`에 nullable `profileImageUrl` 필드를 하위 호환 추가한다.
    - **고아 객체 방지**: 이미지 교체·삭제(`ProfileService`), 프로필 삭제(`ProfileService.deleteProfile`), 회원탈퇴(`UserService.withdrawMe`) 시 기존 `profileImageKey` 목록은 반드시 `StorageObjectDeleteEvent`(`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`)로 DB 커밋 완료 후 R2에서 일괄 삭제하며, 업로드 직후 DB 갱신 실패 시에는 신규 업로드 키를 즉시 보상 삭제한다.
 
-### 5.20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 규칙 (Phase 20 예정)
+### 5.20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 규칙 (Phase 20 완료)
 1. **DB 스키마 무변경 및 기존 회원·소셜 로그인 무영향 원칙**:
    - 무분별한 가짜·봇·오타 계정 생성 및 타인 이메일 선점(Email Squatting)을 원천 차단하기 위해 **가입 전(Pre-Signup) Redis 기반 6자리 인증코드(OTP) 선인증 방식**을 채택한다.
    - 이메일 소유권 인증을 완료하기 전까지 PostgreSQL `users`·`profiles` 테이블에 어떠한 행도 생성하지 않으므로 Flyway 마이그레이션이 불필요하며, 기존 가입 회원 및 카카오·구글 OAuth2 로그인(`POST /api/v1/auth/oauth2/{provider}`)에는 일절 영향을 주지 않는다.

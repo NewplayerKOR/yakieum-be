@@ -124,8 +124,9 @@
   - 전체 회귀(`95개 클래스 / 421개 테스트`, Checkstyle 0건, JaCoCo Line `91.38%`, `bootJar` `94.70 MB`), 기존 `yakieum` DB(`V5`→`V6`)·신규 클린 DB(`V1`~`V6`) `prod` 실기동 스모크 57/57 통과 및 백엔드·프론트엔드 활성 문서 v2.2.0 최종 동기화 완료 (`TASK-P18-QA-01`, `TASK-P18-PM-02`)
 - **Phase 19: Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 핫픽스 및 키 정합성 자동 감시 (완료)**
   - `application.yaml` `spring.mail.{host,port,username,password}` `${SPRING_MAIL_*}` 브리지 4종 추가, Cloud Run `.properties` 파일 import 회귀 테스트(`SmtpMailPropertiesImportIntegrationTest`) 및 `.env.prod.example` ↔ `application.yaml` 79개 키 브리지·ASCII 정합성 감시 테스트(`EnvProdExampleBindingConsistencyTest`) 신설, `97개 클래스 / 427개 테스트` 회귀 및 파일 import 단독 `prod` 실기동 스모크 19/19 통과 (`TASK-P19-PM-01`, `TASK-P19-DEV-01`, `TASK-P19-QA-01`)
-- **Phase 20: 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 도입 (진행 중 — 명세 확정)**
-  - 무분별한 계정 생성·이메일 선점 방지를 위한 가입 전 Redis 기반 6자리 OTP 선인증(`POST /api/v1/auth/signup/email-verification/{request,confirm}`), 기가입 이메일 `409` 사전 안내(로그인/비밀번호 찾기 유도), 60초 쿨다운·일 10회·5회 시도 제한·1회용 `emailVerificationToken` 바인딩 및 `SRS.md`/`API_SPEC.md` v2.3.0(72개 API·39개 `ErrorCode`)·프론트엔드 전달 문서 동기화 (`TASK-P20-PM-01` 완료, `TASK-P20-DEV-01`~`PM-02` 진행 예정)
+- **Phase 20: 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 도입 (완료)**
+  - 무분별한 계정 생성·타인 이메일 선점 방지를 위한 가입 전 Redis 전용 Zero-DB 6자리 OTP 선인증(`POST /api/v1/auth/signup/email-verification/{request,confirm}`), 기가입 이메일 `409 USER_EMAIL_DUPLICATED` 사전 차단(로그인/비밀번호 찾기 유도), 60초 쿨다운·KST 일일 10회·5회 오입력 폐기, SMTP 실패 시 Redis 키 롤백(`502 AUTH_EMAIL_SEND_FAILED`), `ErrorCode` 4종 추가(총 39개), 1회용 `emailVerificationToken` `GETDEL` 바인딩(`prod` 기본 `required=true`), 기존 Resend SMTP 설정 자동 폴백 및 IP Rate Limit(`/request` 5/분·`/confirm` 10/분) 구현 (`TASK-P20-PM-01`, `TASK-P20-DEV-01`)
+  - 전체 회귀(`101개 클래스 / 450개 테스트`, Checkstyle 0건, JaCoCo Line `91.39%` / QA `91.41%`, `bootJar` `94.73 MB`), Cloud Run 동등 `.properties` 파일 import 격리 `prod` 루프백 SMTP 실기동 스모크 14개 시나리오 44/44 통과 및 백엔드·프론트엔드 활성 문서 v2.3.0 최종 동기화 완료 (`TASK-P20-QA-01`, `TASK-P20-PM-02`)
 
 ---
 

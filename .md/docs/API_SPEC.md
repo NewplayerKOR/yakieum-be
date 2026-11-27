@@ -1,12 +1,12 @@
 # 약이음 (yakieum) REST API 상세 명세서 (API_SPEC)
 
-- **문서 버전**: v2.3.0 (Phase 01~19 완료 · Phase 20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 계약 반영, 구현 예정)
+- **문서 버전**: v2.3.0 (Phase 01~20 완료 · 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 구현·QA·최종 검수 완료)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-27)
-- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P17-PM-02`, `TASK-P18-PM-01`, `TASK-P18-PM-02`, `TASK-P19-PM-01`, `TASK-P20-PM-01`
+- **관련 작업 ID**: `TASK-P02-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P17-PM-02`, `TASK-P18-PM-01`, `TASK-P18-PM-02`, `TASK-P19-PM-01`, `TASK-P20-PM-01`, `TASK-P20-PM-02`
 - **참조 도메인 명세**: [SRS.md](SRS.md)
 - **기본 URL**: `/api/v1` (시스템 헬스체크 `/api/health`, 내부 스케줄러 트리거 `/api/internal/scheduler`)
 
-> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~19 전체 **70개 엔드포인트** 및 **35개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵, Phase 13~18 외용제·낱알 로컬 카탈로그·Cloud Run 배포·`약이음` 리브랜딩·서버리스 알림·운영 Mail Sender·Cloudflare R2 프로필 이미지·Flyway `V6` 및 Phase 19 Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 핫픽스 포함)는 백엔드 구현·독립 QA·PM 최종 검수(`97개 클래스 / 427개 테스트 통과`, Checkstyle 0건, JaCoCo Line `91.38%`, `bootJar` `94.7 MB`)가 완료된 상태다. **Phase 20 신규 2개 엔드포인트(`POST /api/v1/auth/signup/email-verification/{request,confirm}`), `POST /api/v1/auth/signup` `emailVerificationToken` 확장 및 신규 `ErrorCode` 4종**(합계 **72개 엔드포인트 · 39개 `ErrorCode`**)은 `TASK-P20-PM-01`에서 사전 계약을 확정했으며 `TASK-P20-DEV-01`·`QA-01`에서 구현·검증할 예정이다.
+> **[구현 상태 안내]**: 본 문서에 정의된 Phase 01~20 전체 **72개 엔드포인트** 및 **39개 표준 `ErrorCode`**(F1~F12 마스터 확장 로드맵, Phase 13~19 외용제·낱알 로컬 카탈로그·Cloud Run 배포·`약이음` 리브랜딩·서버리스 알림·운영 Mail Sender·Cloudflare R2 프로필 이미지·Flyway `V6`·Cloud Run SMTP 바인딩 핫픽스 및 **Phase 20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 `POST /api/v1/auth/signup/email-verification/{request,confirm}`·`emailVerificationToken` 바인딩·신규 `ErrorCode` 4종**)는 백엔드 구현·독립 QA·PM 최종 검수(`101개 클래스 / 450개 테스트 통과`, Checkstyle 0건, JaCoCo Line `91.39%` / QA `91.41%`, `bootJar` `94.73 MB`, 로컬 PostgreSQL 18 + Redis 7 + 루프백 SMTP `prod` 실기동 스모크 14개 시나리오 44/44 전량 통과)가 완료된 상태다.
 
 ---
 
@@ -112,14 +112,14 @@
 | **OCR** | `OCR_EXTERNAL_API_ERROR` | `502 Bad Gateway` | 외부 처방전 OCR 분석 서버 연동에 실패했습니다. | (Phase 12 신규) 외부 Vision/OCR API 타임아웃 또는 장애 |
 | **프로필/스토리지** | `PROFILE_IMAGE_INVALID` | `400 Bad Request` | 지원하지 않는 프로필 이미지 형식이거나 파일 크기가 제한(5MB)을 초과했습니다. | (Phase 18 신규) 빈 파일, 매직 바이트 불일치(`jpeg`/`png`/`webp` 외), 5MB 초과 업로드 |
 | **프로필/스토리지** | `STORAGE_UPLOAD_FAILED` | `502 Bad Gateway` | 프로필 이미지 저장소(Cloudflare R2) 연동에 실패했습니다. | (Phase 18 신규) R2 `PutObject` 네트워크 타임아웃·인증·서버 장애 |
-| **인증/회원** | `AUTH_EMAIL_VERIFICATION_INVALID` | `400 Bad Request` | 이메일 인증코드 또는 인증 토큰이 유효하지 않거나 만료되었습니다. | (Phase 20 예정) 인증코드 불일치·만료, `emailVerificationToken` 누락·만료·재사용·이메일 불일치 |
-| **인증/회원** | `AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED` | `400 Bad Request` | 이메일 인증코드 입력 허용 횟수(5회)를 초과했습니다. 인증코드를 다시 요청해 주세요. | (Phase 20 예정) 동일 인증코드 5회 오입력으로 코드 즉시 폐기됨 |
-| **인증/회원** | `AUTH_EMAIL_VERIFICATION_COOLDOWN` | `429 Too Many Requests` | 인증코드 재발송 대기 시간 중이거나 일일 발송 한도를 초과했습니다. 잠시 후 다시 시도해 주세요. | (Phase 20 예정) 동일 이메일 60초 재발송 쿨다운 미경과 또는 일일 10회 발송 상한 초과 |
-| **인증/회원** | `AUTH_EMAIL_SEND_FAILED` | `502 Bad Gateway` | 인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요. | (Phase 20 예정) 회원가입 인증 메일 SMTP 전송 장애(Redis 코드·쿨다운 키 즉시 롤백 정리) |
+| **인증/회원** | `AUTH_EMAIL_VERIFICATION_INVALID` | `400 Bad Request` | 이메일 인증코드 또는 인증 토큰이 유효하지 않거나 만료되었습니다. | (Phase 20 신규) 인증코드 불일치·만료, `emailVerificationToken` 누락·만료·재사용·이메일 불일치 |
+| **인증/회원** | `AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED` | `400 Bad Request` | 이메일 인증코드 입력 허용 횟수(5회)를 초과했습니다. 인증코드를 다시 요청해 주세요. | (Phase 20 신규) 동일 인증코드 5회 오입력으로 코드 즉시 폐기됨 |
+| **인증/회원** | `AUTH_EMAIL_VERIFICATION_COOLDOWN` | `429 Too Many Requests` | 인증코드 재발송 대기 시간 중이거나 일일 발송 한도를 초과했습니다. 잠시 후 다시 시도해 주세요. | (Phase 20 신규) 동일 이메일 60초 재발송 쿨다운 미경과 또는 일일 10회 발송 상한 초과 |
+| **인증/회원** | `AUTH_EMAIL_SEND_FAILED` | `502 Bad Gateway` | 인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요. | (Phase 20 신규) 회원가입 인증 메일 SMTP 전송 장애(Redis 코드·쿨다운 키 즉시 롤백 정리) |
 
 > **보안 필터 응답 안내 (Phase 09 `DEV-05` 반영)**:
 > - **Access Token 즉시 무효화**: 로그아웃, 비밀번호 변경, 회원탈퇴 직후 기존에 발급된 Access Token으로 보호 API를 호출하면 만료 전이라도 즉시 `401 AUTH_UNAUTHORIZED`가 반환된다.
-> - **핵심 API Rate Limiting**: `POST /api/v1/auth/login`(IP별), `POST /api/v1/auth/signup`(IP별), `POST /api/v1/auth/password-reset/request`(IP별), `GET /api/v1/drugs/search`(인증 계정별), **(Phase 17 신규) `POST /api/v1/notifications/test`(인증 계정별 분당 5회)**, **(Phase 18 신규) `POST /api/v1/profiles/{profileId}/image`(인증 계정별 분당 10회)**, **(Phase 20 예정) `POST /api/v1/auth/signup/email-verification/request`(IP별 분당 5회)·`POST /api/v1/auth/signup/email-verification/confirm`(IP별 분당 10회)** 요청이 허용 한도를 초과하면 필터 계층에서 HTTP `429 Too Many Requests`와 `Retry-After`·`X-RateLimit-*` 헤더 및 표준 `ApiResponse` JSON(`code: "COMMON_TOO_MANY_REQUESTS"`)을 반환한다.
+> - **핵심 API Rate Limiting**: `POST /api/v1/auth/login`(IP별), `POST /api/v1/auth/signup`(IP별), `POST /api/v1/auth/password-reset/request`(IP별), `GET /api/v1/drugs/search`(인증 계정별), **(Phase 17 신규) `POST /api/v1/notifications/test`(인증 계정별 분당 5회)**, **(Phase 18 신규) `POST /api/v1/profiles/{profileId}/image`(인증 계정별 분당 10회)**, **(Phase 20 신규) `POST /api/v1/auth/signup/email-verification/request`(IP별 분당 5회)·`POST /api/v1/auth/signup/email-verification/confirm`(IP별 분당 10회)** 요청이 허용 한도를 초과하면 필터 계층에서 HTTP `429 Too Many Requests`와 `Retry-After`·`X-RateLimit-*` 헤더 및 표준 `ApiResponse` JSON(`code: "COMMON_TOO_MANY_REQUESTS"`)을 반환한다.
 > - **CORS**: `CORS_ALLOWED_ORIGINS` 환경변수 기반으로 허용 오리진·`Access-Control-Allow-Credentials: true` 및 `OPTIONS` 프리플라이트를 지원한다.
 
 ---
@@ -129,8 +129,8 @@
 | 분류 | Method | URI | 권한 | 설명 |
 |---|---|---|---|---|
 | **System** | `GET` | `/api/health` | Public | 서버 상태 및 헬스체크 |
-| **Auth** | `POST` | `/api/v1/auth/signup/email-verification/request` | Public | (Phase 20 예정) 회원가입 6자리 이메일 인증코드 발송 (미가입 검증·60초 쿨다운·일 10회·IP Rate Limit) |
-| **Auth** | `POST` | `/api/v1/auth/signup/email-verification/confirm` | Public | (Phase 20 예정) 회원가입 6자리 이메일 인증코드 확인 및 1회용 `verificationToken` 발급 (최대 5회 시도) |
+| **Auth** | `POST` | `/api/v1/auth/signup/email-verification/request` | Public | (Phase 20 신규) 회원가입 6자리 이메일 인증코드 발송 (미가입 검증·60초 쿨다운·일 10회·IP Rate Limit) |
+| **Auth** | `POST` | `/api/v1/auth/signup/email-verification/confirm` | Public | (Phase 20 신규) 회원가입 6자리 이메일 인증코드 확인 및 1회용 `verificationToken` 발급 (최대 5회 시도) |
 | **Auth** | `POST` | `/api/v1/auth/signup` | Public | 이메일 회원가입 및 기본 `SELF` 프로필 생성 (`prod` 시 `emailVerificationToken` 필수 검증) |
 | **Auth** | `POST` | `/api/v1/auth/login` | Public | 이메일 로그인 (Access Token + Refresh 쿠키 발급) |
 | **Auth** | `POST` | `/api/v1/auth/oauth2/{provider}` | Public | 카카오/구글 OAuth2 인가 코드 교환 로그인 |
@@ -248,7 +248,7 @@
   - `password`: 필수, 8~64자 (영문, 숫자, 특수문자 조합 권장)
   - `name`: 필수, 1~100자
   - `birthDate`, `gender`: 선택 (기본 `SELF` 프로필에 반영)
-  - `emailVerificationToken` *(Phase 20 예정)*: `4.1.2` 인증코드 확인으로 발급받은 1회용 토큰(TTL 15분). `prod` 프로파일(`yakieum.email-verification.required=true`)에서는 필수이며, 누락·만료·재사용·요청 `email` 불일치 시 `400 AUTH_EMAIL_VERIFICATION_INVALID` 반환(`local`/`test` 기본 `required=false`에서는 미전달 허용, 전달 시에는 유효성 검증).
+  - `emailVerificationToken` *(Phase 20 신규)*: `4.1.2` 인증코드 확인으로 발급받은 1회용 토큰(TTL 15분). `prod` 프로파일(`yakieum.email-verification.required=true`)에서는 필수이며, 누락·만료·재사용·요청 `email` 불일치 시 `400 AUTH_EMAIL_VERIFICATION_INVALID` 반환(`local`/`test` 기본 `required=false`에서는 미전달 허용, 전달 시에는 유효성 검증).
 - **Response (`201 Created`)**:
 ```json
 {
@@ -268,7 +268,7 @@
 ```
   - **Response Cookie**: `Set-Cookie: refresh_token=<token>; HttpOnly; Path=/api/v1/auth; Max-Age=1209600; SameSite=Lax`
 
-#### 4.1.1 (Phase 20 예정) 회원가입 이메일 인증코드 발송 (`POST /api/v1/auth/signup/email-verification/request`)
+#### 4.1.1 (Phase 20 신규) 회원가입 이메일 인증코드 발송 (`POST /api/v1/auth/signup/email-verification/request`)
 - **권한**: Public (IP별 Rate Limiting 분당 `5`회, 초과 시 `429 COMMON_TOO_MANY_REQUESTS`)
 - **Request Body**:
 ```json
@@ -296,7 +296,7 @@
 }
 ```
 
-#### 4.1.2 (Phase 20 예정) 회원가입 이메일 인증코드 확인 (`POST /api/v1/auth/signup/email-verification/confirm`)
+#### 4.1.2 (Phase 20 신규) 회원가입 이메일 인증코드 확인 (`POST /api/v1/auth/signup/email-verification/confirm`)
 - **권한**: Public (IP별 Rate Limiting 분당 `10`회, 초과 시 `429 COMMON_TOO_MANY_REQUESTS`)
 - **Request Body**:
 ```json
