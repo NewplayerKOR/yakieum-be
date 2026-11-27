@@ -122,6 +122,10 @@
   - 운영 SMTP 타임아웃 3종(5,000ms)·STARTTLS 필수·`management.health.mail.enabled=false`, `/reset-password` 기본 링크 교정, UTF-8 HTML+Plain-Text 멀티파트(`HtmlUtils.htmlEscape`·발신자 표시명 `"약이음"`·기동 Fail-Fast·수신자 마스킹), 발송 실패 시 Redis 고아 토큰 삭제 및 `DEPLOYMENT_GUIDE.md` Step 12(Resend 기준·Brevo/Gmail 호환) 구현 (`TASK-P18-PM-01`, `TASK-P18-DEV-01`)
   - Cloudflare R2 Storage(`AWS SDK v2 s3` + `url-connection-client`), Flyway `V6__phase18_profile_image.sql`, `ProfileImageProcessor`(5MB·매직 바이트·`512×512`px 축소·EXIF 제거·알파 PNG 보존), `POST`/`DELETE /api/v1/profiles/{profileId}/image`(분당 10회 Rate Limit), `ErrorCode` 2종 추가(총 35개), DTO 3종 `profileImageUrl` 전파, 교체·삭제·프로필 삭제·회원탈퇴 `AFTER_COMMIT` R2 연쇄 정리 및 `DEPLOYMENT_GUIDE.md` Step 13 구현 (`TASK-P18-DEV-02`)
   - 전체 회귀(`95개 클래스 / 421개 테스트`, Checkstyle 0건, JaCoCo Line `91.38%`, `bootJar` `94.70 MB`), 기존 `yakieum` DB(`V5`→`V6`)·신규 클린 DB(`V1`~`V6`) `prod` 실기동 스모크 57/57 통과 및 백엔드·프론트엔드 활성 문서 v2.2.0 최종 동기화 완료 (`TASK-P18-QA-01`, `TASK-P18-PM-02`)
+- **Phase 19: Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 핫픽스 및 키 정합성 자동 감시 (완료)**
+  - `application.yaml` `spring.mail.{host,port,username,password}` `${SPRING_MAIL_*}` 브리지 4종 추가, Cloud Run `.properties` 파일 import 회귀 테스트(`SmtpMailPropertiesImportIntegrationTest`) 및 `.env.prod.example` ↔ `application.yaml` 79개 키 브리지·ASCII 정합성 감시 테스트(`EnvProdExampleBindingConsistencyTest`) 신설, `97개 클래스 / 427개 테스트` 회귀 및 파일 import 단독 `prod` 실기동 스모크 19/19 통과 (`TASK-P19-PM-01`, `TASK-P19-DEV-01`, `TASK-P19-QA-01`)
+- **Phase 20: 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 도입 (진행 중 — 명세 확정)**
+  - 무분별한 계정 생성·이메일 선점 방지를 위한 가입 전 Redis 기반 6자리 OTP 선인증(`POST /api/v1/auth/signup/email-verification/{request,confirm}`), 기가입 이메일 `409` 사전 안내(로그인/비밀번호 찾기 유도), 60초 쿨다운·일 10회·5회 시도 제한·1회용 `emailVerificationToken` 바인딩 및 `SRS.md`/`API_SPEC.md` v2.3.0(72개 API·39개 `ErrorCode`)·프론트엔드 전달 문서 동기화 (`TASK-P20-PM-01` 완료, `TASK-P20-DEV-01`~`PM-02` 진행 예정)
 
 ---
 

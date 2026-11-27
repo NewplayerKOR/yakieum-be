@@ -1,8 +1,8 @@
 # 약이음 (yakieum) 도메인 상세 요구사항 정의서 (SRS) 및 데이터 모델 명세
 
-- **문서 버전**: v2.2.0 (Phase 17 서버리스 알림 파이프라인 정상화 + Phase 18 Mail Sender 하드닝 · Cloudflare R2 프로필 이미지 업로드 구현·QA·최종 검수 완료)
+- **문서 버전**: v2.3.0 (Phase 01~19 완료 · Phase 20 이메일 회원가입 6자리 인증코드(OTP) 선인증 계약 반영)
 - **작성일**: 2026-11-09 (최종 개정: 2026-11-27)
-- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P17-PM-02`, `TASK-P18-PM-01`, `TASK-P18-PM-02`
+- **관련 작업 ID**: `TASK-P01-PM-01`, `TASK-P05-PM-01`, `TASK-P05-PM-02`, `TASK-P06-PM-01`, `TASK-P06-PM-02`, `TASK-P07-PM-01`, `TASK-P07-PM-02`, `TASK-P08-PM-01`, `TASK-P08-PM-02`, `TASK-P09-PM-01`, `TASK-P09-PM-02`, `TASK-P10-PM-01`, `TASK-P10-PM-02`, `TASK-P11-PM-01`, `TASK-P11-PM-02`, `TASK-P12-PM-01`, `TASK-P12-PM-02`, `TASK-P13-PM-01`, `TASK-P13-PM-02`, `TASK-P14-PM-01`, `TASK-P16-PM-01`, `TASK-P16-PM-02`, `TASK-P17-PM-01`, `TASK-P17-PM-02`, `TASK-P18-PM-01`, `TASK-P18-PM-02`, `TASK-P19-PM-01`, `TASK-P20-PM-01`
 - **대상 패키지 루트**: `com.yakieum` *(Phase 16 `TASK-P16-DEV-01`~`PM-02`에서 `com.phillog` → `com.yakieum` 전면 이전 및 검증 완료)*
 - **기술 기준**: Java 25 (LTS), Spring Boot 4.1.2, Spring Data JPA (Hibernate 7.4.x+), PostgreSQL 18+, Redis
 
@@ -853,6 +853,31 @@ QueryDSL을 사용하지 않고 Spring Data JPA 표준 기능만으로 타입 �
    - `POST /api/v1/profiles/{profileId}/image`(`EDITOR` 이상, `multipart/form-data`, 계정별 분당 `10`회 Rate Limit, R2 통신 장애 시 `502 STORAGE_UPLOAD_FAILED`) 및 `DELETE /api/v1/profiles/{profileId}/image`(`EDITOR` 이상, 멱등 `200 OK`)를 신설한다.
    - `ProfileDetailResponse`, `ProfileSummaryResponse`, `DashboardProfileSummaryResponse`에 nullable `profileImageUrl` 필드를 하위 호환 추가한다.
    - **고아 객체 방지**: 이미지 교체·삭제(`ProfileService`), 프로필 삭제(`ProfileService.deleteProfile`), 회원탈퇴(`UserService.withdrawMe`) 시 기존 `profileImageKey` 목록은 반드시 `StorageObjectDeleteEvent`(`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`)로 DB 커밋 완료 후 R2에서 일괄 삭제하며, 업로드 직후 DB 갱신 실패 시에는 신규 업로드 키를 즉시 보상 삭제한다.
+
+### 5.20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 규칙 (Phase 20 예정)
+1. **DB 스키마 무변경 및 기존 회원·소셜 로그인 무영향 원칙**:
+   - 무분별한 가짜·봇·오타 계정 생성 및 타인 이메일 선점(Email Squatting)을 원천 차단하기 위해 **가입 전(Pre-Signup) Redis 기반 6자리 인증코드(OTP) 선인증 방식**을 채택한다.
+   - 이메일 소유권 인증을 완료하기 전까지 PostgreSQL `users`·`profiles` 테이블에 어떠한 행도 생성하지 않으므로 Flyway 마이그레이션이 불필요하며, 기존 가입 회원 및 카카오·구글 OAuth2 로그인(`POST /api/v1/auth/oauth2/{provider}`)에는 일절 영향을 주지 않는다.
+2. **가입 전 2단계 선인증 및 1회용 토큰 바인딩 흐름**:
+   - **1단계 — 인증코드 발송 (`POST /api/v1/auth/signup/email-verification/request`)**:
+     - 요청 이메일을 `trim().toLowerCase(Locale.ROOT)`로 정규화한 뒤 `UserRepository.existsByEmail`로 중복 여부를 우선 확인한다. **이미 가입된 이메일이면 `409 USER_EMAIL_DUPLICATED`를 즉시 반환**해 불필요한 Resend 무료 일일 쿼터 소모를 막고 프론트엔드가 로그인 또는 비밀번호 찾기(`/forgot-password`)로 안내할 수 있게 한다.
+     - 미가입 이메일이면 Redis에서 ① 동일 이메일 60초 재발송 쿨다운(`auth:signup-verify:cooldown:{email}`) 및 ② 동일 이메일 일일 최대 10회 발송 상한(`auth:signup-verify:daily:{email}:{yyyyMMdd}`, TTL 24시간)을 검증한다(위반 시 `429 AUTH_EMAIL_VERIFICATION_COOLDOWN`).
+     - `SecureRandom`으로 6자리 숫자 코드(`000000`~`999999`)를 생성하고 랜덤 salt와 함께 SHA-256 해시로 계산해 Redis(`auth:signup-verify:code:{email}`, TTL 5분, `attempts=0`)에 저장한 뒤 `SignupVerificationMailSender`(`Smtp`/`Mock`)로 UTF-8 HTML+Plain-Text 멀티파트 메일을 발송한다.
+     - SMTP 발송 실패 시 직전에 저장한 코드 키·쿨다운 키를 즉시 삭제(일일 카운터는 롤백/보정)하고 **`502 AUTH_EMAIL_SEND_FAILED`**를 반환한다.
+   - **2단계 — 인증코드 확인 및 1회용 토큰 발급 (`POST /api/v1/auth/signup/email-verification/confirm`)**:
+     - Redis 저장 코드가 없거나 만료되었으면 `400 AUTH_EMAIL_VERIFICATION_INVALID`를 반환한다.
+     - 입력 코드 해시를 `MessageDigest.isEqual` 상수 시간 비교로 검증한다. 불일치 시 `attempts`를 1 증가시키며, `attempts >= 5`(최대 5회)에 도달하면 해당 코드 키를 즉시 삭제 폐기하고 **`400 AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED`**를 반환한다(5회 미만은 `400 AUTH_EMAIL_VERIFICATION_INVALID`).
+     - 일치 시 코드 키를 즉시 삭제하고 `SecureRandom` 32바이트 URL-safe Base64 1회용 `verificationToken`을 생성해 Redis(`auth:signup-verify:token:{token}` → `normalizedEmail`, TTL 15분)에 저장한 뒤 클라이언트에 반환한다.
+   - **3단계 — 회원가입 확정 (`POST /api/v1/auth/signup`)**:
+     - `SignupRequest`에 `emailVerificationToken`(nullable)을 추가한다.
+     - `yakieum.email-verification.required=true`(`prod` 프로파일 기본값 `true`, `local`/`test` 기본값 `false`)인 경우 `emailVerificationToken`이 필수이며, `required=false`라도 토큰이 전달되면 유효성을 검증한다.
+     - `RedisSignupEmailVerificationRepository`에서 `GETDEL`로 토큰을 원자적 1회 소비하고 바인딩된 이메일과 `request.email` 정규화 값이 정확히 일치하는지 검증한다(미존재·만료·이메일 불일치·재사용 시 `400 AUTH_EMAIL_VERIFICATION_INVALID`).
+3. **Resend 무료 티어 보호 및 보안 불변식**:
+   - `RateLimitFilter`에 IP별 제한을 추가한다: `/api/v1/auth/signup/email-verification/request` IP 분당 `5`회, `/api/v1/auth/signup/email-verification/confirm` IP 분당 `10`회(`429 COMMON_TOO_MANY_REQUESTS`).
+   - 운영 SMTP 환경에서는 코드 원문과 토큰 원문을 절대 로그에 남기지 않으며 수신자 이메일은 마스킹 출력한다.
+4. **기존 SMTP 설정 자동 재사용 및 Phase 19 `.properties` 정합성 준수**:
+   - `yakieum.email-verification.mail-enabled`는 `${EMAIL_VERIFICATION_MAIL_ENABLED:${PASSWORD_RESET_MAIL_ENABLED:false}}`, `mail-from`/`mail-from-name`은 `${EMAIL_VERIFICATION_MAIL_FROM:${PASSWORD_RESET_MAIL_FROM:no-reply@yakieum.com}}`, `${EMAIL_VERIFICATION_MAIL_FROM_NAME:${PASSWORD_RESET_MAIL_FROM_NAME:약이음}}`으로 체이닝해 기존 Cloud Run Resend SMTP 설정을 추가 중복 없이 재사용한다.
+   - `.env.prod.example`에 추가하는 신규 환경변수 키는 모두 `application.yaml`의 `${KEY...}` 브리지와 1:1 일치해야 하며, 활성 키 값은 `.properties` `ISO-8859-1` 로딩 호환을 위해 ASCII 전용으로 유지한다(`EnvProdExampleBindingConsistencyTest` 준수).
 
 ---
 

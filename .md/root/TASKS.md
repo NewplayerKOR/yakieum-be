@@ -21,11 +21,47 @@
 
 ## 2. Backlog (대기 중인 작업)
 
-(현재 대기 중인 작업 없음)
+### [DEV]
+
+- [ ] `TASK-P20-DEV-01` 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증(`POST /api/v1/auth/signup/email-verification/{request,confirm}`), Redis 저장소, `Smtp`/`Mock` 메일 발송기, `AuthService` 1회용 토큰 검증 및 Rate Limit 구현
+  - **Phase**: Phase 20 | **담당**: DEV | **우선순위**: P1
+  - **선행 조건**: `TASK-P20-PM-01` 완료
+  - **목표**:
+    1. `SRS.md` v2.3.0(`5.20`절) 및 `API_SPEC.md` v2.3.0(`4.1`, `4.1.1`, `4.1.2`절)에 따라 `SignupEmailVerificationProperties`(`yakieum.email-verification.*`, 기존 `PASSWORD_RESET_MAIL_*` 자동 폴백 체이닝), `ErrorCode` 4종(`AUTH_EMAIL_VERIFICATION_INVALID`, `AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED`, `AUTH_EMAIL_VERIFICATION_COOLDOWN`, `AUTH_EMAIL_SEND_FAILED`; 총 39개), `RedisSignupEmailVerificationRepository`(6자리 코드 salt+SHA-256 해시·TTL 5분·60초 쿨다운·일일 10회 카운터·1회용 `verificationToken` `GETDEL` 소비·TTL 15분)를 구현한다.
+    2. `SignupVerificationMailSender` 인터페이스와 `SmtpSignupVerificationMailSender`(기존 `JavaMailSender` 재사용·UTF-8 HTML+Plain-Text 멀티파트·`HtmlUtils.htmlEscape`·기동 Fail-Fast·수신자 마스킹·코드 원문 미로깅) / `MockSignupVerificationMailSender`를 구현한다.
+    3. `SignupEmailVerificationService`·`SignupEmailVerificationController`(`POST /api/v1/auth/signup/email-verification/{request,confirm}`)를 구현해 기가입 이메일 `409 USER_EMAIL_DUPLICATED` 사전 차단, SMTP 실패 시 Redis 코드·쿨다운 키 즉시 롤백 삭제 + `502 AUTH_EMAIL_SEND_FAILED`, 5회 오입력 시 코드 폐기(`400 AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED`), 일치 시 1회용 `verificationToken` 발급을 처리한다.
+    4. `SignupRequest.emailVerificationToken` 및 `AuthService.signup()` 토큰 검증·원자적 소비(`prod` `required=true` 기본, `local`/`test` `required=false` 기본; `required=false`라도 토큰 전달 시 검증), `SecurityConfig` `permitAll()`, `RateLimitFilter`(`/request` IP 분당 5회·`/confirm` IP 분당 10회), `application.yaml`, `.env.example`, `.env.prod.example`(모든 신규 키 `application.yaml` 브리지 일치 및 활성 키 ASCII 전용 — `EnvProdExampleBindingConsistencyTest` 준수) 및 `DEPLOYMENT_GUIDE.md`를 갱신한다.
+  - **완료 기준 (DoD)**:
+    - 단위·통합 테스트(`SignupEmailVerificationServiceTest`, `SmtpSignupVerificationMailSenderTest`, `RedisSignupEmailVerificationRepositoryTest`, `SignupEmailVerificationIntegrationTest`(`required=true` 전 시나리오), `EnvProdExampleBindingConsistencyTest`, `Phase09SecurityHardeningIntegrationTest`) 전체 통과.
+    - `.\gradlew.bat clean check jacocoTestReport bootJar --no-daemon` 전체 테스트 100% 통과(Checkstyle `main`/`test` 0건, JaCoCo 회귀 없음), 실제 시크릿 값 미노출 및 UTF-8(No BOM)·`CJK=0` 확인.
+
+### [QA / DevOps]
+
+- [ ] `TASK-P20-QA-01` Phase 20 회원가입 이메일 인증코드(OTP) 선인증 전체 회귀, `prod`(`SIGNUP_EMAIL_VERIFICATION_REQUIRED=true`) 루프백 SMTP 실기동 스모크 검증 및 `FEATURES.md` 현행화
+  - **Phase**: Phase 20 | **담당**: QA / DevOps | **우선순위**: P1
+  - **선행 조건**: `TASK-P20-DEV-01` 완료
+  - **목표**: 전체 Gradle 회귀(`check`, `jacocoTestReport`, `bootJar`)와 로컬 PostgreSQL 18 + Redis 7 + 루프백 SMTP `prod`(`ddl-auto: validate`, `SIGNUP_EMAIL_VERIFICATION_REQUIRED=true`, `PASSWORD_RESET_MAIL_ENABLED=true`) 실기동 스모크(미인증 가입 차단 `400` → 코드 발송 UTF-8 HTML/Plain 수신 → 60초 쿨다운 `429` → 5회 오입력 폐기 `400` → 재발송 후 인증 확인 → 타 이메일 토큰 위조 차단 `400` → 정상 가입 `201` → 동일 토큰 재사용 차단 `400` → 기가입 이메일 `409 USER_EMAIL_DUPLICATED` → SMTP 장애 시 고아 키 롤백·`502 AUTH_EMAIL_SEND_FAILED` → IP Rate Limit `429` → 잔여 QA 데이터 `0`건 정리)를 검증하고 `FEATURES.md`를 현행화한다.
+  - **완료 기준 (DoD)**:
+    - `.\gradlew.bat check jacocoTestReport bootJar --no-daemon` 전체 테스트 100% 통과(Checkstyle 0건, JaCoCo 회귀 없음).
+    - 로컬 `prod` 실기동 스모크 전 시나리오 통과 및 잔여 QA 계정·Redis 키 0건 확인, `FEATURES.md` 현행화 및 `TASKS_PHASE_20.md` 원문 보관 완료.
+
+### [PM]
+
+- [ ] `TASK-P20-PM-02` Phase 20 최종 검수, 백엔드·프론트엔드 활성 문서 v2.3.0 최종 완료 동기화 및 릴리스 마감
+  - **Phase**: Phase 20 | **담당**: PM | **우선순위**: P1
+  - **선행 조건**: `TASK-P20-QA-01` 완료
+  - **목표**: `TASK-P20-DEV-01`~`QA-01` 완료 산출물과 검증 증거를 최종 검수하고 `SRS.md`, `API_SPEC.md`(72개 API·39개 `ErrorCode` 완료 전환), `README.md`, `FEATURES.md`, `TASKS.md`, `archive/TASKS_PHASE_20.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md` 전체를 v2.3.0 완료 상태로 동기화해 Phase 20을 마감한다.
+  - **완료 기준 (DoD)**:
+    - `TASKS.md` `OPEN_BACKLOG=0`, `RECENT=5`, 수정 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·양방향 `API_SPEC.md` 3줄 치환 외 100% 일치 확인.
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
+
+- [x] `TASK-P20-PM-01` Phase 20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 `SRS.md`/`API_SPEC.md` v2.3.0 개정, Phase 20 WBS 할당 및 프론트엔드 계약 문서 동기화 (완료일: 2026-11-27)
+  - 핵심 결과: 사용자 승인 설계(가입 전 6자리 OTP 선인증·Redis 전용 Zero-DB, 기가입 이메일 `409 USER_EMAIL_DUPLICATED` 반환 후 프론트엔드 로그인/비밀번호 찾기 유도, 기존 Resend SMTP 환경변수 자동 폴백 재사용)를 `SRS.md` v2.3.0(`5.20`절) 및 `API_SPEC.md` v2.3.0(`4.1.1`·`4.1.2`절, 신규 `ErrorCode` 4종, 합계 72개 API·39개 `ErrorCode`)에 확정 반영하고, Phase 20 WBS 3건(`DEV-01`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md` 동기화를 완료함.
+  - 검증 범위: 수정·신설 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·양방향 `API_SPEC.md` 참조 치환 3줄(`DIFF=6`) 외 100% 일치·`TASKS.md` `OPEN_BACKLOG=3`/`RECENT=5` 및 `src/` 무변경 확인 완료.
+  - 원문 링크: [TASKS_PHASE_20.md](archive/TASKS_PHASE_20.md)
 
 - [x] `TASK-P19-QA-01` Phase 19 Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 핫픽스 전체 회귀, 파일 볼륨 경로 `prod` 실기동 스모크 및 `FEATURES.md` 현행화 (완료일: 2026-11-27)
   - 핵심 결과: 독립 Gradle 회귀 재실행 및 OS `SPRING_MAIL_*` 미주입 + `--spring.config.import=file:<임시 .env>[.properties]` 단독 `prod`(`ddl-auto: validate`) 실기동 스모크 4개 시나리오(19/19 통과: 기본 `fromName=약이음` 기동 및 루프백 SMTP `From: 약이음 <no-reply@ttagyulab.com>` UTF-8 깨짐 없음·토큰 확정·탈퇴 정리, `\uXXXX` 커스텀 한글 `fromName=약이음 알림`, `SPRING_MAIL_HOST` 누락 `exit=1` Fail-Fast `SMTP mail host is not configured`, `mail-enabled=false` 호환, 잔여 QA 계정 `0`건) 후 `FEATURES.md`를 현행화함.
@@ -46,11 +82,6 @@
   - 핵심 결과: Phase 18 운영 Mail Sender 하드닝 및 Cloudflare R2 프로필 아바타 이미지(Flyway `V6`, 21개 컨트롤러 70개 API·35개 `ErrorCode`, DTO 3종 `profileImageUrl` 전파, `DEPLOYMENT_GUIDE.md` Step 12~13) 완료 산출물을 최종 검수하고, `SRS.md`/`API_SPEC.md` v2.2.0(`5.2`/`11.1` JSON 예시 `profileImageUrl` 및 `4.2` 컬럼 보강 포함)·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_18.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md` 전체를 v2.2.0 완료 상태로 최종 동기화해 Phase 18을 마감함.
   - 검증 범위: PM 독립 Gradle 재검증(JUnit `95개 클래스 / 421개 테스트` 100% 통과, Checkstyle 0건, JaCoCo Line `91.38%` / Instruction `92.56%`, `bootJar` `94.70 MB`), 활성 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md`(`DIFF=6`) 100% 일치, `OPEN_BACKLOG=0`/`RECENT=5` 및 `src/` 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_18.md](archive/TASKS_PHASE_18.md)
-
-- [x] `TASK-P17-PM-02` Phase 17 최종 검수, 백엔드·프론트엔드 활성 문서 최종 동기화 및 릴리스 마감 (완료일: 2026-11-27)
-  - 핵심 결과: Phase 17 서버리스 알림 파이프라인 정상화(내부 트리거 3종·`X-Scheduler-Secret` Fail-Closed·Upstash Redis Smart Gate·`alarmEnabled` 필터·`VapidWebPushSender` `AES128GCM`/`Urgency: HIGH`·Cloud Run 응답 전 제한 시간 대기·`POST /api/v1/notifications/test`·`DEPLOYMENT_GUIDE.md` Step 11) 완료 산출물을 최종 검수하고, `SRS.md`·`API_SPEC.md`·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_17.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md`를 완료 상태로 최종 동기화해 Phase 17을 마감함.
-  - 검증 범위: PM 독립 Gradle 재검증(JUnit `95개 클래스 / 421개 테스트` 100% 통과, Checkstyle 0건, JaCoCo Line `91.38%`), 활성 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md`(`DIFF=6`) 100% 일치, `OPEN_BACKLOG=0`/`RECENT=5` 및 `src/` 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_17.md](archive/TASKS_PHASE_17.md)
 
 ---
 
@@ -75,3 +106,4 @@
 - [Phase 17 완료 보관 기록 (TASKS_PHASE_17.md)](archive/TASKS_PHASE_17.md)
 - [Phase 18 완료 보관 기록 (TASKS_PHASE_18.md)](archive/TASKS_PHASE_18.md)
 - [Phase 19 완료 보관 기록 (TASKS_PHASE_19.md)](archive/TASKS_PHASE_19.md)
+- [Phase 20 완료 보관 기록 (TASKS_PHASE_20.md)](archive/TASKS_PHASE_20.md)

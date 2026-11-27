@@ -49,3 +49,37 @@
     - 실행 명령: `.\gradlew.bat compileJava compileTestJava checkstyleMain checkstyleTest --no-daemon` 및 `.\gradlew.bat checkstyleMain --rerun checkstyleTest --rerun test --rerun jacocoTestReport --rerun bootJar --rerun --no-daemon`.
     - 결과: Checkstyle(`main`/`test`) **0건**, JUnit **97개 클래스 / 427개 테스트 100% 통과**(`failures=0, errors=0, skipped=0`; 신규 `SmtpMailPropertiesImportIntegrationTest` 4/4, `EnvProdExampleBindingConsistencyTest` 2/2, 기존 `SmtpPasswordResetMailSenderTest` 포함), JaCoCo Line **91.38%** (`7,000/7,660`) / Instruction **92.56%** (`33,058/35,714`) / Branch **71.89%** (`2,893/4,024`), `bootJar`(`yakieum-back-0.0.1-SNAPSHOT.jar`, `94.7 MB`), 수정·신설 파일 전체 UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`·시크릿 미노출 확인 완료.
   - **미실행 사항**: OS `SPRING_MAIL_*` 미주입 `prod` `bootJar` 실기동 루프백 SMTP 스모크 및 `FEATURES.md` 현행화는 후속 `TASK-P19-QA-01`에서 수행.
+
+---
+
+- [x] `TASK-P19-QA-01` Phase 19 Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 핫픽스 전체 회귀, 파일 볼륨 경로 `prod` 실기동 스모크 및 `FEATURES.md` 현행화
+  - **Phase**: Phase 19
+  - **담당**: QA / DevOps
+  - **우선순위**: P1
+  - **완료일**: 2026-11-27
+  - **대상 브랜치 / 리비전**: `fix/task-p19-dev-01` (`ef95eda`)
+  - **목표**: 전체 Gradle 회귀(`check`, `jacocoTestReport`, `bootJar`)와 함께, OS 환경변수에 `SPRING_MAIL_*`를 일절 주입하지 않고 오직 `--spring.config.import=file:<임시 .env>[.properties]` 파일 경로만으로 `prod` `bootJar`를 기동해 루프백 SMTP 실발송(UTF-8 발신자 표시명 `"약이음"` 깨짐 없음)·`SPRING_MAIL_HOST` 누락 Fail-Fast를 검증하고 `FEATURES.md`를 현행화한다.
+  - **완료 기준 (DoD)**:
+    - `.\gradlew.bat check jacocoTestReport bootJar --no-daemon` 전체 테스트 100% 통과(Checkstyle 0건, JaCoCo 회귀 없음).
+    - OS `SPRING_MAIL_*` 미주입 + `--spring.config.import=file:...[.properties]` `prod` 실기동 스모크에서 `fromName=약이음` 정상 기동·루프백 SMTP UTF-8 수신·`SPRING_MAIL_HOST` 누락 Fail-Fast 및 잔여 QA 데이터 0건 확인.
+    - `FEATURES.md` 변경 이력 반영 및 `TASKS_PHASE_19.md` 원문 보관 완료.
+  - **실제 결과**:
+    - **전체 Gradle 독립 회귀 및 `bootJar` 빌드 검증 (JDK 25)**:
+      - 실행 명령: `.\gradlew.bat checkstyleMain --rerun checkstyleTest --rerun test --rerun check jacocoTestReport --rerun bootJar --rerun --no-daemon` → **BUILD SUCCESSFUL (1m)**.
+      - JUnit(`build/test-results/test/TEST-*.xml`): **97개 클래스 / 427개 테스트 100% 통과** (`failures=0`, `errors=0`, `skipped=0`; Phase 19 핵심 4개 클래스 / 17개 테스트 전량 통과 포함: `SmtpMailPropertiesImportIntegrationTest` 4, `EnvProdExampleBindingConsistencyTest` 2, `SmtpPasswordResetMailSenderTest` 4, `PasswordResetServiceTest` 7).
+      - Checkstyle(`build/reports/checkstyle/{main,test}.xml`): `main` **0건**, `test` **0건**.
+      - JaCoCo(`build/reports/jacoco/test/jacocoTestReport.xml`): Line **91.38% (7000/7660)**, Instruction **92.56% (33058/35714)**, Branch **71.89% (2893/4024)** (회귀 없음).
+      - `bootJar`: `build/libs/yakieum-back-0.0.1-SNAPSHOT.jar` (`94.7 MB`).
+    - **Cloud Run 동등 파일 볼륨(`--spring.config.import=file:<임시 .env>[.properties]`) 단독 `prod` 실기동 스모크 검증 (19/19 PASS)**:
+      - 격리 조건: 빈 임시 작업 디렉터리(워크스페이스 `.env` 격리), OS 환경변수에서 모든 `SPRING_MAIL_*`·`PASSWORD_RESET_*`·`DB_*`·`REDIS_*` 등 제거 후 오직 `SPRING_PROFILES_ACTIVE=prod` 1개만 주입, 나머지 전체 설정은 `--spring.config.import=file:<임시 .env>[.properties]`로만 공급.
+      - **시나리오 A (정상 기동 + 루프백 SMTP UTF-8 실발송)**: `PASSWORD_RESET_MAIL_FROM_NAME` 생략 + `SPRING_MAIL_{HOST,PORT,USERNAME,PASSWORD}` 파일 공급 → `prod`(`ddl-auto: validate`) 정상 기동(`/api/health` `200 yakieum-back`, `/actuator/health` `200 UP` 상세 미노출), 기동 로그 `SMTP 비밀번호 재설정 메일 발송기가 활성화되었습니다. fromName=약이음` 확인 → QA 가입(`qa-p19@yakieum.com`) → `POST /api/v1/auth/password-reset/request` `200 OK` → 루프백 SMTP 수신 실 MIME 헤더 `From: =?UTF-8?B?7JW97J207J2M?= <no-reply@ttagyulab.com>` → UTF-8 디코딩 결과 정확히 **`약이음 <no-reply@ttagyulab.com>`**(깨짐 0건), `multipart/alternative`(`text/plain`+`text/html`) 및 토큰 추출 → `confirm` `200 OK` → 새 비밀번호 로그인 `200 OK` → `DELETE /api/v1/users/me` `200 OK` 확인.
+      - **시나리오 B (`\uXXXX` 커스텀 한글)**: `.properties`에 `PASSWORD_RESET_MAIL_FROM_NAME=\uC57D\uC774\uC74C \uC54C\uB9BC` 지정 → 정상 기동 및 기동 로그 `fromName=약이음 알림` 확인.
+      - **시나리오 C (`SPRING_MAIL_HOST` 누락 Fail-Fast)**: `PASSWORD_RESET_MAIL_ENABLED=true` + `SPRING_MAIL_HOST` 누락 → 비정상 종료(`exitCode=1`) 및 정확한 원인 로그 `SMTP mail host is not configured` 확인.
+      - **시나리오 D (`PASSWORD_RESET_MAIL_ENABLED=false` 호환)**: `SPRING_MAIL_HOST` 미설정 상태에서 `MockPasswordResetMailSender` 정상 기동(`/api/health` `200 OK`) 확인.
+      - 잔여 QA 정리: 로컬 `yakieum` DB `users=0`, 임시 디렉터리 및 Redis QA 키 정리 완료.
+    - `FEATURES.md` 기능 카탈로그(`Auth & User` 비밀번호 재설정·Mail Sender) 및 Changelog 현행화 완료.
+  - **진행 중 실패·판단 이력**: 제품·스모크 결함 없이 4개 시나리오 19/19 전량 1회 통과.
+  - **검증 범위 및 증거**:
+    - 독립 Gradle 재실행(`97개 클래스 / 427개 테스트` 100% 통과, Checkstyle `0`건, JaCoCo Line `91.38%`, `bootJar` `94.7 MB`), OS `SPRING_MAIL_*` 미주입 파일 import 단독 `prod` 실기동 스모크 19/19 통과(`users=0`), 제품 소스 코드(`src/main/`, `src/test/`) 무변경, 수정 문서 3종(`FEATURES.md`, `TASKS.md`, `archive/TASKS_PHASE_19.md`) UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`·시크릿 미노출 확인 완료.
+  - **미실행 사항**:
+    - 운영 반영: 로컬 `.env.prod`(및 GCP Secret Manager `phill-log-secrets-key` 새 버전)에서 `PASSWORD_RESET_MAIL_FROM_NAME` 주석 처리 권장 후 본 핫픽스를 `main`에 병합·재배포해 Cloud Run 실기동 및 Resend 실메일 수신 최종 확인.
