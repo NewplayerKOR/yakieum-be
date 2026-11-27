@@ -55,6 +55,10 @@ spring:
       ssl:
         enabled: ${REDIS_SSL_ENABLED:false}
   mail:
+    host: ${SPRING_MAIL_HOST:}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
     default-encoding: UTF-8
     properties:
       mail:

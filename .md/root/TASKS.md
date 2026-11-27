@@ -23,69 +23,42 @@
 
 ### [QA / DevOps]
 
-- [ ] `TASK-P17-QA-01` Phase 17 서버리스 알림 파이프라인 전체 회귀, Smart Gate Zero-DB·`AES128GCM`·테스트 알림 실기동 검증 및 `FEATURES.md` 현행화
-  - **Phase**: Phase 17 | **담당**: QA / DevOps | **우선순위**: P1
-  - **선행 조건**: `TASK-P17-DEV-01`, `TASK-P17-DEV-02` 완료
-  - **목표**: `TASK-P17-DEV-01`~`DEV-02` 구현 결과에 대해 전체 Gradle 회귀(`check`, `jacocoTestReport`, `bootJar`)와 로컬 PostgreSQL 18 + Redis 7 `prod`(`ddl-auto: validate`) 실기동 스모크(`/api/internal/scheduler/{tick,daily-maintenance,low-stock}` 시크릿 인증·Redis Smart Gate `skipped=true`/`false` 분기·`POST /api/v1/notifications/test` 진단 응답·`alarmEnabled=false` 제외)를 검증하고 `FEATURES.md`를 현행화한다.
+- [ ] `TASK-P19-QA-01` Phase 19 Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 핫픽스 전체 회귀, 파일 볼륨 경로 `prod` 실기동 스모크 및 `FEATURES.md` 현행화
+  - **Phase**: Phase 19 | **담당**: QA / DevOps | **우선순위**: P1
+  - **선행 조건**: `TASK-P19-DEV-01` 완료
+  - **목표**: 전체 Gradle 회귀(`check`, `jacocoTestReport`, `bootJar`)와 함께, OS 환경변수에 `SPRING_MAIL_*`를 일절 주입하지 않고 오직 `--spring.config.import=file:<임시 .env>[.properties]` 파일 경로만으로 `prod` `bootJar`를 기동해 루프백 SMTP 실발송(UTF-8 발신자 표시명 `"약이음"` 깨짐 없음)·`SPRING_MAIL_HOST` 누락 Fail-Fast를 검증하고 `FEATURES.md`를 현행화한다.
   - **완료 기준 (DoD)**:
     - `.\gradlew.bat check jacocoTestReport bootJar --no-daemon` 전체 테스트 100% 통과(Checkstyle 0건, JaCoCo 회귀 없음).
-    - 로컬 `prod` 프로파일 실서버 스모크에서 `403`/`200` 시크릿 차단, Smart Gate 스킵·무효화·도래 발송, `notification_logs` 적재 및 잔여 QA 데이터 0건 확인.
-    - `FEATURES.md`에 Phase 17 알림 진단·서버리스 트리거 명세 반영 및 `TASKS_PHASE_17.md` 원문 보관 완료.
-
-- [ ] `TASK-P18-QA-01` Phase 18 Mail Sender 하드닝 및 Cloudflare R2 프로필 이미지(Flyway `V6`) 전체 회귀·`prod` 실기동 검증 및 `FEATURES.md` 현행화
-  - **Phase**: Phase 18 | **담당**: QA / DevOps | **우선순위**: P1
-  - **선행 조건**: `TASK-P18-DEV-01`, `TASK-P18-DEV-02` 완료
-  - **목표**: 전체 Gradle 회귀(`check`, `jacocoTestReport`, `bootJar`)와 로컬 PostgreSQL 18 + Redis 7 `prod`(`ddl-auto: validate`) Flyway `V1`~`V6` 클린 마이그레이션·실 API 스모크(프로필 이미지 업로드/교체/삭제/조회/대시보드 `profileImageUrl` 전파/잘못된 매직 바이트 400/회원탈퇴 정리 및 비밀번호 재설정 요청 흐름)를 검증하고 `FEATURES.md`를 현행화한다.
-  - **완료 기준 (DoD)**:
-    - `.\gradlew.bat check jacocoTestReport bootJar --no-daemon` 전체 테스트 100% 통과(Checkstyle 0건, JaCoCo 회귀 없음).
-    - 신규/기존 로컬 PostgreSQL 18 `prod` 기동에서 Flyway `V6` 적용 및 `ddl-auto: validate` 통과, 스모크 후 잔여 QA 계정 0건 확인.
-    - `FEATURES.md`에 Phase 18 Mail Sender·프로필 이미지 기능 반영 및 `TASKS_PHASE_18.md` 원문 보관 완료.
-
-### [PM]
-
-- [ ] `TASK-P17-PM-02` Phase 17 최종 검수, 백엔드·프론트엔드 활성 문서 최종 동기화 및 릴리스 마감
-  - **Phase**: Phase 17 | **담당**: PM | **우선순위**: P1
-  - **선행 조건**: `TASK-P17-QA-01` 완료
-  - **목표**: `TASK-P17-DEV-01`~`QA-01` 산출물과 검증 증거를 최종 검수하고, `SRS.md`, `API_SPEC.md`(구현 예정 → 구현·검증 완료 상태 전환), `README.md`, `FEATURES.md`, `TASKS.md`, `archive/TASKS_PHASE_17.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF}.md`를 v2.1.0 완료 상태로 최종 동기화해 Phase 17을 마감한다.
-  - **완료 기준 (DoD)**:
-    - `TASKS.md` Phase 17 항목 완료 처리, `Recent Completions` 최대 5건 및 `TASKS_PHASE_17.md` 아카이브 링크 정합성 확인.
-    - 수정 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·양방향 `API_SPEC.md` 3줄 치환 외 100% 일치 확인.
-
-- [ ] `TASK-P18-PM-02` Phase 18 최종 검수, 백엔드·프론트엔드 활성 문서 최종 동기화 및 릴리스 마감
-  - **Phase**: Phase 18 | **담당**: PM | **우선순위**: P1
-  - **선행 조건**: `TASK-P18-QA-01` 완료
-  - **목표**: `TASK-P18-DEV-01`~`QA-01` 산출물과 Flyway `V6`·R2·Mail Sender 검증 증거를 최종 검수하고, `SRS.md`, `API_SPEC.md`(v2.2.0 완료 상태 전환), `README.md`, `FEATURES.md`, `TASKS.md`, `archive/TASKS_PHASE_18.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF}.md`를 최종 동기화해 Phase 18을 마감한다.
-  - **완료 기준 (DoD)**:
-    - `TASKS.md` Phase 18 항목 완료 처리, `Recent Completions` 최대 5건 및 `TASKS_PHASE_18.md` 아카이브 링크 정합성 확인.
-    - 수정 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·양방향 `API_SPEC.md` 3줄 치환 외 100% 일치 확인.
+    - OS `SPRING_MAIL_*` 미주입 + `--spring.config.import=file:...[.properties]` `prod` 실기동 스모크에서 `fromName=약이음` 정상 기동·루프백 SMTP UTF-8 수신·`SPRING_MAIL_HOST` 누락 Fail-Fast 및 잔여 QA 데이터 0건 확인.
+    - `FEATURES.md` 변경 이력 반영 및 `TASKS_PHASE_19.md` 원문 보관 완료.
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
 
-- [x] `TASK-P18-DEV-02` Cloudflare R2 Storage 도입 및 프로필 아바타 이미지 업로드·교체·삭제(`POST`/`DELETE /api/v1/profiles/{profileId}/image`)·Flyway `V6`·탈퇴 연쇄 정리 구현 (완료일: 2026-11-26)
-  - 핵심 결과: AWS SDK v2 `s3` + `url-connection-client`(Netty/Apache 제외) 및 `V6__phase18_profile_image.sql`을 도입하고, `global/storage`(`CloudflareR2StorageClient`·`MockObjectStorageClient`·`StorageObjectDeleteEventListener`), `ProfileImageProcessor`(5MB·매직 바이트·`512×512`px 축소·EXIF 제거·알파 PNG 보존), `ProfileImageService`(트랜잭션 외부 R2 업로드·DB 롤백 보상 삭제·`AFTER_COMMIT` 이전 키 정리), `POST`/`DELETE /api/v1/profiles/{profileId}/image`(`EDITOR` 이상·분당 10회 Rate Limit), `ErrorCode` 2종(총 35개), DTO 3종 `profileImageUrl` 전파, `ProfileService.deleteProfile`·`UserService.withdrawMe` 연쇄 R2 정리 및 `DEPLOYMENT_GUIDE.md` Step 13을 구현함.
-  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **95개 클래스 / 421개 테스트 100% 통과**(`ProfileImageProcessorTest`·`CloudflareR2StorageClientTest`·`ProfileImageServiceTest`·`ProfileImageIntegrationTest`·`Phase09SecurityHardeningIntegrationTest` 등 포함), JaCoCo Line `91.41%` / Instruction `92.59%`, `bootJar`(`94.7 MB`), UTF-8(No BOM)·`FFFD=0`·`CJK=0`·시크릿 미노출 확인 완료.
+- [x] `TASK-P19-DEV-01` Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 복구(`application.yaml`), 파일 import 회귀·키 정합성 감시 테스트 신설 및 ISO-8859-1 한글 발신자명 가이드 정비 (완료일: 2026-11-27)
+  - 핵심 결과: `application.yaml` `spring.mail` 블록에 `host`/`port`/`username`/`password` `${SPRING_MAIL_*}` 브리지 4종을 추가해 Cloud Run 비밀 볼륨(`/secrets/.env[.properties]`)과 OS 환경변수 양쪽에서 `JavaMailSender` 자동 구성을 복구하고, 수정 전 장애(`JavaMailSender is not configured`) 재현 후 `SmtpMailPropertiesImportIntegrationTest`(파일 import 정상 바인딩·UTF-8 `"약이음"`·`\uXXXX`·Fail-Fast·비활성 호환)·`EnvProdExampleBindingConsistencyTest`(79개 키 브리지 및 활성 ASCII 정합성)를 신설했으며 `.env.prod.example`·`.env.example`·`DEPLOYMENT_GUIDE.md` Step 12에 `ISO-8859-1` 한글 표시명 주의사항을 반영함.
+  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **97개 클래스 / 427개 테스트 100% 통과**(신규 2개 클래스 / 6개 테스트 포함), JaCoCo Line `91.38%` / Instruction `92.56%` / Branch `71.89%`, `bootJar`(`94.7 MB`), 수정·신설 파일 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·시크릿 미노출 확인 완료.
+  - 원문 링크: [TASKS_PHASE_19.md](archive/TASKS_PHASE_19.md)
+
+- [x] `TASK-P19-PM-01` Cloud Run `yakieum-back-00010-lmg` `JavaMailSender is not configured` 기동 실패 원인 확정 및 Phase 19 P0 핫픽스 WBS 할당 (완료일: 2026-11-27)
+  - 핵심 결과: `spring-boot-mail-4.1.2.jar`·`spring-boot-4.1.2.jar` 바이트코드 및 `.env.prod` 원시 바이트·84개 키 전수 감사를 통해 기동 실패 주원인(`application.yaml`의 `/secrets/.env[.properties]`용 `SPRING_MAIL_{HOST,PORT,USERNAME,PASSWORD}` 4개 브리지 누락)과 잠재 결함(`.properties` `ISO-8859-1` 한글 발신자명 깨짐)을 확정하고, `TASKS.md` Backlog에 Phase 19 핫픽스 2건(`TASK-P19-DEV-01` P0, `TASK-P19-QA-01` P1)을 할당함.
+  - 검증 범위: 바이트코드(`javap`)·원시 바이트(`ReadAllBytes`) 검증, 수정·신설 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·`OPEN_BACKLOG=2`·`RECENT=5`·`src/` 무변경·시크릿 미노출 확인 완료.
+  - 원문 링크: [TASKS_PHASE_19.md](archive/TASKS_PHASE_19.md)
+
+- [x] `TASK-P18-PM-02` Phase 18 최종 검수, 백엔드·프론트엔드 활성 문서 최종 동기화 및 릴리스 마감 (완료일: 2026-11-27)
+  - 핵심 결과: Phase 18 운영 Mail Sender 하드닝 및 Cloudflare R2 프로필 아바타 이미지(Flyway `V6`, 21개 컨트롤러 70개 API·35개 `ErrorCode`, DTO 3종 `profileImageUrl` 전파, `DEPLOYMENT_GUIDE.md` Step 12~13) 완료 산출물을 최종 검수하고, `SRS.md`/`API_SPEC.md` v2.2.0(`5.2`/`11.1` JSON 예시 `profileImageUrl` 및 `4.2` 컬럼 보강 포함)·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_18.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md` 전체를 v2.2.0 완료 상태로 최종 동기화해 Phase 18을 마감함.
+  - 검증 범위: PM 독립 Gradle 재검증(JUnit `95개 클래스 / 421개 테스트` 100% 통과, Checkstyle 0건, JaCoCo Line `91.38%` / Instruction `92.56%`, `bootJar` `94.70 MB`), 활성 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md`(`DIFF=6`) 100% 일치, `OPEN_BACKLOG=0`/`RECENT=5` 및 `src/` 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_18.md](archive/TASKS_PHASE_18.md)
 
-- [x] `TASK-P18-DEV-01` 운영 Mail Sender 하드닝 — SMTP 타임아웃, HTML+Plain-Text 멀티파트 템플릿, 발신자 표시명, 기본 URL 교정, 실패 시 토큰 정리 및 Resend 기준 배포 가이드 (완료일: 2026-11-26)
-  - 핵심 결과: `application.yaml`(`spring.mail` 5,000ms 타임아웃 3종·STARTTLS 필수·`management.health.mail.enabled=false`), `PasswordResetProperties`(`reset-url-base` 기본값 `http://localhost:5173/reset-password` 교정·`mail-from-name` `"약이음"` 추가), `SmtpPasswordResetMailSender`(UTF-8 HTML+Plain-Text 멀티파트·`HtmlUtils.htmlEscape`·발신자 표시명·기동 Fail-Fast 검증·수신자 마스킹 로그), `PasswordResetService`(발송 실패 시 Redis 고아 토큰 삭제 및 계정 열거 방지 응답 유지) 및 `.env*`·`DEPLOYMENT_GUIDE.md` Step 12(Resend + Cloudflare DNS, Brevo/Gmail 호환)를 반영함.
-  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **95개 클래스 / 421개 테스트 100% 통과**(`SmtpPasswordResetMailSenderTest`·`PasswordResetServiceTest`·`RedisPasswordResetTokenRepositoryTest` 포함), JaCoCo Line `91.41%` / Instruction `92.59%`, UTF-8(No BOM)·`FFFD=0`·`CJK=0`·시크릿 미노출 확인 완료.
-  - 원문 링크: [TASKS_PHASE_18.md](archive/TASKS_PHASE_18.md)
-
-- [x] `TASK-P17-DEV-02` `VapidWebPushSender` `Encoding.AES128GCM`·`Urgency: HIGH` 표준화·단위 테스트, `WebPushEventListener` Cloud Run 제한 시간 대기, `POST /api/v1/notifications/test` 진단 API 및 배포 가이드 갱신 (완료일: 2026-11-26)
-  - 핵심 결과: `VapidWebPushSender`를 `Encoding.AES128GCM` + `Urgency.HIGH` 및 4xx/5xx 300자 요약 로깅으로 표준화하고 실제 P-256 키쌍·인프로세스 HTTP 서버 기반 `VapidWebPushSenderTest`를 신설했으며, `WebPushProperties.awaitDispatchTimeoutMs`(기본 `8000`ms)·`WebPushEventListener` 제한 시간 대기, `POST /api/v1/notifications/test` 즉시 진단 API(`notification_logs` 미적재·방해 금지 우회·`410 GONE` 비활성화·계정별 분당 5회 Rate Limit) 및 `application.yaml`·`.env.prod.example`·`DEPLOYMENT_GUIDE.md` Step 11을 반영함.
-  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **90개 클래스 / 398개 테스트 100% 통과**(`VapidWebPushSenderTest`·`WebPushEventListenerTest`·`NotificationControllerTest`·`Phase09SecurityHardeningIntegrationTest` 등 포함), JaCoCo Line `91.25%` / Instruction `92.44%`, 변경 파일 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·시크릿 미노출 확인 완료.
+- [x] `TASK-P17-PM-02` Phase 17 최종 검수, 백엔드·프론트엔드 활성 문서 최종 동기화 및 릴리스 마감 (완료일: 2026-11-27)
+  - 핵심 결과: Phase 17 서버리스 알림 파이프라인 정상화(내부 트리거 3종·`X-Scheduler-Secret` Fail-Closed·Upstash Redis Smart Gate·`alarmEnabled` 필터·`VapidWebPushSender` `AES128GCM`/`Urgency: HIGH`·Cloud Run 응답 전 제한 시간 대기·`POST /api/v1/notifications/test`·`DEPLOYMENT_GUIDE.md` Step 11) 완료 산출물을 최종 검수하고, `SRS.md`·`API_SPEC.md`·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_17.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md`를 완료 상태로 최종 동기화해 Phase 17을 마감함.
+  - 검증 범위: PM 독립 Gradle 재검증(JUnit `95개 클래스 / 421개 테스트` 100% 통과, Checkstyle 0건, JaCoCo Line `91.38%`), 활성 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md`(`DIFF=6`) 100% 일치, `OPEN_BACKLOG=0`/`RECENT=5` 및 `src/` 무변경 확인 완료.
   - 원문 링크: [TASKS_PHASE_17.md](archive/TASKS_PHASE_17.md)
 
-- [x] `TASK-P17-DEV-01` 서버리스 알림 스케줄러 HTTP 트리거 3종(`/api/internal/scheduler/{tick,daily-maintenance,low-stock}`), `X-Scheduler-Secret` 보안 인가, Upstash Redis Smart Gate 및 `alarmEnabled` 필터 구현 (완료일: 2026-11-26)
-  - 핵심 결과: `SchedulingTriggerProperties`·`SecurityConfig` 상수 시간(`MessageDigest.isEqual`) Fail-Closed `403` 인가, `SchedulerDueCacheService`(Upstash Redis Smart Gate, Fail-Open)·`SchedulerLockManager.executeWithLockFailOpen`, `InternalSchedulerController`(`tick`, `daily-maintenance`, `low-stock`, 유휴 Zero-DB), `IntakeLogRepository.findPendingDueForReminder` `alarmEnabled`/`active` 필터, `computeNextDueTime(now)` 및 도메인 변경 `AFTER_COMMIT` Smart Gate 무효화 훅을 구현함.
-  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **90개 클래스 / 398개 테스트 100% 통과**(`SchedulerDueCacheServiceTest`·`InternalSchedulerControllerTest`·`Phase17ServerlessSchedulerIntegrationTest` 등 포함, Smart Gate Zero-DB·Redis 장애 Fail-Open·`alarmEnabled=false` 제외·`403`/`200` 검증), JaCoCo Line `91.25%`, `bootJar`(`86.79 MB`) 확인 완료.
-  - 원문 링크: [TASKS_PHASE_17.md](archive/TASKS_PHASE_17.md)
-
-- [x] `TASK-P18-PM-01` Phase 18 운영 Mail Sender 하드닝 및 Cloudflare R2 프로필 이미지 업로드 `SRS.md`/`API_SPEC.md` v2.2.0 개정, Phase 18 WBS 할당 및 프론트엔드 계약 문서 동기화 (완료일: 2026-11-26)
-  - 핵심 결과: 사용자 승인 계획(Phase 18/20 독립 분리, Resend SMTP 기준 + Brevo/Gmail 호환, Cloudflare R2 `https://media.ttagyulab.com`)에 따라 `SRS.md` v2.2.0(`5.19`절·ERD)과 `API_SPEC.md` v2.2.0(`5.7`절 `POST`/`DELETE /api/v1/profiles/{profileId}/image`, `profileImageUrl` 전파, 신규 `ErrorCode` 2종, 합계 70개 API·35개 `ErrorCode`)을 개정하고, `TASKS.md` Backlog에 Phase 18 WBS 4건(`DEV-01`~`DEV-02`, `QA-01`, `PM-02`)을 추가 등록하며 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF}.md`를 동기화함.
-  - 검증 범위: 수정·신설 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·양방향 `API_SPEC.md` 참조 치환 3줄 외 100% 일치·`TASKS_PHASE_18.md` 보관·`Recent Completions` 5건 제한(`OPEN_BACKLOG=8`) 및 `src/` 무변경 확인 완료.
+- [x] `TASK-P18-QA-01` Phase 18 Mail Sender 하드닝 및 Cloudflare R2 프로필 이미지(Flyway `V6`) 전체 회귀·`prod` 실기동 검증 및 `FEATURES.md` 현행화 (완료일: 2026-11-26)
+  - 핵심 결과: 독립 Gradle 회귀 재실행 및 기존 `yakieum` DB(`V5`→`V6` 증분)·신규 클린 DB(`V1`~`V6`) PostgreSQL 18 + Redis 7 + 실 `CloudflareR2StorageClient`·`SmtpPasswordResetMailSender` `prod`(`ddl-auto: validate`) 실기동 스모크 57항목 전량 통과(JPEG `800×600`→`512×384` 축소·EXIF 제거, 알파 PNG 보존, 교체/삭제/프로필 삭제/회원탈퇴 `AFTER_COMMIT` R2 정리, DTO 3종 `profileImageUrl` 전파·`profileImageKey` 비노출, `VIEWER` `403`·매직 바이트 `400`·R2 장애 `502`·분당 10회 `429`, SMTP 실패 시 고아 토큰 정리·HTML/Plain 멀티파트·XSS 이스케이프·토큰 확정 및 구 토큰 즉시 `401` 무효화, 잔여 QA 데이터 `0`건) 후 `FEATURES.md`를 현행화함.
+  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **95개 클래스 / 421개 테스트 100% 통과**(Phase 18 핵심 12개 클래스 / 58개 테스트 포함), JaCoCo Line `91.38%` / Instruction `92.56%` / Branch `71.87%`, `bootJar`(`94.7 MB`), 기존·신규 DB `prod` 실기동 스모크 57/57 통과(`users=0`), `src/` 무변경 및 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
   - 원문 링크: [TASKS_PHASE_18.md](archive/TASKS_PHASE_18.md)
 
 ---
@@ -110,3 +83,4 @@
 - [Phase 16 완료 보관 기록 (TASKS_PHASE_16.md)](archive/TASKS_PHASE_16.md)
 - [Phase 17 완료 보관 기록 (TASKS_PHASE_17.md)](archive/TASKS_PHASE_17.md)
 - [Phase 18 완료 보관 기록 (TASKS_PHASE_18.md)](archive/TASKS_PHASE_18.md)
+- [Phase 19 완료 보관 기록 (TASKS_PHASE_19.md)](archive/TASKS_PHASE_19.md)
