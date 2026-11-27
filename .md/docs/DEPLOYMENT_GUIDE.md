@@ -359,7 +359,8 @@ GCP Cloud Scheduler는 결제 계정당 **월 3개 Job까지 영구 무료**입�
    PASSWORD_RESET_TOKEN_TTL_MINUTES=15
    PASSWORD_RESET_URL_BASE=https://yakieum.ttagyulab.com/reset-password
    PASSWORD_RESET_MAIL_FROM=no-reply@ttagyulab.com
-   PASSWORD_RESET_MAIL_FROM_NAME=약이음
+   # PASSWORD_RESET_MAIL_FROM_NAME은 생략 시 application.yaml의 UTF-8 기본값("약이음")이 자동 적용됨
+   # 커스텀 한글 표시명이 필요하면 ISO-8859-1 깨짐 방지를 위해 \uXXXX 이스케이프 사용 (예: \uC57D\uC774\uC74C)
    SPRING_MAIL_HOST=smtp.resend.com
    SPRING_MAIL_PORT=587
    SPRING_MAIL_USERNAME=resend
@@ -371,6 +372,7 @@ GCP Cloud Scheduler는 결제 계정당 **월 3개 Job까지 영구 무료**입�
    SPRING_MAIL_SMTP_TIMEOUT_MS=5000
    SPRING_MAIL_SMTP_WRITE_TIMEOUT_MS=5000
    ```
+   - **한글 발신자 표시명(`ISO-8859-1`) 주의**: Spring Boot의 `PropertiesPropertySourceLoader`는 `/secrets/.env[.properties]`를 `ISO-8859-1`로 디코딩하므로, `/secrets/.env`에 한글(`PASSWORD_RESET_MAIL_FROM_NAME=약이음`)을 직접 기록하면 발신자명이 깨집니다. 기본값 `"약이음"`을 사용할 때는 해당 키를 **생략**(`application.yaml`의 UTF-8 기본값 자동 적용)하고, 별도 한글 표시명을 지정할 때는 `\uXXXX` 유니코드 이스케이프(예: `\uC57D\uC774\uC74C`)를 사용하세요.
    - `application.yaml`은 `management.health.mail.enabled=false`를 기본값으로 유지하므로 SMTP 일시 지연 시에도 `/actuator/health` Liveness/Readiness가 불필요하게 `DOWN`으로 뒤집히지 않습니다.
    - `PASSWORD_RESET_MAIL_ENABLED=true` 기동 시 `SPRING_MAIL_HOST` 또는 발신 주소가 누락되면 애플리케이션이 Fail-Fast(`IllegalStateException`)로 기동을 차단합니다.
 
