@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * 약이음(yakieum) 전체 도메인의 표준 에러 코드 카탈로그.
- * API_SPEC.md 1.3절에 정의된 35개 표준 에러 코드를 관리한다.
+ * API_SPEC.md 1.3절에 정의된 39개 표준 에러 코드를 관리한다.
  */
 @Getter
 @RequiredArgsConstructor
@@ -30,6 +30,26 @@ public enum ErrorCode {
 			HttpStatus.BAD_REQUEST,
 			"AUTH_PASSWORD_RESET_TOKEN_INVALID",
 			"비밀번호 재설정 토큰이 유효하지 않거나 만료되었습니다."
+	),
+	AUTH_EMAIL_VERIFICATION_INVALID(
+			HttpStatus.BAD_REQUEST,
+			"AUTH_EMAIL_VERIFICATION_INVALID",
+			"이메일 인증코드 또는 인증 토큰이 유효하지 않거나 만료되었습니다."
+	),
+	AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED(
+			HttpStatus.BAD_REQUEST,
+			"AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED",
+			"이메일 인증코드 입력 허용 횟수(5회)를 초과했습니다. 인증코드를 다시 요청해 주세요."
+	),
+	AUTH_EMAIL_VERIFICATION_COOLDOWN(
+			HttpStatus.TOO_MANY_REQUESTS,
+			"AUTH_EMAIL_VERIFICATION_COOLDOWN",
+			"인증코드 재발송 대기 시간 중이거나 일일 발송 한도를 초과했습니다. 잠시 후 다시 시도해 주세요."
+	),
+	AUTH_EMAIL_SEND_FAILED(
+			HttpStatus.BAD_GATEWAY,
+			"AUTH_EMAIL_SEND_FAILED",
+			"인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요."
 	),
 
 	// 프로필/공유 (Profile & Share)

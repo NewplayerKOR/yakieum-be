@@ -323,9 +323,9 @@ GCP Cloud Scheduler는 결제 계정당 **월 3개 Job까지 영구 무료**입�
 
 ---
 
-## Step 12. 비밀번호 재설정 운영 SMTP 구성 (Resend + Cloudflare DNS, Brevo/Gmail 호환)
+## Step 12. 비밀번호 재설정·회원가입 이메일 인증(OTP) 운영 SMTP 구성 (Resend + Cloudflare DNS, Brevo/Gmail 호환)
 
-운영 환경에서 `POST /api/v1/auth/password-reset/request` 호출 시 실제 이메일(UTF-8 HTML + Plain-Text 멀티파트, 표시명 `약이음 <no-reply@ttagyulab.com>`)을 발송하려면 트랜잭션 SMTP 제공자를 연결합니다. `yakieum-back`은 표준 `spring.mail.*` 프로퍼티만 사용하므로 **Resend(권장)** 외에도 **Brevo** 또는 **Gmail 앱 비밀번호**로 환경변수만 교체해 즉시 전환할 수 있습니다.
+운영 환경에서 `POST /api/v1/auth/password-reset/request` 및 **Phase 20 회원가입 사전 6자리 이메일 인증코드 발송(`POST /api/v1/auth/signup/email-verification/request`)** 호출 시 실제 이메일(UTF-8 HTML + Plain-Text 멀티파트, 표시명 `약이음 <no-reply@ttagyulab.com>`)을 발송하려면 트랜잭션 SMTP 제공자를 연결합니다. `yakieum-back`은 표준 `spring.mail.*` 프로퍼티만 사용하므로 **Resend(권장)** 외에도 **Brevo** 또는 **Gmail 앱 비밀번호**로 환경변수만 교체해 즉시 전환할 수 있으며, 회원가입 이메일 인증은 별도 SMTP 시크릿을 중복 등록하지 않아도 기존 `PASSWORD_RESET_MAIL_*`·`SPRING_MAIL_*` 설정을 자동 상속해 동작합니다.
 
 ### 12-1. Resend 가입 및 도메인(`ttagyulab.com`) SPF/DKIM 인증 (무료 월 3,000통 · 일 100통)
 1. [https://resend.com](https://resend.com) 접속 후 무료 계정으로 로그인합니다.
@@ -375,8 +375,9 @@ GCP Cloud Scheduler는 결제 계정당 **월 3개 Job까지 영구 무료**입�
    - **한글 발신자 표시명(`ISO-8859-1`) 주의**: Spring Boot의 `PropertiesPropertySourceLoader`는 `/secrets/.env[.properties]`를 `ISO-8859-1`로 디코딩하므로, `/secrets/.env`에 한글(`PASSWORD_RESET_MAIL_FROM_NAME=약이음`)을 직접 기록하면 발신자명이 깨집니다. 기본값 `"약이음"`을 사용할 때는 해당 키를 **생략**(`application.yaml`의 UTF-8 기본값 자동 적용)하고, 별도 한글 표시명을 지정할 때는 `\uXXXX` 유니코드 이스케이프(예: `\uC57D\uC774\uC74C`)를 사용하세요.
    - `application.yaml`은 `management.health.mail.enabled=false`를 기본값으로 유지하므로 SMTP 일시 지연 시에도 `/actuator/health` Liveness/Readiness가 불필요하게 `DOWN`으로 뒤집히지 않습니다.
    - `PASSWORD_RESET_MAIL_ENABLED=true` 기동 시 `SPRING_MAIL_HOST` 또는 발신 주소가 누락되면 애플리케이션이 Fail-Fast(`IllegalStateException`)로 기동을 차단합니다.
+   - **회원가입 이메일 인증(Phase 20) 자동 연동**: `prod` 프로파일에서는 `SIGNUP_EMAIL_VERIFICATION_REQUIRED=true`가 기본 활성화되며, `EMAIL_VERIFICATION_MAIL_ENABLED`·`EMAIL_VERIFICATION_MAIL_FROM`·`EMAIL_VERIFICATION_MAIL_FROM_NAME`을 생략하면 상단 `PASSWORD_RESET_MAIL_*` 값을 자동 상속합니다(별도 발신 주소나 표시명을 분리할 때만 선택 오버라이드하며, 한글 표시명은 동일하게 `\uXXXX` 이스케이프 사용).
 
-### 12-4. 운영 비밀번호 재설정 E2E 실발송 검증
+### 12-4. 운영 비밀번호 재설정 및 회원가입 이메일 인증(OTP) E2E 실발송 검증
 1. `https://yakieum.ttagyulab.com`에 가입된 `LOCAL` 테스트 계정으로 재설정 메일을 요청합니다:
    ```powershell
    curl.exe -i -X POST "https://yakieum-api.ttagyulab.com/api/v1/auth/password-reset/request" `
@@ -385,6 +386,23 @@ GCP Cloud Scheduler는 결제 계정당 **월 3개 Job까지 영구 무료**입�
    ```
 2. `200 OK` 응답 및 실제 수신함(스팸함 포함)에서 발신자 `약이음 <no-reply@ttagyulab.com>`, 제목 `[약이음] 비밀번호 재설정 안내`, HTML 버튼 링크(`https://yakieum.ttagyulab.com/reset-password?token=...`) 도착을 확인합니다.
 3. 메일 링크를 클릭해 새 비밀번호를 확정한 뒤, 동일 토큰 재사용 시 `400 AUTH_PASSWORD_RESET_TOKEN_INVALID`가 반환되고 기존 세션이 즉시 무효화되는지 확인합니다.
+4. **회원가입 6자리 이메일 인증(OTP) E2E 확인**:
+   ```powershell
+   # 1) 미가입 테스트 이메일로 6자리 인증코드 발송 (기가입 이메일이면 409 USER_EMAIL_DUPLICATED 즉시 반환)
+   curl.exe -i -X POST "https://yakieum-api.ttagyulab.com/api/v1/auth/signup/email-verification/request" `
+     -H "Content-Type: application/json" `
+     -d '{"email":"<신규_테스트_이메일>"}'
+
+   # 2) 수신 메일([약이음] 회원가입 이메일 인증코드 안내)의 6자리 코드 확인 -> 1회용 verificationToken(TTL 15분) 발급
+   curl.exe -i -X POST "https://yakieum-api.ttagyulab.com/api/v1/auth/signup/email-verification/confirm" `
+     -H "Content-Type: application/json" `
+     -d '{"email":"<신규_테스트_이메일>","code":"<수신한_6자리_코드>"}'
+
+   # 3) 발급받은 verificationToken으로 회원가입 확정 (미전달·만료·재사용·타 이메일 불일치 시 400 AUTH_EMAIL_VERIFICATION_INVALID)
+   curl.exe -i -X POST "https://yakieum-api.ttagyulab.com/api/v1/auth/signup" `
+     -H "Content-Type: application/json" `
+     -d '{"email":"<신규_테스트_이메일>","password":"Password123!","name":"테스터","emailVerificationToken":"<발급된_verificationToken>"}'
+   ```
 
 ---
 

@@ -15,12 +15,14 @@ import com.yakieum.domain.profile.entity.RelationshipType;
 import com.yakieum.domain.profile.repository.ProfileRepository;
 import com.yakieum.domain.user.client.OAuth2Client;
 import com.yakieum.domain.user.client.OAuth2UserProfile;
+import com.yakieum.domain.user.config.SignupEmailVerificationProperties;
 import com.yakieum.domain.user.dto.LoginRequest;
 import com.yakieum.domain.user.dto.OAuth2LoginRequest;
 import com.yakieum.domain.user.dto.SignupRequest;
 import com.yakieum.domain.user.entity.AuthProvider;
 import com.yakieum.domain.user.entity.User;
 import com.yakieum.domain.user.repository.RefreshTokenRepository;
+import com.yakieum.domain.user.repository.SignupEmailVerificationRepository;
 import com.yakieum.domain.user.repository.UserRepository;
 import com.yakieum.domain.user.service.AuthService.AuthResult;
 import com.yakieum.domain.user.service.AuthService.OAuth2AuthResult;
@@ -71,9 +73,13 @@ class AuthServiceTest {
 	@Mock
 	private OAuth2Client googleOAuth2Client;
 
+	@Mock
+	private SignupEmailVerificationRepository signupEmailVerificationRepository;
+
 	private PasswordEncoder passwordEncoder;
 	private JwtTokenProvider jwtTokenProvider;
 	private JwtProperties jwtProperties;
+	private SignupEmailVerificationProperties emailVerificationProperties;
 	private AuthService authService;
 
 	@BeforeEach
@@ -81,6 +87,9 @@ class AuthServiceTest {
 		this.passwordEncoder = new BCryptPasswordEncoder();
 		this.jwtProperties = new JwtProperties(TEST_SECRET, 3_600_000L, 1_209_600_000L, false);
 		this.jwtTokenProvider = new JwtTokenProvider(jwtProperties);
+		this.emailVerificationProperties = new SignupEmailVerificationProperties(
+				false, false, 300L, 900L, 60L, 5, 10, "no-reply@yakieum.com", "약이음"
+		);
 
 		lenient().when(kakaoOAuth2Client.provider()).thenReturn(AuthProvider.KAKAO);
 		lenient().when(googleOAuth2Client.provider()).thenReturn(AuthProvider.GOOGLE);
@@ -93,7 +102,9 @@ class AuthServiceTest {
 				passwordEncoder,
 				jwtTokenProvider,
 				jwtProperties,
-				List.of(kakaoOAuth2Client, googleOAuth2Client)
+				List.of(kakaoOAuth2Client, googleOAuth2Client),
+				emailVerificationProperties,
+				signupEmailVerificationRepository
 		);
 	}
 
@@ -105,7 +116,8 @@ class AuthServiceTest {
 				"Password123!",
 				"홍길동",
 				LocalDate.of(1990, 5, 15),
-				Gender.MALE
+				Gender.MALE,
+				null
 		);
 
 		when(userRepository.existsByEmail("user@yakieum.com")).thenReturn(false);
@@ -155,6 +167,7 @@ class AuthServiceTest {
 				"Password123!",
 				"홍길동",
 				null,
+				null,
 				null
 		);
 		when(userRepository.existsByEmail("duplicate@yakieum.com")).thenReturn(true);
@@ -165,6 +178,73 @@ class AuthServiceTest {
 				.isEqualTo(ErrorCode.USER_EMAIL_DUPLICATED);
 
 		verify(userRepository, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("이메일 인증 필수(required=true) 시 토큰 누락·불일치·만료는 AUTH_EMAIL_VERIFICATION_INVALID(400)를 반환하고 유효 토큰은 GETDEL 소비한다")
+	void signupEnforcesEmailVerificationTokenWhenRequired() {
+		SignupEmailVerificationProperties requiredProps = new SignupEmailVerificationProperties(
+				true, true, 300L, 900L, 60L, 5, 10, "no-reply@yakieum.com", "약이음"
+		);
+		AuthService requiredAuthService = new AuthService(
+				userRepository,
+				profileRepository,
+				refreshTokenRepository,
+				tokenRevocationService,
+				passwordEncoder,
+				jwtTokenProvider,
+				jwtProperties,
+				List.of(kakaoOAuth2Client, googleOAuth2Client),
+				requiredProps,
+				signupEmailVerificationRepository
+		);
+
+		// 1. 토큰 누락 -> 400 AUTH_EMAIL_VERIFICATION_INVALID
+		SignupRequest missingTokenReq = new SignupRequest("a@yakieum.com", "Password123!", "홍길동", null, null, null);
+		assertThatThrownBy(() -> requiredAuthService.signup(missingTokenReq))
+				.isInstanceOf(BusinessException.class)
+				.extracting(ex -> ((BusinessException) ex).getErrorCode())
+				.isEqualTo(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID);
+
+		// 2. 타 이메일 토큰 위조 -> 400 AUTH_EMAIL_VERIFICATION_INVALID (토큰 미소비)
+		when(signupEmailVerificationRepository.findVerifiedEmail("tok-alice")).thenReturn(Optional.of("alice@yakieum.com"));
+		SignupRequest forgedReq = new SignupRequest("bob@yakieum.com", "Password123!", "밥", null, null, "tok-alice");
+		assertThatThrownBy(() -> requiredAuthService.signup(forgedReq))
+				.isInstanceOf(BusinessException.class)
+				.extracting(ex -> ((BusinessException) ex).getErrorCode())
+				.isEqualTo(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID);
+		verify(signupEmailVerificationRepository, never()).consumeVerifiedEmail("tok-alice");
+
+		// 3. 유효 토큰 -> 원자적 소비 후 가입 성공
+		when(userRepository.existsByEmail("alice@yakieum.com")).thenReturn(false);
+		when(signupEmailVerificationRepository.consumeVerifiedEmail("tok-alice")).thenReturn(Optional.of("alice@yakieum.com"));
+		when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+			User saved = inv.getArgument(0);
+			ReflectionTestUtils.setField(saved, "id", 50L);
+			return saved;
+		});
+		when(profileRepository.save(any(Profile.class))).thenAnswer(inv -> {
+			Profile saved = inv.getArgument(0);
+			ReflectionTestUtils.setField(saved, "id", 60L);
+			return saved;
+		});
+
+		SignupRequest validReq = new SignupRequest("alice@yakieum.com", "Password123!", "앨리스", null, null, "tok-alice");
+		AuthResult result = requiredAuthService.signup(validReq);
+		assertThat(result.response().email()).isEqualTo("alice@yakieum.com");
+		verify(signupEmailVerificationRepository).consumeVerifiedEmail("tok-alice");
+	}
+
+	@Test
+	@DisplayName("required=false 환경에서도 emailVerificationToken이 전달되면 유효성을 검증한다")
+	void signupValidatesProvidedTokenEvenWhenOptional() {
+		when(signupEmailVerificationRepository.findVerifiedEmail("invalid-tok")).thenReturn(Optional.empty());
+
+		SignupRequest request = new SignupRequest("opt@yakieum.com", "Password123!", "옵션", null, null, "invalid-tok");
+		assertThatThrownBy(() -> authService.signup(request))
+				.isInstanceOf(BusinessException.class)
+				.extracting(ex -> ((BusinessException) ex).getErrorCode())
+				.isEqualTo(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID);
 	}
 
 	@Test

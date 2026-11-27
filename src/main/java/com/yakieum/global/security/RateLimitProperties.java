@@ -19,7 +19,11 @@ public record RateLimitProperties(
 		int notificationTestMaxRequests,
 		long notificationTestWindowSeconds,
 		int profileImageMaxRequests,
-		long profileImageWindowSeconds
+		long profileImageWindowSeconds,
+		int emailVerificationRequestMaxRequests,
+		long emailVerificationRequestWindowSeconds,
+		int emailVerificationConfirmMaxRequests,
+		long emailVerificationConfirmWindowSeconds
 ) {
 
 	public boolean isEnabled() {
@@ -72,5 +76,21 @@ public record RateLimitProperties(
 
 	public long resolvedProfileImageWindowSeconds() {
 		return profileImageWindowSeconds > 0 ? profileImageWindowSeconds : 60L;
+	}
+
+	public int resolvedEmailVerificationRequestMaxRequests() {
+		return emailVerificationRequestMaxRequests > 0 ? emailVerificationRequestMaxRequests : 5;
+	}
+
+	public long resolvedEmailVerificationRequestWindowSeconds() {
+		return emailVerificationRequestWindowSeconds > 0 ? emailVerificationRequestWindowSeconds : 60L;
+	}
+
+	public int resolvedEmailVerificationConfirmMaxRequests() {
+		return emailVerificationConfirmMaxRequests > 0 ? emailVerificationConfirmMaxRequests : 10;
+	}
+
+	public long resolvedEmailVerificationConfirmWindowSeconds() {
+		return emailVerificationConfirmWindowSeconds > 0 ? emailVerificationConfirmWindowSeconds : 60L;
 	}
 }

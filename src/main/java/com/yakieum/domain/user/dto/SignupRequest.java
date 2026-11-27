@@ -25,6 +25,9 @@ public record SignupRequest(
 
 		LocalDate birthDate,
 
-		Gender gender
+		Gender gender,
+
+		@Size(max = 128, message = "이메일 인증 토큰 형식이 올바르지 않습니다.")
+		String emailVerificationToken
 ) {
 }
