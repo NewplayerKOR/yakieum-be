@@ -109,15 +109,15 @@ public class PillIdentificationService {
 		}
 
 		if (isLocalCatalogMode()) {
-			if (itemRepository.count() > 0) {
-				PageResponse<PillIdentifyItemResponse> localResult = searchLocalCatalog(
-						normalizedShape,
-						normalizedColor,
-						normalizedPrintFront,
-						normalizedPrintBack,
-						page,
-						size
-				);
+			PageResponse<PillIdentifyItemResponse> localResult = searchLocalCatalog(
+					normalizedShape,
+					normalizedColor,
+					normalizedPrintFront,
+					normalizedPrintBack,
+					page,
+					size
+			);
+			if (localResult.totalElements() > 0 || itemRepository.existsAnyItem()) {
 				cacheService.writeCache(cacheKey, localResult);
 				return localResult;
 			}

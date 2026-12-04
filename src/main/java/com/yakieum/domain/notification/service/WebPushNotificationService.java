@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -107,6 +108,8 @@ public class WebPushNotificationService {
 	/**
 	 * 여러 회원의 알림 수신 설정(pushEnabled, 유형별 토글, 방해 금지 시간)을 평가해
 	 * 인앱 알림 이력을 적재하고, 비방해금지 시간대 대상의 활성 구독 단말에 Virtual Threads로 비동기 발송한다.
+	 * DB 조회·이력 적재까지 모두 notificationExecutor(Virtual Thread) 내부에서 실행해
+	 * 호출 스레드의 외부 트랜잭션 커넥션과 중첩 점유되지 않도록 분리한다.
 	 */
 	public CompletableFuture<List<PushSendResult>> sendToUsersAsync(
 			Collection<Long> userIds,
@@ -124,6 +127,18 @@ public class WebPushNotificationService {
 			return CompletableFuture.completedFuture(List.of());
 		}
 
+		OffsetDateTime effectiveTime = referenceTime != null ? referenceTime : OffsetDateTime.now(notificationClock);
+		return CompletableFuture.supplyAsync(
+				() -> executeDispatch(distinctUserIds, payload, effectiveTime),
+				notificationExecutor
+		).thenCompose(Function.identity());
+	}
+
+	private CompletableFuture<List<PushSendResult>> executeDispatch(
+			LinkedHashSet<Long> distinctUserIds,
+			WebPushPayload payload,
+			OffsetDateTime effectiveTime
+	) {
 		List<User> recipients = userRepository.findAllById(distinctUserIds);
 		if (recipients.isEmpty()) {
 			return CompletableFuture.completedFuture(List.of());
@@ -146,7 +161,6 @@ public class WebPushNotificationService {
 			notificationHistoryService.recordNotifications(eligibleRecipients, notificationType, payload);
 		}
 
-		OffsetDateTime effectiveTime = referenceTime != null ? referenceTime : OffsetDateTime.now(notificationClock);
 		List<Long> pushTargetUserIds = eligibleRecipients.stream()
 				.filter(user -> !user.isInQuietHours(effectiveTime))
 				.map(User::getId)

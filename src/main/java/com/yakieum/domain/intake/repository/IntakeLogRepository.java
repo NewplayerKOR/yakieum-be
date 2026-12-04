@@ -2,6 +2,7 @@ package com.yakieum.domain.intake.repository;
 
 import com.yakieum.domain.intake.entity.IntakeLog;
 import com.yakieum.domain.intake.entity.IntakeStatus;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -55,6 +57,31 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 			WHERE l.checkedByUser.id = :userId
 			""")
 	int clearCheckedByUserId(@Param("userId") Long userId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			WHERE l.id = :logId
+			  AND l.profile.id = :profileId
+			""")
+	Optional<IntakeLog> findByIdAndProfileIdForUpdate(
+			@Param("logId") Long logId,
+			@Param("profileId") Long profileId
+	);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			SELECT l
+			FROM IntakeLog l
+			WHERE l.id IN :logIds
+			  AND l.profile.id = :profileId
+			ORDER BY l.id ASC
+			""")
+	List<IntakeLog> findAllByIdInAndProfileIdOrderByIdAscForUpdate(
+			@Param("logIds") Collection<Long> logIds,
+			@Param("profileId") Long profileId
+	);
 
 	@Query("""
 			SELECT l
@@ -180,6 +207,7 @@ public interface IntakeLogRepository extends JpaRepository<IntakeLog, Long>, Jpa
 			@Param("statuses") Collection<IntakeStatus> statuses,
 			@Param("thresholdTime") OffsetDateTime thresholdTime
 	);
+
 	@Query("""
 			SELECT l
 			FROM IntakeLog l

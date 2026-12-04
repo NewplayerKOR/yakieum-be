@@ -202,4 +202,34 @@ class MfdsEasyDrugClientTest {
 		assertThat(MfdsEasyDrugClient.normalizeServiceKey("plainKey123"))
 				.isEqualTo("plainKey123");
 	}
+
+	@Test
+	@DisplayName("Base64 특수문자(+, /, =)가 포함된 Encoding/Decoding serviceKey 입력 모두 정확히 1회 퍼센트 인코딩해 전송한다")
+	void encodesBase64ServiceKeyExactlyOnce() {
+		String emptyJson = """
+				{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."},"body":{"totalCount":0,"items":[]}}
+				""";
+		for (String rawKey : new String[]{"abc+def/ghi==", "abc%2Bdef%2Fghi%3D%3D"}) {
+			MfdsEasyDrugProperties props = new MfdsEasyDrugProperties(
+					"https://apis.data.go.kr/1471000/DrbEasyDrugInfoService",
+					rawKey,
+					3000,
+					5000,
+					168
+			);
+			RestClient.Builder builder = RestClient.builder();
+			MockRestServiceServer mockServer = MockRestServiceServer.bindTo(builder).build();
+			MfdsEasyDrugClient client = new MfdsEasyDrugClient(props, builder);
+
+			mockServer.expect(requestTo(Matchers.allOf(
+							Matchers.containsString("serviceKey=abc%2Bdef%2Fghi%3D%3D"),
+							Matchers.not(Matchers.containsString("%252B"))
+					)))
+					.andExpect(method(HttpMethod.GET))
+					.andRespond(withSuccess(emptyJson, MediaType.APPLICATION_JSON));
+
+			client.findByItemSeq("202106092");
+			mockServer.verify();
+		}
+	}
 }

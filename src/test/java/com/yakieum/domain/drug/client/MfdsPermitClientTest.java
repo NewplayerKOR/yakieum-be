@@ -189,4 +189,34 @@ class MfdsPermitClientTest {
 				.extracting("errorCode")
 				.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 	}
+
+	@Test
+	@DisplayName("Base64 특수문자(+, /, =)가 포함된 Encoding/Decoding serviceKey 입력 모두 정확히 1회 퍼센트 인코딩해 전송한다")
+	void encodesBase64ServiceKeyExactlyOnce() {
+		String emptyJson = """
+				{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."},"body":{"totalCount":0,"items":[]}}
+				""";
+		for (String rawKey : new String[]{"abc+def/ghi==", "abc%2Bdef%2Fghi%3D%3D"}) {
+			MfdsPermitProperties props = new MfdsPermitProperties(
+					"https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08",
+					rawKey,
+					3000,
+					5000,
+					168
+			);
+			RestClient.Builder builder = RestClient.builder();
+			MockRestServiceServer mockServer = MockRestServiceServer.bindTo(builder).build();
+			MfdsPermitClient client = new MfdsPermitClient(props, builder);
+
+			mockServer.expect(requestTo(Matchers.allOf(
+							Matchers.containsString("serviceKey=abc%2Bdef%2Fghi%3D%3D"),
+							Matchers.not(Matchers.containsString("%252B"))
+					)))
+					.andExpect(method(HttpMethod.GET))
+					.andRespond(withSuccess(emptyJson, MediaType.APPLICATION_JSON));
+
+			client.searchPermitList(null, "200808876", 1, 10);
+			mockServer.verify();
+		}
+	}
 }

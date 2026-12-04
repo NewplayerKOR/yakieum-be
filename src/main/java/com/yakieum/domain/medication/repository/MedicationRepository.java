@@ -1,10 +1,12 @@
 package com.yakieum.domain.medication.repository;
 
 import com.yakieum.domain.medication.entity.Medication;
+import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -16,6 +18,23 @@ public interface MedicationRepository extends JpaRepository<Medication, Long> {
 	long countByProfileIdAndActiveTrue(Long profileId);
 
 	void deleteByProfileId(Long profileId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			SELECT m
+			FROM Medication m
+			WHERE m.id = :medicationId
+			""")
+	Optional<Medication> findByIdForUpdate(@Param("medicationId") Long medicationId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			SELECT m
+			FROM Medication m
+			WHERE m.id IN :medicationIds
+			ORDER BY m.id ASC
+			""")
+	List<Medication> findAllByIdInOrderByIdAscForUpdate(@Param("medicationIds") Collection<Long> medicationIds);
 
 	@Query("""
 			SELECT m

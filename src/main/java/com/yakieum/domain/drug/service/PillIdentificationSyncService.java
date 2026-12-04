@@ -121,7 +121,7 @@ public class PillIdentificationSyncService {
 		if (!isSyncActive() || syncing.get()) {
 			return false;
 		}
-		if (itemRepository.count() > 0) {
+		if (itemRepository.existsAnyItem()) {
 			return false;
 		}
 		Thread.ofVirtual()

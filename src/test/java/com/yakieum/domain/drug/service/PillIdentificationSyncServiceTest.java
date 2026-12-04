@@ -173,6 +173,28 @@ class PillIdentificationSyncServiceTest {
 		assertThat(result.upsertedCount()).isEqualTo(4);
 	}
 
+	@Test
+	@DisplayName("triggerAsyncSyncIfEmpty는 count() 대신 existsAnyItem()을 사용해 이미 적재된 카탈로그의 동기화를 건너뛴다")
+	void triggerAsyncSyncIfEmptySkipsUsingExistsAnyItemWhenPopulated() {
+		MfdsPillIdentificationClient client = mock(MfdsPillIdentificationClient.class);
+		PillIdentificationBatchRepository batchRepo = mock(PillIdentificationBatchRepository.class);
+		PillIdentificationItemRepository itemRepo = mock(PillIdentificationItemRepository.class);
+		when(itemRepo.existsAnyItem()).thenReturn(true);
+
+		PillIdentificationSyncService syncService = new PillIdentificationSyncService(
+				client,
+				batchRepo,
+				itemRepo,
+				enabledProperties,
+				null
+		);
+
+		assertThat(syncService.triggerAsyncSyncIfEmpty()).isFalse();
+		verify(itemRepo).existsAnyItem();
+		verify(itemRepo, never()).count();
+		verify(client, never()).fetchPage(anyInt(), anyInt());
+	}
+
 	private static PillIdentifyItemResponse sample(String seq) {
 		return new PillIdentifyItemResponse(
 				seq,

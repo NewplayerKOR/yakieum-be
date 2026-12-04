@@ -205,4 +205,14 @@ class MfdsResponseSupportTest {
 			server.stop(0);
 		}
 	}
+
+	@Test
+	@DisplayName("normalizeServiceKey는 Encoding/Decoding/혼합 키에서 리터럴 '+'를 공백으로 손상하지 않고 일관되게 정규화한다")
+	void normalizeServiceKeyPreservesPlusAndDecodesPercentSequences() {
+		assertThat(MfdsResponseSupport.normalizeServiceKey("abc%2Bdef%2Fghi%3D%3D")).isEqualTo("abc+def/ghi==");
+		assertThat(MfdsResponseSupport.normalizeServiceKey("abc+def/ghi==")).isEqualTo("abc+def/ghi==");
+		assertThat(MfdsResponseSupport.normalizeServiceKey("abc+def%2Fghi%3D%3D")).isEqualTo("abc+def/ghi==");
+		assertThat(MfdsResponseSupport.normalizeServiceKey("  plainKey123  ")).isEqualTo("plainKey123");
+		assertThat(MfdsResponseSupport.normalizeServiceKey(null)).isEmpty();
+	}
 }

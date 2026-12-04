@@ -2,7 +2,6 @@ package com.yakieum.domain.drug.client;
 
 import com.yakieum.global.error.BusinessException;
 import com.yakieum.global.error.ErrorCode;
-import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -10,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriUtils;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,6 +29,7 @@ public final class MfdsResponseSupport {
 
 	/**
 	 * Encoding/Decoding 인증키 어느 형태를 입력하더라도 이중 인코딩을 방지하기 위해 디코딩 정규화한다.
+	 * URLDecoder와 달리 UriUtils.decode를 사용해 리터럴 '+'가 공백으로 변조되지 않도록 보호한다.
 	 */
 	public static String normalizeServiceKey(String rawServiceKey) {
 		if (rawServiceKey == null) {
@@ -37,7 +38,7 @@ public final class MfdsResponseSupport {
 		String trimmed = rawServiceKey.trim();
 		if (trimmed.contains("%")) {
 			try {
-				return URLDecoder.decode(trimmed, StandardCharsets.UTF_8);
+				return UriUtils.decode(trimmed, StandardCharsets.UTF_8);
 			} catch (IllegalArgumentException ignored) {
 				return trimmed;
 			}

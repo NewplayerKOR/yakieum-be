@@ -12,7 +12,10 @@ import com.yakieum.domain.intake.entity.IntakeLog;
 import com.yakieum.domain.intake.entity.IntakeStatus;
 import com.yakieum.domain.intake.repository.IntakeLogRepository;
 import com.yakieum.domain.medication.entity.AdministrationRoute;
+import com.yakieum.domain.medication.entity.Medication;
+import com.yakieum.domain.medication.repository.MedicationRepository;
 import com.yakieum.domain.notification.dto.WebPushPayload;
+import com.yakieum.domain.notification.event.AwaitWebPushDispatch;
 import com.yakieum.domain.notification.event.SchedulerDueCacheInvalidationEvent;
 import com.yakieum.domain.notification.event.WebPushDispatchEvent;
 import com.yakieum.domain.profile.entity.Profile;
@@ -39,10 +42,12 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.proxy.HibernateProxy;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,6 +69,7 @@ public class IntakeLogService {
 
 	private final IntakeLogRepository intakeLogRepository;
 	private final IntakeScheduleRepository intakeScheduleRepository;
+	private final MedicationRepository medicationRepository;
 	private final UserRepository userRepository;
 	private final ProfileShareRepository profileShareRepository;
 	private final ProfileAccessValidator profileAccessValidator;
@@ -97,8 +103,10 @@ public class IntakeLogService {
 
 	/**
 	 * 복약 상태를 체크(TAKEN, SKIPPED)하거나 체크 취소(PENDING 롤백)하고 잔여 수량을 차감·복원한다 (PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status).
+	 * 동시 요청 중복 전이와 잔여 수량 Lost Update를 방지하기 위해 IntakeLog → Medication 순으로 비관적 잠금(PESSIMISTIC_WRITE)을 획득한다.
 	 * TAKEN으로 신규 전이된 경우 체크 본인을 제외한 수신 동의 보호자·소유자에게 CAREGIVER_TAKEN_ALERT를 비동기 발송한다.
 	 */
+	@AwaitWebPushDispatch
 	@Transactional
 	public IntakeStatusUpdateResponse updateIntakeStatus(
 			Long userId,
@@ -110,7 +118,7 @@ public class IntakeLogService {
 		User checker = userRepository.findById(userId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
-		IntakeLog log = findIntakeLogOrThrow(logId, profileId);
+		IntakeLog log = findIntakeLogForUpdateOrThrow(logId, profileId);
 		IntakeStatus previousStatus = log.getStatus();
 		IntakeStatus targetStatus = request.status();
 
@@ -121,8 +129,17 @@ public class IntakeLogService {
 			throw new BusinessException(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION);
 		}
 
+		Medication medication = lockMedicationIfQuantityChanges(log, previousStatus, targetStatus);
 		String normalizedNote = normalizeNote(request.note());
-		applyStatusTransition(log, previousStatus, targetStatus, checker, request.actualTakenAt(), normalizedNote);
+		applyStatusTransition(
+				log,
+				medication,
+				previousStatus,
+				targetStatus,
+				checker,
+				request.actualTakenAt(),
+				normalizedNote
+		);
 
 		if (targetStatus == IntakeStatus.TAKEN) {
 			Profile effectiveProfile = accessContext != null && accessContext.profile() != null
@@ -137,8 +154,11 @@ public class IntakeLogService {
 
 	/**
 	 * 1~30건의 복약 상태를 단일 트랜잭션으로 일괄 변경한다 (PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status).
+	 * 데드락과 Lost Update를 방지하기 위해 IntakeLog를 id 오름차순으로 먼저 잠근 뒤,
+	 * 수량 변동 대상 Medication을 id 오름차순으로 일괄 비관적 잠금(PESSIMISTIC_WRITE)한다.
 	 * 미존재/타 프로필 logId 포함 시 404로 전체 롤백하며, 이미 목표 상태와 동일한 항목은 멱등 건너뜀(alreadyUpdated=true) 처리한다.
 	 */
+	@AwaitWebPushDispatch
 	@Transactional
 	public IntakeBatchStatusUpdateResponse batchUpdateIntakeStatus(
 			Long userId,
@@ -161,13 +181,27 @@ public class IntakeLogService {
 		}
 
 		List<Long> uniqueLogIds = new ArrayList<>(new LinkedHashSet<>(request.logIds()));
-		List<IntakeLog> fetchedLogs = intakeLogRepository.findAllWithDetailsByIdInAndProfileId(uniqueLogIds, profileId);
+		List<Long> sortedLogIds = uniqueLogIds.stream().sorted().toList();
+		List<IntakeLog> fetchedLogs = intakeLogRepository
+				.findAllByIdInAndProfileIdOrderByIdAscForUpdate(sortedLogIds, profileId);
 		Map<Long, IntakeLog> logMap = fetchedLogs.stream()
 				.collect(Collectors.toMap(IntakeLog::getId, Function.identity(), (a, b) -> a));
 
 		if (logMap.size() != uniqueLogIds.size()) {
 			throw new BusinessException(ErrorCode.INTAKE_LOG_NOT_FOUND);
 		}
+
+		List<Long> medicationIdsToLock = fetchedLogs.stream()
+				.filter(log -> log.getStatus() != targetStatus && willMutateQuantity(log.getStatus(), targetStatus))
+				.map(this::extractMedicationId)
+				.filter(Objects::nonNull)
+				.distinct()
+				.sorted()
+				.toList();
+		Map<Long, Medication> lockedMedications = medicationIdsToLock.isEmpty()
+				? Map.of()
+				: medicationRepository.findAllByIdInOrderByIdAscForUpdate(medicationIdsToLock).stream()
+						.collect(Collectors.toMap(Medication::getId, Function.identity(), (a, b) -> a));
 
 		String normalizedNote = normalizeNote(request.note());
 		List<IntakeBatchStatusItemResponse> items = new ArrayList<>(uniqueLogIds.size());
@@ -185,7 +219,16 @@ public class IntakeLogService {
 				continue;
 			}
 
-			applyStatusTransition(log, previousStatus, targetStatus, checker, request.actualTakenAt(), normalizedNote);
+			Medication medication = resolveMedicationForTransition(log, lockedMedications);
+			applyStatusTransition(
+					log,
+					medication,
+					previousStatus,
+					targetStatus,
+					checker,
+					request.actualTakenAt(),
+					normalizedNote
+			);
 			updatedCount++;
 			items.add(IntakeBatchStatusItemResponse.of(log, previousStatus, false));
 
@@ -231,7 +274,7 @@ public class IntakeLogService {
 			);
 		}
 
-		IntakeLog log = findIntakeLogOrThrow(logId, profileId);
+		IntakeLog log = findIntakeLogForUpdateOrThrow(logId, profileId);
 		if (log.getStatus() != IntakeStatus.PENDING && log.getStatus() != IntakeStatus.SNOOZED) {
 			throw new BusinessException(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION);
 		}
@@ -287,6 +330,7 @@ public class IntakeLogService {
 
 	private void applyStatusTransition(
 			IntakeLog log,
+			Medication medication,
 			IntakeStatus previousStatus,
 			IntakeStatus targetStatus,
 			User checker,
@@ -295,23 +339,63 @@ public class IntakeLogService {
 	) {
 		switch (targetStatus) {
 			case TAKEN -> {
-				log.getMedication().deductQuantity();
+				medication.deductQuantity();
 				log.markTaken(checker, actualTakenAt, normalizedNote);
 			}
 			case SKIPPED -> {
 				if (previousStatus == IntakeStatus.TAKEN) {
-					log.getMedication().restoreQuantity();
+					medication.restoreQuantity();
 				}
 				log.markSkipped(checker, normalizedNote);
 			}
 			case PENDING -> {
 				if (previousStatus == IntakeStatus.TAKEN) {
-					log.getMedication().restoreQuantity();
+					medication.restoreQuantity();
 				}
 				log.resetToPending();
 			}
 			default -> throw new BusinessException(ErrorCode.INTAKE_INVALID_STATUS_TRANSITION);
 		}
+	}
+
+	private boolean willMutateQuantity(IntakeStatus previousStatus, IntakeStatus targetStatus) {
+		return targetStatus == IntakeStatus.TAKEN || previousStatus == IntakeStatus.TAKEN;
+	}
+
+	private Medication lockMedicationIfQuantityChanges(
+			IntakeLog log,
+			IntakeStatus previousStatus,
+			IntakeStatus targetStatus
+	) {
+		if (!willMutateQuantity(previousStatus, targetStatus)) {
+			return log.getMedication();
+		}
+		Long medicationId = extractMedicationId(log);
+		if (medicationId == null) {
+			return log.getMedication();
+		}
+		return medicationRepository.findByIdForUpdate(medicationId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.MEDICATION_NOT_FOUND));
+	}
+
+	private Medication resolveMedicationForTransition(IntakeLog log, Map<Long, Medication> lockedMedications) {
+		Long medicationId = extractMedicationId(log);
+		if (medicationId != null && lockedMedications.containsKey(medicationId)) {
+			return lockedMedications.get(medicationId);
+		}
+		return log.getMedication();
+	}
+
+	private Long extractMedicationId(IntakeLog log) {
+		Medication medication = log.getMedication();
+		if (medication == null) {
+			return null;
+		}
+		if (medication instanceof HibernateProxy proxy) {
+			Object identifier = proxy.getHibernateLazyInitializer().getIdentifier();
+			return identifier instanceof Long id ? id : null;
+		}
+		return medication.getId();
 	}
 
 	private void dispatchCaregiverTakenAlert(
@@ -426,8 +510,8 @@ public class IntakeLogService {
 		return (note != null && !note.isBlank()) ? note.trim() : null;
 	}
 
-	private IntakeLog findIntakeLogOrThrow(Long logId, Long profileId) {
-		return intakeLogRepository.findWithDetailsByIdAndProfileId(logId, profileId)
+	private IntakeLog findIntakeLogForUpdateOrThrow(Long logId, Long profileId) {
+		return intakeLogRepository.findByIdAndProfileIdForUpdate(logId, profileId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.INTAKE_LOG_NOT_FOUND));
 	}
 

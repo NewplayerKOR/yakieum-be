@@ -283,6 +283,35 @@ class MfdsDurClientTest {
 				.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 	}
 
+	@Test
+	@DisplayName("Base64 특수문자(+, /, =)가 포함된 Encoding/Decoding serviceKey 입력 모두 정확히 1회 퍼센트 인코딩해 전송한다")
+	void encodesBase64ServiceKeyExactlyOnce() {
+		String emptyJson = """
+				{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."},"body":{"totalCount":0,"items":[]}}
+				""";
+		for (String rawKey : new String[]{"abc+def/ghi==", "abc%2Bdef%2Fghi%3D%3D"}) {
+			MfdsDurProperties props = new MfdsDurProperties(
+					"https://apis.data.go.kr/1471000/DURPrdlstInfoService03",
+					rawKey,
+					2000,
+					3500,
+					168
+			);
+			RestClient.Builder builder = RestClient.builder();
+			MockRestServiceServer mockServer = MockRestServiceServer.bindTo(builder).build();
+			MfdsDurClient client = new MfdsDurClient(props, builder);
+
+			mockServer.expect(requestTo(Matchers.allOf(
+							Matchers.containsString("serviceKey=abc%2Bdef%2Fghi%3D%3D"),
+							Matchers.not(Matchers.containsString("%252B"))
+					)))
+					.andRespond(withSuccess(emptyJson, MediaType.APPLICATION_JSON));
+
+			client.getDurProductInfoList("202106092", null, 1, 10);
+			mockServer.verify();
+		}
+	}
+
 	private static void writeResponse(HttpExchange exchange, int statusCode, String body) throws IOException {
 		byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
 		exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");

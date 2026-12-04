@@ -19,6 +19,7 @@ import com.yakieum.domain.intake.entity.IntakeStatus;
 import com.yakieum.domain.intake.repository.IntakeLogRepository;
 import com.yakieum.domain.medication.entity.DosageUnit;
 import com.yakieum.domain.medication.entity.Medication;
+import com.yakieum.domain.medication.repository.MedicationRepository;
 import com.yakieum.domain.notification.dto.WebPushPayload;
 import com.yakieum.domain.notification.event.WebPushDispatchEvent;
 import com.yakieum.domain.profile.entity.Profile;
@@ -70,6 +71,9 @@ class IntakeLogServiceTest {
 
 	@Mock
 	private IntakeScheduleRepository intakeScheduleRepository;
+
+	@Mock
+	private MedicationRepository medicationRepository;
 
 	@Mock
 	private UserRepository userRepository;
@@ -168,8 +172,9 @@ class IntakeLogServiceTest {
 		when(profileAccessValidator.validateEditorOrAbove(12L, 2L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.CAREGIVER_EDITOR));
 		when(userRepository.findById(2L)).thenReturn(Optional.of(caregiver));
-		when(intakeLogRepository.findWithDetailsByIdAndProfileId(1001L, 12L))
+		when(intakeLogRepository.findByIdAndProfileIdForUpdate(1001L, 12L))
 				.thenReturn(Optional.of(log));
+		when(medicationRepository.findByIdForUpdate(201L)).thenReturn(Optional.of(med));
 
 		OffsetDateTime takenTime = OffsetDateTime.parse("2026-11-09T08:05:12+09:00");
 		IntakeStatusUpdateRequest request = new IntakeStatusUpdateRequest(
@@ -211,8 +216,9 @@ class IntakeLogServiceTest {
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
 		when(userRepository.findById(1L)).thenReturn(Optional.of(owner));
-		when(intakeLogRepository.findWithDetailsByIdAndProfileId(1001L, 12L))
+		when(intakeLogRepository.findByIdAndProfileIdForUpdate(1001L, 12L))
 				.thenReturn(Optional.of(log));
+		when(medicationRepository.findByIdForUpdate(201L)).thenReturn(Optional.of(med));
 
 		IntakeStatusUpdateRequest rollbackRequest = new IntakeStatusUpdateRequest(
 				IntakeStatus.PENDING,
@@ -250,7 +256,7 @@ class IntakeLogServiceTest {
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
 		when(userRepository.findById(1L)).thenReturn(Optional.of(owner));
-		when(intakeLogRepository.findWithDetailsByIdAndProfileId(1001L, 12L))
+		when(intakeLogRepository.findByIdAndProfileIdForUpdate(1001L, 12L))
 				.thenReturn(Optional.of(takenLog));
 
 		assertThatThrownBy(() -> intakeLogService.updateIntakeStatus(
@@ -287,7 +293,7 @@ class IntakeLogServiceTest {
 
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
-		when(intakeLogRepository.findWithDetailsByIdAndProfileId(1002L, 12L))
+		when(intakeLogRepository.findByIdAndProfileIdForUpdate(1002L, 12L))
 				.thenReturn(Optional.of(log));
 
 		// 3번째 Snooze 성공
@@ -346,10 +352,11 @@ class IntakeLogServiceTest {
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
 		when(userRepository.findById(1L)).thenReturn(Optional.of(owner));
-		when(intakeLogRepository.findWithDetailsByIdAndProfileId(1011L, 12L))
+		when(intakeLogRepository.findByIdAndProfileIdForUpdate(1011L, 12L))
 				.thenReturn(Optional.of(missedMorningLog));
-		when(intakeLogRepository.findWithDetailsByIdAndProfileId(1012L, 12L))
+		when(intakeLogRepository.findByIdAndProfileIdForUpdate(1012L, 12L))
 				.thenReturn(Optional.of(missedEveningLog));
+		when(medicationRepository.findByIdForUpdate(201L)).thenReturn(Optional.of(med));
 
 		// 1. 오프라인 중 MISSED 전환된 아침 로그에 대해 오프라인 탭 시각(08:05:12)을 담아 TAKEN 재전송 -> MISSED -> TAKEN 복구 및 수량 1회 차감(10.00 -> 8.00)
 		OffsetDateTime offlineTappedAt = OffsetDateTime.parse("2026-11-15T08:05:12+09:00");
@@ -471,8 +478,10 @@ class IntakeLogServiceTest {
 		when(profileAccessValidator.validateEditorOrAbove(12L, 2L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.CAREGIVER_EDITOR));
 		when(userRepository.findById(2L)).thenReturn(Optional.of(checkerCaregiver));
-		when(intakeLogRepository.findAllWithDetailsByIdInAndProfileId(List.of(1001L, 1002L, 1003L), 12L))
+		when(intakeLogRepository.findAllByIdInAndProfileIdOrderByIdAscForUpdate(List.of(1001L, 1002L, 1003L), 12L))
 				.thenReturn(List.of(pendingLog, alreadyTakenLog, missedLog));
+		when(medicationRepository.findAllByIdInOrderByIdAscForUpdate(List.of(201L, 203L)))
+				.thenReturn(List.of(med1, med3));
 		when(profileShareRepository.findAcceptedAlertTargetsByProfileId(12L))
 				.thenReturn(List.of(checkerShare, otherShare));
 
@@ -553,7 +562,7 @@ class IntakeLogServiceTest {
 		when(profileAccessValidator.validateEditorOrAbove(12L, 1L))
 				.thenReturn(new ProfileAccessContext(profile, ProfileRole.OWNER));
 		when(userRepository.findById(1L)).thenReturn(Optional.of(owner));
-		when(intakeLogRepository.findAllWithDetailsByIdInAndProfileId(List.of(1001L, 9999L), 12L))
+		when(intakeLogRepository.findAllByIdInAndProfileIdOrderByIdAscForUpdate(List.of(1001L, 9999L), 12L))
 				.thenReturn(List.of(existingLog));
 
 		assertThatThrownBy(() -> intakeLogService.batchUpdateIntakeStatus(

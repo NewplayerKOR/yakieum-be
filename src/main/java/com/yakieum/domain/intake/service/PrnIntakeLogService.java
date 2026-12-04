@@ -8,6 +8,7 @@ import com.yakieum.domain.medication.entity.AdministrationRoute;
 import com.yakieum.domain.medication.entity.Medication;
 import com.yakieum.domain.medication.repository.MedicationRepository;
 import com.yakieum.domain.notification.dto.WebPushPayload;
+import com.yakieum.domain.notification.event.AwaitWebPushDispatch;
 import com.yakieum.domain.notification.event.WebPushDispatchEvent;
 import com.yakieum.domain.profile.entity.Profile;
 import com.yakieum.domain.profile.entity.ProfileShare;
@@ -55,6 +56,7 @@ public class PrnIntakeLogService {
 	/**
 	 * 필요시 복용(PRN) 기록을 생성한다 (POST /api/v1/profiles/{profileId}/intake-logs/prn).
 	 */
+	@AwaitWebPushDispatch
 	@Transactional
 	public PrnIntakeLogResponse createPrnIntakeLog(
 			Long userId,

@@ -6,6 +6,8 @@ import com.yakieum.global.common.PageResponse;
 import com.yakieum.global.error.BusinessException;
 import com.yakieum.global.error.ErrorCode;
 import java.net.URI;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -164,35 +166,45 @@ public class MfdsPillIdentificationClient implements PillIdentificationClient {
 			int page,
 			int size
 	) {
+		Map<String, Object> uriVariables = new LinkedHashMap<>();
+		uriVariables.put("serviceKey", MfdsResponseSupport.normalizeServiceKey(properties.serviceKey()));
+
 		UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(resolveEndpointUrl(properties.baseUrl()))
-				.queryParam("serviceKey", MfdsResponseSupport.normalizeServiceKey(properties.serviceKey()))
+				.queryParam("serviceKey", "{serviceKey}")
 				.queryParam("pageNo", page + 1)
 				.queryParam("numOfRows", size)
 				.queryParam("type", RESPONSE_TYPE_JSON);
 
 		if (shape != null && !shape.isBlank()) {
-			builder.queryParam("drug_shape", shape.trim());
+			builder.queryParam("drug_shape", "{drugShape}");
+			uriVariables.put("drugShape", shape.trim());
 		}
 		if (color != null && !color.isBlank()) {
-			builder.queryParam("color_class1", color.trim());
+			builder.queryParam("color_class1", "{colorClass1}");
+			uriVariables.put("colorClass1", color.trim());
 		}
 		if (printFront != null && !printFront.isBlank()) {
-			builder.queryParam("print_front", printFront.trim());
+			builder.queryParam("print_front", "{printFront}");
+			uriVariables.put("printFront", printFront.trim());
 		}
 		if (printBack != null && !printBack.isBlank()) {
-			builder.queryParam("print_back", printBack.trim());
+			builder.queryParam("print_back", "{printBack}");
+			uriVariables.put("printBack", printBack.trim());
 		}
-		return builder.encode().build().toUri();
+		return builder.encode().buildAndExpand(uriVariables).toUri();
 	}
 
 	private URI buildPageUri(int pageNo, int numOfRows) {
 		return UriComponentsBuilder.fromUriString(resolveEndpointUrl(properties.baseUrl()))
-				.queryParam("serviceKey", MfdsResponseSupport.normalizeServiceKey(properties.serviceKey()))
+				.queryParam("serviceKey", "{serviceKey}")
 				.queryParam("pageNo", pageNo)
 				.queryParam("numOfRows", numOfRows)
 				.queryParam("type", RESPONSE_TYPE_JSON)
 				.encode()
-				.build()
+				.buildAndExpand(Map.of(
+						"serviceKey",
+						MfdsResponseSupport.normalizeServiceKey(properties.serviceKey())
+				))
 				.toUri();
 	}
 }

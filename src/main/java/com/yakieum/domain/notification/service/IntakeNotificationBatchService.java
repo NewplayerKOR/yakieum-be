@@ -13,6 +13,7 @@ import com.yakieum.domain.medication.service.MedicationDepletionCalculator;
 import com.yakieum.domain.medication.service.MedicationDepletionCalculator.DepletionEstimate;
 import com.yakieum.domain.notification.dto.WebPushPayload;
 import com.yakieum.domain.notification.entity.NotificationType;
+import com.yakieum.domain.notification.event.AwaitWebPushDispatch;
 import com.yakieum.domain.notification.event.SchedulerDueCacheInvalidationEvent;
 import com.yakieum.domain.notification.event.WebPushDispatchEvent;
 import com.yakieum.domain.profile.entity.Profile;
@@ -189,6 +190,7 @@ public class IntakeNotificationBatchService {
 	/**
 	 * 정시 복약 알림(PENDING) 및 다시 알림(SNOOZED) 도래 대상을 프로필·그룹 단위로 묶어 Web Push를 비동기 발송한다.
 	 */
+	@AwaitWebPushDispatch
 	@Transactional
 	public int processDueReminders(OffsetDateTime now) {
 		int sentCount = 0;
@@ -249,6 +251,7 @@ public class IntakeNotificationBatchService {
 	 * 유예 시간(missedThresholdMinutes)이 경과한 PENDING/SNOOZED 로그를 MISSED로 전환하고
 	 * 수신 동의된 보호자(ProfileShare.receiveMissedAlert=true)에게 동시간대·그룹 단위 케어 알림을 발송한다.
 	 */
+	@AwaitWebPushDispatch
 	@Transactional
 	public int processMissedIntakeLogs(OffsetDateTime now) {
 		List<IntakeLog> candidates = intakeLogRepository.findAllByStatusInAndScheduledDateTimeBefore(
@@ -411,6 +414,7 @@ public class IntakeNotificationBatchService {
 	 * 매일 09:00 KST 소진 임박(daysRemaining <= 3 또는 lowStockWarning == true) 정기 약물을 탐지해
 	 * 소유자 및 ACCEPTED 보호자(receiveLowStockAlert == true)에게 LOW_STOCK_ALERT Web Push + 인앱 알림을 발송한다 (SRS.md 5.12.3절).
 	 */
+	@AwaitWebPushDispatch
 	@Transactional
 	public int processLowStockAlerts(OffsetDateTime now) {
 		List<Medication> candidates = medicationRepository

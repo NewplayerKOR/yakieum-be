@@ -175,4 +175,51 @@ class MfdsPillIdentificationClientTest {
 				.extracting(ex -> ((BusinessException) ex).getErrorCode())
 				.isEqualTo(ErrorCode.DRUG_EXTERNAL_API_ERROR);
 	}
+
+	@Test
+	@DisplayName("TASK-P21-DEV-04: Base64 특수문자(+, /, =)가 포함된 Encoding/Decoding serviceKey 입력 모두 정확히 1회 퍼센트 인코딩한다")
+	void encodesBase64ServiceKeyExactlyOnceForBothEncodedAndDecodedInputs() {
+		String emptyResponseJson = """
+				{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."},"body":{"totalCount":0,"items":[]}}
+				""";
+		String[] rawKeys = {
+				"abc+def/ghi==",
+				"abc%2Bdef%2Fghi%3D%3D"
+		};
+		String expectedEncodedKey = "abc%2Bdef%2Fghi%3D%3D";
+
+		for (String rawKey : rawKeys) {
+			MfdsPillIdentificationProperties properties = new MfdsPillIdentificationProperties(
+					true,
+					"https://apis.data.go.kr/1471000/MdcinGrnIdntfcInfoService03",
+					rawKey,
+					2000,
+					3500,
+					6
+			);
+			RestClient.Builder builder = RestClient.builder();
+			MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+			server.expect(requestTo(
+							"https://apis.data.go.kr/1471000/MdcinGrnIdntfcInfoService03/getMdcinGrnIdntfcInfoList03"
+									+ "?serviceKey=" + expectedEncodedKey
+									+ "&pageNo=1&numOfRows=100&type=json"
+					))
+					.andExpect(method(HttpMethod.GET))
+					.andRespond(withSuccess(emptyResponseJson, MediaType.APPLICATION_JSON));
+
+			server.expect(requestTo(
+							"https://apis.data.go.kr/1471000/MdcinGrnIdntfcInfoService03/getMdcinGrnIdntfcInfoList03"
+									+ "?serviceKey=" + expectedEncodedKey
+									+ "&pageNo=1&numOfRows=20&type=json&print_front=5%2F10%2BA"
+					))
+					.andExpect(method(HttpMethod.GET))
+					.andRespond(withSuccess(emptyResponseJson, MediaType.APPLICATION_JSON));
+
+			MfdsPillIdentificationClient client = new MfdsPillIdentificationClient(properties, builder, jsonMapper);
+			client.fetchPage(1, 100);
+			client.identify(null, null, "5/10+A", null, 0, 20);
+			server.verify();
+		}
+	}
 }

@@ -105,6 +105,28 @@ class WebPushEventListenerTest {
 		verify(notificationService, never()).sendToUsersAsync(any(), any(), any());
 	}
 
+	@Test
+	@DisplayName("트랜잭션 외부 대기 스코프(WebPushDispatchAwaitContext)가 활성화된 경우 리스너는 블로킹하지 않고 Future만 등록 후 즉시 반환한다")
+	void onWebPushDispatchRegistersFutureWithoutBlockingWhenAwaitContextActive() {
+		WebPushNotificationService notificationService = mock(WebPushNotificationService.class);
+		WebPushProperties properties = new WebPushProperties(false, "", "", "mailto:admin@yakieum.com", 3600, 3000L);
+		WebPushEventListener listener = new WebPushEventListener(notificationService, properties);
+
+		WebPushPayload payload = samplePayload();
+		CompletableFuture<List<PushSendResult>> pendingFuture = new CompletableFuture<>();
+		when(notificationService.sendToUsersAsync(eq(List.of(1L)), eq(payload))).thenReturn(pendingFuture);
+
+		WebPushDispatchAwaitContext.open();
+		try {
+			listener.onWebPushDispatch(WebPushDispatchEvent.forUsers(List.of(1L), payload));
+			List<CompletableFuture<List<PushSendResult>>> registered = WebPushDispatchAwaitContext.closeAndDrain();
+			assertThat(registered).containsExactly(pendingFuture);
+			assertThat(pendingFuture.isDone()).isFalse();
+		} finally {
+			WebPushDispatchAwaitContext.closeAndDrain();
+		}
+	}
+
 	private WebPushPayload samplePayload() {
 		return new WebPushPayload(
 				"복약 시간 알림",
