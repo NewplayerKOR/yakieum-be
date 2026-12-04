@@ -21,36 +21,36 @@
 
 ## 2. Backlog (대기 중인 작업)
 
-(현재 대기 중인 작업 없음)
+현재 대기 중인 작업 없음.
 
 ---
 
 ## 3. Recent Completions (최근 완료 요약)
 
-- [x] `TASK-P20-PM-02` Phase 20 최종 검수, 백엔드·프론트엔드 활성 문서 v2.3.0 최종 완료 동기화 및 릴리스 마감 (완료일: 2026-11-27)
-  - 핵심 결과: Phase 20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 완료 산출물(22개 컨트롤러 72개 API·39개 `ErrorCode`·DTO 4종·계약 22항목)을 최종 검수하고, `SRS.md`/`API_SPEC.md` v2.3.0·`README.md`·`FEATURES.md`·`TASKS.md`·`archive/TASKS_PHASE_20.md` 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md` 전체를 v2.3.0 완료 상태로 동기화해 Phase 20을 마감함.
-  - 검증 범위: PM 독립 Gradle 재검증(JUnit `101개 클래스 / 450개 테스트` 100% 통과, Checkstyle 0건, JaCoCo Line `91.39%` / Instruction `92.59%`, `bootJar` `94.73 MB`), 활성 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`, 양방향 `API_SPEC.md`(`DIFF=6`) 100% 일치, `OPEN_BACKLOG=0`/`RECENT=5` 및 `src/` 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_20.md](archive/TASKS_PHASE_20.md)
+- [x] `TASK-P21-QA-02` Phase 21 개선 후 After 정량 재측정, 전체 회귀 검증 및 포트폴리오 벤치마크 리포트(`.md/docs/PERFORMANCE_BENCHMARK.md`)·`README.md` 요약 반영 (완료일: 2026-12-04)
+  - 핵심 결과: Before 원시 결과 15개 파일(`results/`) SHA-256 100% 불변 및 `src/` 무변경 상태에서 `DEV-01`~`DEV-04` After 실측 완료 — ① `DEV-04` 앱 자체 실 식약처 256/256페이지(고유 25,517건, `HTTP 403` 0건) `13.14초` 자동 동기화, ② `DEV-02` `SELECT count(*)` 0회(`Q1` 2→1회·`Q2` 3→2회·0건 시 `LIMIT 1` `0.022ms` 75×, `C=10` 캐시 미스 `p95 50.32→25.47ms` `-49.4%`·RPS `+36.4%`), ③ `DEV-01` `pool=45` 3개 시나리오 5/5라운드 정합성 100%(중복 전이·Lost Update·중복 알림·데드락 0건), ④ `DEV-03` 운영 `pool=5` 10스레드 벽시계 `30,076.52ms → 평균 73.63ms`(408.5×)·`500`/타임아웃/알림 유실 0건 달성 후 `.md/docs/PERFORMANCE_BENCHMARK.md` 최종 확정 및 `README.md` 정량 요약 표 반영.
+  - 검증 범위: 독립 `.\gradlew.bat clean checkstyleMain --rerun checkstyleTest --rerun test --rerun check jacocoTestReport --rerun bootJar --rerun --no-daemon`(**103개 클래스 / 466개 테스트 100% 통과**, Checkstyle `main`/`test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`, `bootJar` `94.74 MB`), 격리 DB `yakieum_bench_p21_after` 삭제(`REMAINING_BENCH_DBS=0`)·Redis `DBSIZE=0`·Before 15파일 SHA-256 불변·문서 UTF-8(No BOM)/`U+FFFD=0`/`CJK=0`/시크릿 미노출 검증 완료.
+  - 원문 링크: [TASKS_PHASE_21.md](archive/TASKS_PHASE_21.md)
 
-- [x] `TASK-P20-QA-01` Phase 20 회원가입 이메일 인증코드(OTP) 선인증 전체 회귀, `prod`(`SIGNUP_EMAIL_VERIFICATION_REQUIRED=true`) 루프백 SMTP 실기동 스모크 검증 및 `FEATURES.md` 현행화 (완료일: 2026-11-27)
-  - 핵심 결과: 독립 Gradle 회귀 재실행 및 Cloud Run 동등 `.properties` 파일 import 격리 환경의 로컬 PostgreSQL 18 + Redis 7 + 루프백 SMTP `prod`(`ddl-auto: validate`, `SIGNUP_EMAIL_VERIFICATION_REQUIRED=true`, `PASSWORD_RESET_MAIL_ENABLED=true`, `EMAIL_VERIFICATION_MAIL_*` 생략 자동 폴백) 실기동 스모크 14개 시나리오(44/44 통과: 미인증 가입 차단 `400`, UTF-8 `약이음 <no-reply@ttagyulab.com>` HTML/Plain 수신, 로그 코드 미노출·수신자 마스킹, 60초 쿨다운 `429`, 5회 오입력 폐기 `400`, 재발송·토큰 발급, 타 이메일 토큰 위조 차단·토큰 보존, 정상 가입 `201`·`GETDEL` 소비, 재사용 차단 `400`, 기가입 `409 USER_EMAIL_DUPLICATED`, SMTP 550 롤백 `502` 및 복구 재발송, `/request` 5/분·`/confirm` 10/분 IP Rate Limit `429`, QA 데이터 잔여 `0`건) 후 `FEATURES.md`를 현행화함.
-  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **101개 클래스 / 450개 테스트 100% 통과**(Phase 20 핵심 9개 클래스 전량 통과), JaCoCo Line `91.41%` / Instruction `92.61%` / Branch `72.25%`, `bootJar`(`94.73 MB`), `prod` 루프백 SMTP 실기동 스모크 44/44 통과, `src/` 무변경 및 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료(외부 Resend 실발송은 운영 배포 후 수락 범위).
-  - 원문 링크: [TASKS_PHASE_20.md](archive/TASKS_PHASE_20.md)
+- [x] `TASK-P21-DEV-04` `MfdsPillIdentificationClient` Base64 `serviceKey` URL 인코딩(`+`/`/`/`=`) 누락 수정 및 타 식약처 클라이언트 점검 (완료일: 2026-12-04)
+  - 핵심 결과: `MfdsResponseSupport.normalizeServiceKey()`를 `UriUtils.decode` 기반으로 전환해 리터럴 `+` 공백 변조를 방지하고, `MfdsPillIdentificationClient`의 `buildIdentifyUri`·`buildPageUri`를 URI 템플릿 변수 확장(`.encode().buildAndExpand(...)`, `Type.URI`)으로 수정해 Encoding/Decoding 키 모두 정확히 1회 RFC 3986 퍼센트 인코딩(`%2B`/`%2F`/`%3D`)되도록 개선하며, 타 식약처 `@HttpExchange` 클라이언트 3종(`Permit`/`EasyDrug`/`DUR`)까지 회귀 테스트를 보강함.
+  - 검증 범위: `.\gradlew.bat clean check jacocoTestReport bootJar` — JUnit **103개 클래스 / 466개 테스트 100% 통과**, Checkstyle `main`/`test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`, `bootJar`(`94.74 MB`), 변경 파일 UTF-8(No BOM)·`U+FFFD=0`·`CJK=0` 확인(실 `apis.data.go.kr` 기동 동기화 확인은 `TASK-P21-QA-02` 인계).
+  - 원문 링크: [TASKS_PHASE_21.md](archive/TASKS_PHASE_21.md)
 
-- [x] `TASK-P20-DEV-01` 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증, Redis 저장소, `Smtp`/`Mock` 발송기, `AuthService` 1회용 토큰 검증 및 Rate Limit 구현 (완료일: 2026-11-27)
-  - 핵심 결과: `ErrorCode` 4종(총 39개), `SignupEmailVerificationProperties`(기존 `PASSWORD_RESET_MAIL_*` 자동 폴백·`prod` `required=true`), `RedisSignupEmailVerificationRepository`(쿨다운·일일 10회·Hash 코드/시도 횟수·`GETDEL` 1회용 토큰), `Smtp`/`Mock` 발송기(UTF-8 HTML+Plain·`HtmlUtils.htmlEscape`·Fail-Fast·코드 원문 미로깅), `POST /api/v1/auth/signup/email-verification/{request,confirm}`, `AuthService.signup()` 토큰 검증, `SecurityConfig`·`RateLimitFilter`(`/request` IP 5/분·`/confirm` IP 10/분) 및 `application.yaml`/`.env*`/`DEPLOYMENT_GUIDE.md`를 구현·갱신함.
-  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **101개 클래스 / 450개 테스트 100% 통과**(신규 4개 클래스 포함 +23건), JaCoCo Line `91.39%` / Instruction `92.59%` / Branch `72.25%`, `bootJar`(`94.73 MB`), 수정·신설 전체 파일 UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`·시크릿 미노출 확인 완료(실기동 `prod` 스모크·`FEATURES.md` 현행화는 `TASK-P20-QA-01` 인계).
-  - 원문 링크: [TASKS_PHASE_20.md](archive/TASKS_PHASE_20.md)
+- [x] `TASK-P21-DEV-03` `HikariCP(pool=5)` 환경 `WebPushEventListener(AFTER_COMMIT)` → `NotificationHistoryService.recordNotifications(REQUIRES_NEW)` 커넥션 풀 Self-Deadlock 해소 (완료일: 2026-12-04)
+  - 핵심 결과: `WebPushNotificationService.sendToUsersAsync()`의 DB 조회·인앱 이력 적재를 Virtual Thread(`notificationExecutor`)로 완전 이관하고, `TransactionInterceptor` 바깥 AOP Advisor(`WebPushDispatchAwaitAdvisor`, `Order: LOWEST_PRECEDENCE - 10`, `@AwaitWebPushDispatch`)에서 외부 커넥션 반납(`cleanupAfterCompletion`) 이후에만 `awaitDispatchTimeoutMs`를 대기하도록 분리해 `DB_POOL_MAX_SIZE=5` 20스레드 동시 복약 체크 회귀 테스트(`WebPushPoolDeadlockRegressionIntegrationTest`) 20/20 성공·타임아웃 `0건`·알림 유실 `0건`을 달성함.
+  - 검증 범위: `.\gradlew.bat clean check jacocoTestReport bootJar` — JUnit **103개 클래스 / 466개 테스트 100% 통과**, Checkstyle `main`/`test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`, `bootJar`(`94.74 MB`)(로컬 PostgreSQL 18 `pool=5` 실구동 After 재측정은 `TASK-P21-QA-02` 인계).
+  - 원문 링크: [TASKS_PHASE_21.md](archive/TASKS_PHASE_21.md)
 
-- [x] `TASK-P20-PM-01` Phase 20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 `SRS.md`/`API_SPEC.md` v2.3.0 개정, Phase 20 WBS 할당 및 프론트엔드 계약 문서 동기화 (완료일: 2026-11-27)
-  - 핵심 결과: 사용자 승인 설계(가입 전 6자리 OTP 선인증·Redis 전용 Zero-DB, 기가입 이메일 `409 USER_EMAIL_DUPLICATED` 반환 후 프론트엔드 로그인/비밀번호 찾기 유도, 기존 Resend SMTP 환경변수 자동 폴백 재사용)를 `SRS.md` v2.3.0(`5.20`절) 및 `API_SPEC.md` v2.3.0(`4.1.1`·`4.1.2`절, 신규 `ErrorCode` 4종, 합계 72개 API·39개 `ErrorCode`)에 확정 반영하고, Phase 20 WBS 3건(`DEV-01`, `QA-01`, `PM-02`) 등록 및 `front/.md/docs/{API_SPEC,FRONTEND_HANDOFF,PROJECT_OVERVIEW}.md` 동기화를 완료함.
-  - 검증 범위: 수정·신설 문서 전체 UTF-8(No BOM)·`FFFD=0`·`CJK=0`·양방향 `API_SPEC.md` 참조 치환 3줄(`DIFF=6`) 외 100% 일치·`TASKS.md` `OPEN_BACKLOG=3`/`RECENT=5` 및 `src/` 무변경 확인 완료.
-  - 원문 링크: [TASKS_PHASE_20.md](archive/TASKS_PHASE_20.md)
+- [x] `TASK-P21-DEV-02` 낱알 식별 검색(`PillIdentificationService`) 캐시 미스 시 매 요청 `SELECT COUNT(*)` 풀카운트 제거 (완료일: 2026-12-04)
+  - 핵심 결과: `PillIdentificationItemRepository`에 `SELECT 1 FROM pill_identification_items LIMIT 1` 기반 `existsAnyItem()`을 도입하고 `PillIdentificationService`에서 매칭 결과(`totalElements > 0`) 시 존재 확인 쿼리 자체를 생략하며 0건일 때와 `PillIdentificationSyncService.triggerAsyncSyncIfEmpty()`에서만 `existsAnyItem()`을 사용하도록 교체해 전체 행 `SELECT COUNT(*)`를 완전 제거함.
+  - 검증 범위: `.\gradlew.bat clean check jacocoTestReport bootJar` — JUnit **103개 클래스 / 466개 테스트 100% 통과**(`PillIdentificationServiceTest` 9/9, `PillIdentificationSyncServiceTest` 5/5, `Phase14*` 6/6 통과), Checkstyle `main`/`test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`(PostgreSQL 25,513건 SQL/레이턴시 After 재측정은 `TASK-P21-QA-02` 인계).
+  - 원문 링크: [TASKS_PHASE_21.md](archive/TASKS_PHASE_21.md)
 
-- [x] `TASK-P19-QA-01` Phase 19 Cloud Run `/secrets/.env[.properties]` SMTP 바인딩 핫픽스 전체 회귀, 파일 볼륨 경로 `prod` 실기동 스모크 및 `FEATURES.md` 현행화 (완료일: 2026-11-27)
-  - 핵심 결과: 독립 Gradle 회귀 재실행 및 OS `SPRING_MAIL_*` 미주입 + `--spring.config.import=file:<임시 .env>[.properties]` 단독 `prod`(`ddl-auto: validate`) 실기동 스모크 4개 시나리오(19/19 통과: 기본 `fromName=약이음` 기동 및 루프백 SMTP `From: 약이음 <no-reply@ttagyulab.com>` UTF-8 깨짐 없음·토큰 확정·탈퇴 정리, `\uXXXX` 커스텀 한글 `fromName=약이음 알림`, `SPRING_MAIL_HOST` 누락 `exit=1` Fail-Fast `SMTP mail host is not configured`, `mail-enabled=false` 호환, 잔여 QA 계정 `0`건) 후 `FEATURES.md`를 현행화함.
-  - 검증 범위: Checkstyle(`main`/`test`) 0건, JUnit **97개 클래스 / 427개 테스트 100% 통과**(Phase 19 핵심 4개 클래스 / 17개 테스트 포함), JaCoCo Line `91.38%` / Instruction `92.56%` / Branch `71.89%`, `bootJar`(`94.7 MB`), 파일 import 단독 `prod` 스모크 19/19 통과(`users=0`), `src/` 무변경 및 문서 UTF-8(No BOM)·`FFFD=0`·`CJK=0` 확인 완료.
-  - 원문 링크: [TASKS_PHASE_19.md](archive/TASKS_PHASE_19.md)
+- [x] `TASK-P21-DEV-01` 다중 보호자 동시 복약 체크(`PATCH .../status`, `batch-status`) 시 `IntakeLog` 중복 전이·`Medication.remainingQuantity` Lost Update 및 중복 알림 방어 (완료일: 2026-12-04)
+  - 핵심 결과: Flyway 스키마 무변경 범위에서 `IntakeLogRepository`·`MedicationRepository`에 비-JOIN `@Lock(LockModeType.PESSIMISTIC_WRITE)` 오름차순 잠금 메서드를 추가하고 `IntakeLogService`(`updateIntakeStatus`, `batchUpdateIntakeStatus`, `snoozeIntakeLog`)에 2단계 비관적 잠금(`IntakeLog.id ASC` → `Medication.id ASC`)과 `HibernateProxy` 무초기화 ID 추출을 적용해 `IntakeConcurrencyIntegrationTest`(동일 로그 20스레드·동일 약물 10로그 10스레드·`batch-status` 20스레드·교차 약물 데드락 검증) 4종 전량 통과를 달성함.
+  - 검증 범위: `.\gradlew.bat clean check jacocoTestReport bootJar` — JUnit **103개 클래스 / 466개 테스트 100% 통과**, Checkstyle `main`/`test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`, `bootJar`(`94.74 MB`)(로컬 PostgreSQL 18 5라운드 After 재측정은 `TASK-P21-QA-02` 인계).
+  - 원문 링크: [TASKS_PHASE_21.md](archive/TASKS_PHASE_21.md)
 
 ---
 
@@ -76,3 +76,4 @@
 - [Phase 18 완료 보관 기록 (TASKS_PHASE_18.md)](archive/TASKS_PHASE_18.md)
 - [Phase 19 완료 보관 기록 (TASKS_PHASE_19.md)](archive/TASKS_PHASE_19.md)
 - [Phase 20 완료 보관 기록 (TASKS_PHASE_20.md)](archive/TASKS_PHASE_20.md)
+- [Phase 21 완료 보관 기록 (TASKS_PHASE_21.md)](archive/TASKS_PHASE_21.md)

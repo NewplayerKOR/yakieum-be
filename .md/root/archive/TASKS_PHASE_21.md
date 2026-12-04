@@ -1,0 +1,205 @@
+# TASKS_PHASE_21.md - Phase 21 완료 작업 원문 보관
+
+- **대상 Phase**: Phase 21 (포트폴리오 정량 벤치마크 5대 아키텍처 실측, 동시 복약 체크 Lost Update·커넥션 풀 Self-Deadlock 및 낱알검색 불필요 `SELECT COUNT(*)` 결함/병목 개선 및 Before/After 검증)
+- **상위 관리 문서**: [TASKS.md](../TASKS.md)
+
+---
+
+- [x] `TASK-P21-QA-01` Phase 21 포트폴리오 정량 벤치마크(트랙 1: 5대 아키텍처 실측) 및 트랙 2 Before 결함·병목 재현 계측
+  - **Phase**: Phase 21
+  - **담당**: QA / DevOps
+  - **우선순위**: P1
+  - **완료일**: 2026-12-02
+  - **대상 브랜치 / 리비전**: `main` (`4787e87`)
+  - **목표**: `c:\dev\work\yakieum\back` 워크스페이스(로컬 PostgreSQL 18 + Redis 7 + 지연 모의 HTTP 서버)에서 ① 낱알 식별 25,502건 검색(`Seq Scan` vs `pg_trgm` GIN vs Redis HIT `EXPLAIN (ANALYZE, BUFFERS)`·p95), ② 식약처 DUR 8종 Virtual Threads 병렬화·`HikariCP(pool=5)` 외부 I/O 커넥션 점유 `0ms`·SWR 즉시 응답, ③ Upstash Redis Smart Gate(Zero-DB) 유휴 틱 SQL `0건`·월 43,200회 절전 환산, ④ `ProfileImageProcessor` 고해상도 이미지 용량·EXIF 절감률, ⑤ 핵심 API 경량 부하(`dashboard`, `identify`, `batch-status` vs 단건 10회, IP Rate Limit `429`)를 실측하고, `TASK-P21-DEV-01`·`02`의 Before 재현 수치(동시 복약 체크 Lost Update 오차 및 낱알검색 캐시 미스 SQL 3회)를 계측해 근거 리포트 초안을 작성한다.
+  - **완료 기준 (DoD)**:
+    - 5대 아키텍처 실측 수치(워밍업 후 반복 측정 p50/p95/p99·SQL 실행계획·원시 로그)와 트랙 2 Before 재현 결과 확보.
+    - 제품 소스 코드(`src/main/`) 무변경, 잔여 벤치마크 데이터 0건 정리 및 `TASKS_PHASE_21.md` 원문 보관 완료.
+  - **실제 결과**:
+    - **격리 실행 환경**: 로컬 PostgreSQL `18.7`(`yakieum-postgres`) 내 임시 격리 DB `yakieum_bench_p21`(Flyway `V1`~`V6` `prod` `ddl-auto: validate`) + Redis `7`(`yakieum-redis`) + Python 지연 모의 HTTP 서버(`:19081`) + GraalVM JDK 25 `yakieum-back-0.0.1-SNAPSHOT.jar`(`:18091`, HTTP Keep-Alive 클라이언트, 레이턴시 본 측정 `INFO` vs SQL 감사 `org.hibernate.SQL=DEBUG` 분리, `pg_stat_database` `-d postgres` 격리).
+    - **트랙 1-① 낱알 식별 실 식약처 25,513건 검색**:
+      - 실 식약처 `MdcinGrnIdntfcInfoService03` 256/256 페이지(실패 0) 고유 **25,513건**(`8,256 kB` 테이블 + `14 MB` 인덱스 = `22 MB`) 적재 후 `VACUUM ANALYZE`.
+      - SQL `EXPLAIN (ANALYZE, BUFFERS)`(5회 중앙값): `Q1`(`장방형+하양+TYLENOL`, 1건) `Seq Scan 6.206ms(hit=1,035)` → `pg_trgm` GIN **`0.611ms(hit=20)`** (**10.16× 단축, 버퍼 `-98.1%`**); `Q2`(`원형+하양+SCD`, 34건) `Seq Scan 6.981ms(hit=1,035)` → `pg_trgm` GIN **`0.491ms(hit=73)`** (**14.22× 단축, 버퍼 `-92.9%`**); `Q3`(`원형+노랑`, 2,120건) `Seq Scan 7.537ms` → `idx_pill_id_items_item_name` `Index Scan` **`0.879ms`** (**8.57×**).
+      - HTTP 3-Way(`p50/p95/p99`): `Q1` `Seq Scan 13.49/14.38/16.17ms` → GIN ON `12.10/14.08/15.37ms` → **Redis HIT `1.74/2.14/2.35ms`** (`524.07 RPS`, `pg_xact_delta=0`); `Q2` `Seq Scan 20.39/22.46/24.23ms` → GIN ON `14.96/17.45/21.20ms` → **Redis HIT `1.76/2.14/2.50ms`** (`538.72 RPS`, `Seq Scan p95` 대비 **10.50× 단축**, `pg_xact_delta=0`, Hibernate SQL **`0건`**).
+    - **트랙 1-② DUR 8종 Virtual Threads · `HikariCP(pool=5)` · SWR**:
+      - DUR 8종 병렬화(`250ms`/call): 순차 8종 `p50=2,006.10ms / p95=2,006.50ms` → 병렬 Tier 3(10호출) **`p50=274.15ms / p95=276.11ms`** (**7.32×**, `maxInflight=10`, DUR 8종 시작 편차 `p50=0.53ms`), 병렬 Tier 2 `dur-check`(9호출) **`p50=271.96ms / p95=273.84ms`** (**7.38×**, `maxInflight=9`).
+      - `HikariCP(pool=5)` 무점유(`800ms`/call, 10동시 요청 = 100동시 외부 I/O): 전체 벽시계 `966.04ms`(10/10 `200 OK`), 병행 일반 DB API(`/api/v1/profiles`, 20회) **`p50=8.64ms / p95=11.16ms`**, `hikaricp_connections_pending=0`, 구간 커넥션 평균 점유 **`4.00ms`**(외부 I/O 구간 커넥션 점유 `0ms` 실증).
+      - SWR(`800ms`/call): 만료 품목 20건 즉시 응답 **`p50=7.27ms / p95=10.07ms`**(**110× 단축**), 동일 품목 동시 5건 **`triggered=1`, `deduplicated=4`, `completed=1`** + DB 자동 갱신 및 `Semaphore(8)` 부하 셰딩 확인.
+    - **트랙 1-③ Upstash Redis Smart Gate (Zero-DB)**:
+      - Cold Tick 1회(`skipped=false`, `48.45ms`, Hibernate SQL `6건`, HikariCP acquire `3건`) → Idle Tick 100회(`skipped=true` 100/100, **`p50=1.25ms / p95=1.59ms / 753.05 RPS`**) 삼중 Zero-DB 일치: **Hibernate SQL `0건`**, **HikariCP acquire `0건`**, **`pg_stat_database`(`xact_commit`, `blks_hit`, `tup_returned`) 증분 `0건`**.
+      - 대조군(캐시 우회 DB 50틱): `p50=13.76ms / p95=17.00ms`(Smart Gate 대비 11.01× 느림), `hikari_acquire=150`, `pg_xact_commit=126`.
+      - `AFTER_COMMIT` 무효화(`EXISTS 1 → 0`) 및 월 43,200틱 절전 환산(일 3회 활성 시 43,110틱 **99.79%** Zero-DB 차단) 산출.
+    - **트랙 1-④ `ProfileImageProcessor` 고해상도 4종 용량·EXIF 절감률 (Java 50회 + HTTP E2E 일치)**:
+      - `4032×3024` EXIF JPEG `4,007,412 B → 66,797 B` (**`-98.33%`**, `512×384`, EXIF·GPS 완전 제거, `p50=117.89ms`), `2048×1536` EXIF JPEG `1,691,007 B → 66,976 B` (**`-96.04%`**, `p50=46.45ms`), `1920×1080` 불투명 PNG `5,104,668 B → 56,867 B` (**`-98.89%`**, JPEG 변환, `p50=81.25ms`), `1280×960` 알파 PNG `3,683,759 B → 745,050 B` (**`-79.77%`**, 알파 보존, `p50=93.72ms`). HTTP E2E 업로드 바이트 4종 100% 일치.
+    - **트랙 1-⑤ 핵심 API 경량 부하 (에러율 `0%`)**:
+      - `GET /api/v1/dashboard/today`(4프로필, SQL 7건): `C=1` `p50=12.91ms / 76.07 RPS`, `C=10` `p50=23.44ms / p95=50.31ms / 355.34 RPS`.
+      - `GET /api/v1/drugs/identify`(25,513건, `C=10`): Redis HIT `p50=3.62ms / p95=5.84ms / 2,473.85 RPS`, Cache MISS `p50=17.26ms / p95=50.32ms / 395.72 RPS`.
+      - `batch-status`(10건) vs 단건 `status` 10회(30사이클): `p50 19.40ms vs 142.85ms` (**7.36×**, `-86.4%`), HTTP `1 vs 10` (`-90%`), SQL `28 vs 100` (`-72%`), 보호자 알림 `1 vs 10` (`-90%`).
+      - IP Rate Limit `429`: `/login`(20/분) 순차 30건 `20 ok / 10 429`(`429 p50=1.38ms`)·동시 30스레드 버스트 `20 ok / 10 429`, `/email-verification/request`(5/분) `5 ok / 5 429`.
+    - **트랙 2 Before 결함·병목 재현 계측**:
+      - `TASK-P21-DEV-01` Before(`pool=45`, 각 5라운드 100% 재현): 시나리오 A(동일 `intakeLogId` 20스레드) `200 OK` **10~16건(평균 13.6건)**·`CAREGIVER_TAKEN_ALERT` **10~16건(최대 15건 중복)**; 시나리오 B(동일 `Medication` 상이 10로그 10스레드) **5/5 라운드 `remainingQuantity=99.00`**(기대 `90.00`, **Lost Update 오차 `+9.00`**); 시나리오 C(동일 5건 `batch-status` 20스레드) `updatedCount>0` **16~20건(평균 18.4건)**·`sum(updatedCount)` 최대 **100**·알림 **16~20건**.
+      - `TASK-P21-DEV-02` Before: `Q2`(34건) 캐시 미스 시 Hibernate SQL **3회**(`select count(*)` 25,513행 풀카운트 포함) 원문 캡처; `SELECT count(*)` 단독 **`1.650ms(hit=25)`** vs `SELECT 1 LIMIT 1` **`0.025ms(hit=2)`** (**66.0×**).
+    - **추가 발견 결함 버그 태스크 등록 (`QA_DEVOPS.md` 3절)**:
+      - `TASK-P21-DEV-03` (P1): 운영 기본 `HikariCP(pool=5)` 환경에서 `WebPushEventListener(AFTER_COMMIT)` → `NotificationHistoryService.recordNotifications(REQUIRES_NEW)` 동기 중첩 커넥션 요청으로 10스레드 동시 복약 체크 시 **`30,076.52ms` Self-Deadlock**(`200` 5건 / `500` 5건, HikariCP 30초 타임아웃 12건, 알림 8/10건 유실) 발생.
+      - `TASK-P21-DEV-04` (P2): `MfdsPillIdentificationClient`의 `normalizeServiceKey()` + `UriComponentsBuilder.encode()` 조합이 Base64 `+`/`/`/`=`를 미인코딩 전송하여 `apis.data.go.kr` 실연동 `HTTP 403` 발생.
+    - 근거 리포트 초안(`.md/docs/PERFORMANCE_BENCHMARK.md`) 작성 완료.
+  - **진행 중 실패·판단 이력**:
+    - 1차 `step1` 실행에서 `MfdsPillIdentificationClient` 1페이지 실패(Base64 `+`/`/`/`=` 키 미인코딩 `HTTP 403`)를 진단하고, `src/main/` 무변경 제약 하에 하네스에서 RFC 3986 퍼센트 인코딩 키로 실제 식약처 25,513건 마스터를 적재해 리얼 데이터 분포로 재측정함(발견 결함은 `TASK-P21-DEV-04`로 등록).
+    - 1차 `step1`에서 `pg_stat_database`를 대상 DB 자체로 조회해 발생한 `xact_commit +3` 노이즈와 `urllib` 비-Keep-Alive 스파이크를 `-d postgres` 격리 조회 및 스레드 로컬 HTTP Keep-Alive로 교정함.
+    - 1차 `step4` 실행 중 `HikariCP(pool=5)` 30초 Self-Deadlock을 포착했고, `bench_common.py`의 `TimeoutError` 자동 재시도를 제거한 뒤 순수 `DEV-01` 동시성 결함(`pool=45`)과 `pool=5` Self-Deadlock(`TASK-P21-DEV-03`)을 분리 정밀 재현함.
+  - **검증 명령·범위 및 증거**:
+    - 실행 스크립트 및 원시 증거: `scratch/p21_benchmark/{step1_pill_and_dev02.py, step2_dur_hikari_swr_smartgate.py, step3_image_and_core_api.py, step4_dev01_concurrency.py}`, `results/{step1_pill_and_dev02.json, step2_dur_hikari_swr_smartgate.json, step3_image_and_core_api.json, step4_dev01_concurrency.json, explain_plans.txt, app_dev02_sql_debug.log, app_smartgate_sql_debug.log, app_dev01_pool5_deadlock.log}`.
+    - 정리 및 무변경 검증: `DROP DATABASE yakieum_bench_p21` (`REMAINING_BENCH_DBS=0`), 기존 `yakieum` DB 변동 0건(`users=0`, `pill_identification_items=0`), Redis `DBSIZE=0`, 포트 `18091`/`19081` Listen 프로세스 0, `git diff --name-only src/` `0건`, 수정·신설 문서 UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`·시크릿 미노출 확인.
+  - **미실행 사항 (후속 인계)**:
+    - `TASK-P21-DEV-01`, `TASK-P21-DEV-02`(및 선택적으로 `DEV-03`, `DEV-04`) 수정 완료 후 동일 조건 After 정량 재측정, 전체 Gradle 회귀 및 최종 `PERFORMANCE_BENCHMARK.md`·`README.md` 반영은 `TASK-P21-QA-02`에서 수행함.
+
+---
+
+- [x] `TASK-P21-DEV-01` [결함 수정] 다중 보호자 동시 복약 체크(`PATCH .../status`, `batch-status`) 시 `IntakeLog` 중복 상태 전이·`Medication.remainingQuantity` Lost Update 및 중복 알림 방어
+  - **Phase**: Phase 21
+  - **담당**: DEV
+  - **우선순위**: P1
+  - **완료일**: 2026-12-04
+  - **대상 브랜치 / 리비전**: `main` (`4787e87` 기준 작업)
+  - **목표**: Flyway 스키마 무변경(무중단 호환) 범위에서 `IntakeLogRepository` 상태 전이 조회에 `@Lock(LockModeType.PESSIMISTIC_WRITE)`(`batch-status`는 ID 오름차순 잠금으로 데드락 방지) 및 `Medication` 행 잠금 또는 원자적 수량 차감·복원을 적용하고 멀티스레드 동시성 통합 테스트를 추가한다.
+  - **완료 기준 (DoD)**:
+    - 동시 20스레드 동일 로그 `TAKEN` 요청 시 정확히 1건 `200 OK` + 19건 `400 INTAKE_INVALID_STATUS_TRANSITION`, 잔여 수량 오차 `0.00`, 알림 중복 `0`건 달성.
+    - 기존 전체 테스트·Checkstyle `main`/`test` 0건·JaCoCo 회귀 없음 확인.
+  - **실제 결과**:
+    - `IntakeLogRepository`: 외래키 `JOIN FETCH` 없이 순수 `intake_logs` 행만 잠그는 `findByIdAndProfileIdForUpdate`, `findAllByIdInAndProfileIdOrderByIdAscForUpdate` 추가(PostgreSQL의 `LEFT OUTER JOIN + FOR UPDATE` 오류 및 Hibernate 1차 캐시 `Medication` 조기 적재 원천 차단, 기존 `findWithDetailsByIdAndProfileId`는 타 서비스 호환 보존).
+    - `MedicationRepository`: `findByIdForUpdate`, `findAllByIdInOrderByIdAscForUpdate`(`ORDER BY m.id ASC`) 추가.
+    - `IntakeLogService`: `updateIntakeStatus`, `batchUpdateIntakeStatus`, `snoozeIntakeLog`에 2단계 비관적 잠금(`IntakeLog.id ASC` → 수량 변동 대상 `Medication.id ASC`) 적용. `HibernateProxy`에서 SQL 없이 `medicationId`를 추출해 잠금 전 프록시 초기화로 인한 Stale Read를 방지하고, `batch-status` 응답 항목 순서는 클라이언트 요청 순서(`uniqueLogIds`) 그대로 유지.
+    - 단위 테스트(`IntakeLogServiceTest`) 갱신 및 멀티스레드 동시성 통합 테스트(`IntakeConcurrencyIntegrationTest`, 4개 시나리오: A. 동일 로그 20스레드 `TAKEN` 정확히 1건 성공·19건 `400`·알림 1건, B. 동일 약물 상이 10로그 10스레드 `100.00 → 90.00` 오차 `0.00` 및 응답 수량 `{99..90}` 직렬화 확인, C. 동일 5건 `batch-status` 20스레드 정순/역순 혼합 `updatedCount>0` 1건·알림 1건, D. 교차 약물 순서 동시 `batch-status` 데드락 0건) 신설.
+  - **진행 중 판단 이력**:
+    - 단일 쿼리 `JOIN FETCH l.medication` + `FOR UPDATE`는 PostgreSQL `LEFT JOIN` 잠금 오류 및 `batch-status` 약물 역순 잠금 데드락 위험이 있고, `JOIN FETCH` 후 별도 `Medication` 잠금은 Hibernate 1차 캐시 Stale Read를 유발하므로 2단계 비-JOIN 잠금(`IntakeLog.id ASC` → `Medication.id ASC`)으로 확정.
+    - 공개 REST API 계약 및 Flyway 스키마 변경 없음(`SRS.md`/`API_SPEC.md`/`FEATURES.md` 변경 불필요).
+  - **검증 명령·결과 및 증거**:
+    - 명령: `.\gradlew.bat clean check jacocoTestReport bootJar` (GraalVM JDK 25, 2026-12-04 실행)
+    - 결과: JUnit **103개 클래스 / 466개 테스트 100% 통과** (`passed=466, failed=0, errors=0, skipped=0`; `IntakeConcurrencyIntegrationTest` 4/4, `IntakeLogServiceTest` 8/8 통과), Checkstyle `main` 0건 / `test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`, `bootJar`(`yakieum-back-0.0.1-SNAPSHOT.jar`, `94.74 MB`).
+    - 증거 경로: `src/main/java/com/yakieum/domain/intake/{repository/IntakeLogRepository.java, service/IntakeLogService.java}`, `src/main/java/com/yakieum/domain/medication/repository/MedicationRepository.java`, `src/test/java/com/yakieum/domain/intake/IntakeConcurrencyIntegrationTest.java`, `build/reports/jacoco/test/jacocoTestReport.xml`.
+  - **미실행 사항 (QA 인계)**:
+    - 로컬 PostgreSQL 18 `READ COMMITTED` 환경에서의 `TASK-P21-QA-01` 동일 조건 5라운드 After 정량 재측정은 `TASK-P21-QA-02`로 인계.
+
+---
+
+- [x] `TASK-P21-DEV-02` [성능 개선] 낱알 식별 검색(`PillIdentificationService`) 캐시 미스 시 매 요청 25,502행 `SELECT COUNT(*)` 풀카운트 제거
+  - **Phase**: Phase 21
+  - **담당**: DEV
+  - **우선순위**: P2
+  - **완료일**: 2026-12-04
+  - **대상 브랜치 / 리비전**: `main` (`4787e87` 기준 작업)
+  - **목표**: `PillIdentificationItemRepository`에 `LIMIT 1` 기반 존재 확인 쿼리(예: `existsAnyItem()` / `findFirstByOrderByIdAsc()`)를 도입해 불필요한 전체 행 카운트를 제거하고 단위·통합 테스트로 회귀 없음을 검증한다.
+  - **완료 기준 (DoD)**:
+    - 캐시 미스 검색 시 전체 행 `SELECT COUNT(*)` 제거 및 기존 빈 카탈로그 폴백·비동기 초기 적재 동작 100% 호환.
+    - 전체 테스트·Checkstyle `main`/`test` 0건·JaCoCo 회귀 없음 확인.
+  - **실제 결과**:
+    - `PillIdentificationItemRepository`: Native SQL `SELECT 1 FROM pill_identification_items LIMIT 1` 기반 `findAnyMarker()` 및 `default boolean existsAnyItem()` 도입(엔티티 하이드레이션·정렬 없이 1행 조기 종료).
+    - `PillIdentificationService`: `itemRepository.count() > 0`을 제거하고 `searchLocalCatalog(...)`를 먼저 수행해 `totalElements > 0`이면 존재 확인 쿼리 자체를 생략하며(`Q1` SQL `2 → 1회`, `Q2` SQL `3 → 2회`), `totalElements == 0`일 때만 `itemRepository.existsAnyItem()`으로 적재 완료 빈 결과(캐싱)와 초기 빈 카탈로그(비동기 동기화 트리거 + 클라이언트 폴백·미캐싱)를 구분.
+    - `PillIdentificationSyncService`: `triggerAsyncSyncIfEmpty()`의 `itemRepository.count() > 0`을 `itemRepository.existsAnyItem()`으로 교체.
+    - `PillIdentificationServiceTest`(3건) 및 `PillIdentificationSyncServiceTest`(1건) 단위 테스트 보강으로 `count()` 미호출 및 빈 카탈로그 폴백·캐싱 동작 100% 회귀 검증.
+  - **진행 중 판단 이력**:
+    - 매칭 결과가 있는 대다수 캐시 미스 검색에서는 `totalElements > 0`만으로 카탈로그 비공백이 증명되므로 `existsAnyItem()` 호출까지 생략해 Cloud Run ↔ Neon PostgreSQL 구간 불필요 DB 왕복 1회를 추가 제거함.
+  - **검증 명령·결과 및 증거**:
+    - 명령: `.\gradlew.bat clean check jacocoTestReport bootJar` (GraalVM JDK 25, 2026-12-04 실행)
+    - 결과: JUnit **103개 클래스 / 466개 테스트 100% 통과** (`passed=466, failed=0, errors=0, skipped=0`; `PillIdentificationServiceTest` 9/9, `PillIdentificationSyncServiceTest` 5/5, `Phase14PillCatalogIntegrationTest` 3/3, `Phase14QaEndToEndVerificationTest` 3/3 통과), Checkstyle `main` 0건 / `test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`.
+    - 증거 경로: `src/main/java/com/yakieum/domain/drug/{repository/PillIdentificationItemRepository.java, service/PillIdentificationService.java, service/PillIdentificationSyncService.java}`, `src/test/java/com/yakieum/domain/drug/service/{PillIdentificationServiceTest.java, PillIdentificationSyncServiceTest.java}`.
+  - **미실행 사항 (QA 인계)**:
+    - 실 식약처 25,513건 PostgreSQL 18 환경 Hibernate SQL DEBUG 건수 및 HTTP p50/p95 After 재측정은 `TASK-P21-QA-02`로 인계.
+
+---
+
+- [x] `TASK-P21-DEV-03` [결함 수정] `HikariCP(pool=5)` 환경 `WebPushEventListener(AFTER_COMMIT)` → `NotificationHistoryService.recordNotifications(REQUIRES_NEW)` 중첩 커넥션 요청으로 인한 커넥션 풀 Self-Deadlock 해소
+  - **Phase**: Phase 21
+  - **담당**: DEV
+  - **우선순위**: P1
+  - **완료일**: 2026-12-04
+  - **대상 브랜치 / 리비전**: `main` (`4787e87` 기준 작업)
+  - **목표**: 외부 트랜잭션 커넥션이 HikariPool로 반환된 이후에 `NotificationHistoryService.recordNotifications()` 및 Web Push 발송이 실행되도록 이벤트 실행 경계(예: 비동기 Virtual Thread 분리 + `awaitDispatchTimeoutMs` 대기 또는 `AFTER_COMPLETION` / 트랜잭션 밖 발행)를 정비하고 `DB_POOL_MAX_SIZE=5` 동시성 회귀 테스트를 추가한다.
+  - **완료 기준 (DoD)**:
+    - `DB_POOL_MAX_SIZE=5`에서 보호자 알림 유발 동시 10~20스레드 복약 체크 시 HikariCP 30초 타임아웃 `0건`, HTTP `500` `0건`, 알림 이력 유실 `0건` 달성.
+    - Cloud Run 응답 전 제한 시간 대기(`awaitDispatchTimeoutMs`) 및 기존 전체 테스트·Checkstyle 0건·JaCoCo 회귀 없음 확인.
+  - **실제 결과**:
+    - `WebPushNotificationService`: `sendToUsersAsync()` 내 동기 DB 호출 3종(`userRepository.findAllById`, `notificationHistoryService.recordNotifications`, `pushSubscriptionRepository.findActiveEnabledByUserIds`)을 모두 `notificationExecutor`(Java 25 Virtual Thread) 내부 `executeDispatch()`로 이전해 호출 스레드가 DB 커넥션을 전혀 점유하지 않고 즉시 `CompletableFuture`를 반환하도록 개선.
+    - `AwaitWebPushDispatch`, `WebPushDispatchAwaitContext`, `WebPushDispatchAwaitAdvisor`: 추가 의존성 없이 `spring-aop` `AbstractPointcutAdvisor`(`Ordered.LOWEST_PRECEDENCE - 10`, `@Role(ROLE_INFRASTRUCTURE)`)를 구성해 `TransactionInterceptor` 바깥에서 외부 트랜잭션의 `cleanupAfterCompletion()` 커넥션 반납이 완료된 이후에만 `awaitDispatchTimeoutMs` 범위 내 발송 완료를 대기하도록 분리.
+    - `WebPushEventListener`: `AFTER_COMMIT` 내부에서 DB 접근 및 블로킹 없이 비동기 Future만 제출·등록 후 즉시 반환하며, 활성 대기 스코프 없이 트랜잭션 동기화 내부에서 실행된 경우에도 블로킹을 차단해 Self-Deadlock을 원천 방지(직접 단위 호출 시 기존 대기 계약 보존).
+    - `WebPushDispatchEvent` 발행 진입점 3개 서비스 6개 메서드(`IntakeLogService.{updateIntakeStatus, batchUpdateIntakeStatus}`, `PrnIntakeLogService.createPrnIntakeLog`, `IntakeNotificationBatchService.{processDueReminders, processMissedIntakeLogs, processLowStockAlerts}`)에 `@AwaitWebPushDispatch` 선언.
+    - `WebPushEventListenerTest` 단위 테스트 보강 및 `WebPushPoolDeadlockRegressionIntegrationTest`(`HikariCP maximum-pool-size=5`, `connection-timeout=3000ms`, 20스레드 동시 복약 체크 + 30ms 모의 Push 지연: 20/20 성공, 타임아웃 0건, `notification_logs` 20건 유실 0건, 응답 전 발송 완료 및 롤백 격리) 신설.
+  - **진행 중 판단 이력**:
+    - Spring Framework 7.0.10 `AbstractPlatformTransactionManager.processCommit()` 소스 검증 결과 `AFTER_COMMIT`뿐 아니라 `AFTER_COMPLETION`과 `TransactionExecutionListener.afterCommit()`도 `cleanupAfterCompletion()`(JDBC 커넥션 반납) 이전에 실행됨을 확인. 따라서 `AFTER_COMMIT` 내부 블로킹을 전면 제거하고 `TransactionInterceptor` 바깥 AOP Advisor로 대기 경계를 이전함.
+  - **검증 명령·결과 및 증거**:
+    - 명령: `.\gradlew.bat clean check jacocoTestReport bootJar` (GraalVM JDK 25, 2026-12-04 실행)
+    - 결과: JUnit **103개 클래스 / 466개 테스트 100% 통과** (`passed=466, failed=0, errors=0, skipped=0`; `WebPushPoolDeadlockRegressionIntegrationTest` 2/2, `WebPushEventListenerTest` 5/5, `WebPushNotificationServiceTest` 7/7, `Phase09AfterCommitAndBatchOptimizationIntegrationTest` 5/5, `Phase17ServerlessSchedulerIntegrationTest` 7/7 통과), Checkstyle `main` 0건 / `test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`.
+    - 증거 경로: `src/main/java/com/yakieum/domain/notification/event/{AwaitWebPushDispatch.java, WebPushDispatchAwaitContext.java, WebPushDispatchAwaitAdvisor.java, WebPushEventListener.java}`, `src/main/java/com/yakieum/domain/notification/service/WebPushNotificationService.java`, `src/test/java/com/yakieum/domain/notification/WebPushPoolDeadlockRegressionIntegrationTest.java`.
+  - **미실행 사항 (QA 인계)**:
+    - 로컬 PostgreSQL 18 `DB_POOL_MAX_SIZE=5` 실구동 HTTP 10~20스레드 동시 복약 체크 After 재측정은 `TASK-P21-QA-02`로 인계.
+
+---
+
+- [x] `TASK-P21-DEV-04` [결함 수정] `MfdsPillIdentificationClient` Base64 `serviceKey` URL 인코딩(`+`/`/`/`=`) 누락으로 인한 실 식약처 `403` 오류 수정
+  - **Phase**: Phase 21
+  - **담당**: DEV
+  - **우선순위**: P2
+  - **완료일**: 2026-12-04
+  - **대상 브랜치 / 리비전**: `main` (`4787e87` 기준 작업)
+  - **목표**: `MfdsPillIdentificationClient`(및 동일 패턴 사용 식약처 클라이언트 점검)에서 `serviceKey` 쿼리 파라미터의 `+`/`/`/`=`가 이중 인코딩 없이 안전하게 퍼센트 인코딩되도록 URI 빌더를 수정하고 단위 테스트를 보강한다.
+  - **완료 기준 (DoD)**:
+    - `+`, `/`, `=` 포함 Encoding/Decoding 양쪽 `serviceKey` 입력에 대해 생성된 URI의 `serviceKey`가 정확히 1회 퍼센트 인코딩됨을 단위 테스트로 검증.
+    - 기존 전체 테스트·Checkstyle 0건·JaCoCo 회귀 없음 확인.
+  - **실제 결과**:
+    - `MfdsResponseSupport`: `normalizeServiceKey()` 디코딩을 `URLDecoder.decode`에서 `UriUtils.decode`로 교체해 혼합 키 내 리터럴 `+`가 공백(` `)으로 손상되지 않도록 개선.
+    - `MfdsPillIdentificationClient`: `buildIdentifyUri`, `buildPageUri`에서 리터럴 `.queryParam("serviceKey", ...)` 대신 URI 템플릿 변수(`.queryParam("serviceKey", "{serviceKey}")`)와 `.encode().buildAndExpand(uriVariables).toUri()`(`HierarchicalUriComponents.Type.URI`)를 적용해 `+` → `%2B`, `/` → `%2F`, `=` → `%3D`가 정확히 1회 RFC 3986 퍼센트 인코딩되도록 수정(모양·색상·각인 파라미터도 동일 적용).
+    - 타 식약처 `@HttpExchange` 클라이언트 3종(`MfdsPermitClient`, `MfdsEasyDrugClient`, `MfdsDurClient`) 점검 결과 Spring `HttpRequestValues` + `DefaultUriBuilderFactory(TEMPLATE_AND_VALUES)`가 이미 URI 템플릿 변수로 1회 퍼센트 인코딩함을 확인하고 3개 테스트 클래스 모두에 Encoding/Decoding 키 회귀 테스트를 보강.
+    - `MfdsPillIdentificationClientTest`, `MfdsResponseSupportTest`, `MfdsPermitClientTest`, `MfdsEasyDrugClientTest`, `MfdsDurClientTest` 총 5개 테스트 클래스 검증 보강.
+  - **진행 중 판단 이력**:
+    - Spring Framework 7.0.10 `HierarchicalUriComponents.Type.QUERY_PARAM`은 RFC 3986 서브 구분자 `+`와 `/`를 허용하므로 리터럴 `.queryParam().encode()` 사용 시 미인코딩 전송되는 것이 근본 원인임을 확인하고, `@HttpExchange` 클라이언트 3종과 동일한 `Type.URI` 변수 확장 방식으로 통일함.
+  - **검증 명령·결과 및 증거**:
+    - 명령: `.\gradlew.bat clean check jacocoTestReport bootJar` (GraalVM JDK 25, 2026-12-04 실행)
+    - 결과: JUnit **103개 클래스 / 466개 테스트 100% 통과** (`passed=466, failed=0, errors=0, skipped=0`; `MfdsPillIdentificationClientTest` 5/5, `MfdsResponseSupportTest` 5/5, `MfdsPermitClientTest` 4/4, `MfdsEasyDrugClientTest` 6/6, `MfdsDurClientTest` 5/5 통과), Checkstyle `main` 0건 / `test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`.
+    - 증거 경로: `src/main/java/com/yakieum/domain/drug/client/{MfdsPillIdentificationClient.java, MfdsResponseSupport.java}`, `src/test/java/com/yakieum/domain/drug/client/{MfdsPillIdentificationClientTest.java, MfdsResponseSupportTest.java, MfdsPermitClientTest.java, MfdsEasyDrugClientTest.java, MfdsDurClientTest.java}`.
+  - **미실행 사항 (QA 인계)**:
+    - 실제 `apis.data.go.kr` 운영 키를 이용한 `MFDS_PILL_ID_ENABLED=true` 기동 동기화 1페이지 `HTTP 200 OK` 라이브 확인은 `TASK-P21-QA-02`로 인계.
+
+---
+
+- [x] `TASK-P21-QA-02` Phase 21 개선 후 After 정량 재측정, 전체 회귀 검증 및 포트폴리오 벤치마크 리포트(`.md/docs/PERFORMANCE_BENCHMARK.md`)·`README.md` 요약 반영
+  - **Phase**: Phase 21
+  - **담당**: QA / DevOps
+  - **우선순위**: P1
+  - **완료일**: 2026-12-04
+  - **대상 브랜치 / 리비전**: `main` (`4787e87` 상단 `TASK-P21-DEV-01`~`DEV-04` 완료 워킹트리, QA `src/` 무변경)
+  - **목표**: `TASK-P21-QA-01` Before 원시 증거 및 수치를 일절 훼손하지 않은 채, `TASK-P21-DEV-01`~`DEV-04` 개선 결과에 대해 독립 Gradle 전체 회귀(`clean checkstyleMain checkstyleTest test check jacocoTestReport bootJar`) 및 동일 조건 After 정량 재측정을 수행하고, 최종 벤치마크 리포트(`.md/docs/PERFORMANCE_BENCHMARK.md`)·`README.md` 정량 요약 표를 완성한다.
+  - **완료 기준 (DoD)**:
+    - 전체 테스트 100% 통과(Checkstyle `main`/`test` 0건, JaCoCo 회귀 없음), Before/After 비교 수치·재현 명령·측정 환경 기록 완료.
+    - Before 원시 증거(`scratch/p21_benchmark/results/` 15개 파일)·제품 코드(`src/`) 무변동, 수정·신설 문서 UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`·시크릿 미노출 및 잔여 QA 데이터 0건 확인.
+  - **실제 결과**:
+    - **Phase A — 독립 Gradle 전체 회귀 (GraalVM JDK 25, `--rerun --no-daemon`)**:
+      - JUnit 5: **103개 클래스 / 466개 테스트 100% 통과** (`failures=0, errors=0, skipped=0`, 총 실행 `1m 17s`; Phase 21 핵심 11개 테스트 클래스 전량 통과).
+      - Checkstyle: `main` **0건**, `test` **0건**.
+      - JaCoCo: Line **`91.55%`**(`+0.16%p`), Instruction **`92.71%`**(`+0.12%p`), Branch **`72.60%`**(`+0.35%p`), Method `94.71%`, Class `99.39%` (Phase 20 기준선 대비 전 지표 개선).
+      - `bootJar`: `yakieum-back-0.0.1-SNAPSHOT.jar` (`99,338,207 bytes` / `94.74 MB`) 신규 빌드 후 Phase B 실구동에 사용.
+    - **Phase B — `DEV-01`~`DEV-04` 동일 조건 After 정량 실측 (격리 DB `yakieum_bench_p21_after`, 전용 출력 `results_after/`)**:
+      - **`DEV-04` After (실 식약처 기동 자동 동기화 라이브 검증)**: 수정된 앱 자체 `MfdsPillIdentificationClient`·`PillIdentificationSyncService`(`DB_POOL_MAX_SIZE=5`, `sync-concurrency=8`)로 `apis.data.go.kr` **256/256 페이지 `HTTP 200 OK`** (`failedPages=0`, `HTTP 403` `0건`), `totalCount=25,534`, `upsertedCount=25,523`, 고유 DB 적재 **25,517건** (`21 MB`), 동기화 소요 **`13,144 ms` (13.14초)** 완료 (Before 1페이지 `403` 0.78초 중단 완전 해소).
+      - **`DEV-02` After (낱알 식별 검색 SQL·레이턴시)**:
+        - `EXPLAIN (ANALYZE, BUFFERS)`(10회 중앙값): `SELECT 1 FROM pill_identification_items LIMIT 1` **`0.022 ms` (`shared hit=2`)** (Before `SELECT count(*)` `1.650ms` 대비 **75.0×**, 동일 After DB `SELECT count(*)` `1.712ms, hit=50` 대비 **77.82×** 단축).
+        - Hibernate `DEBUG` SQL 감사: `Q1` `2→1회`(`-50%`), `Q2` `3→2회`(`-33.3%`), `Q4_empty`(0건) `SELECT 1 ... LIMIT 1` 1회 포함 2회, `Q2`/`Q4_empty` Redis HIT `0회`, 전체 `SELECT count(*)` **`0회`**.
+        - `INFO` HTTP 레이턴시(`QA-01` 동일 워밍업·반복): `Q1` GIN 미스 `p50 12.10→10.30ms (-14.9%)` / `p95 14.08→12.23ms (-13.1%)`, `Q2` GIN 미스 `p50 14.96→13.55ms (-9.4%)` / `p95 17.45→16.05ms (-8.0%)`, `Q3` GIN 미스 `p50 32.18→30.20ms (-6.2%)`, **`Q2 C=10` 캐시 미스 `p95 50.32→25.47ms (-49.4%)` · `395.72→539.93 RPS (+36.4%)`**, `Q1`/`Q2` Redis HIT `pg_xact_commit_delta=0` 회귀 없음.
+      - **`DEV-01` After (`DB_POOL_MAX_SIZE=45`, 각 5라운드 1:1 대조)**:
+        - 시나리오 A (동일 로그 20스레드): **5/5 라운드 `200 OK` 1건, `400` 19건, `5xx` 0건, `remQty=99.00`(오차 `0.00`), 알림 1건(중복 `0건`)**, 평균 벽시계 `66.61 ms`.
+        - 시나리오 B (동일 약물 상이 10로그 10스레드): **5/5 라운드 `200 OK` 10건, `5xx` 0건, `remQty=90.00`(Lost Update 오차 `0.00`, Before `+9.00`), 알림 10/10건(유실 `0건`)**, 평균 벽시계 `83.67 ms`.
+        - 시나리오 C (동일 5건 `batch-status` 20스레드 정순/역순 혼합): **5/5 라운드 `200 OK` 20건, `updatedCount>0` 1건, `sum=5`, `remQty=95.00`(오차 `0.00`), 알림 1건(중복 `0건`), 데드락 `0건`**, 평균 벽시계 `84.35 ms`.
+        - 로그 감사: 타임아웃·데드락·`ERROR` 로그 **`0건`**.
+      - **`DEV-03` After (운영 기본 `DB_POOL_MAX_SIZE=5`, `DB_POOL_MIN_IDLE=1`)**:
+        - 10스레드 상이 10로그 (5라운드, `QA-01` 4.1절 1:1 대조): 벽시계 `30,076.52 ms` → **`69.92~77.64 ms` (평균 `73.63 ms`, 408.5× 단축)**, **5/5 라운드 `200 OK` 10/10건, `500` `0건`, `remQty=90.00`(오차 `0.00`), 알림 10/10건(유실 `0건`)**, HikariCP 30초 타임아웃 **`0건`**, `WebPushEventListener` 에러 **`0건`**.
+        - `pool=5` 추가 교차 검증: 동일 로그 20스레드(5/5 완벽, 평균 `69.40 ms`) 및 `batch-status` 5건 20스레드 정순/역순 혼합(5/5 완벽, 평균 `71.08 ms`, 데드락 `0건`).
+    - **Phase D — 최종 리포트 및 `README.md` 반영**:
+      - `.md/docs/PERFORMANCE_BENCHMARK.md` 최종 확정(기존 트랙 1·Before 수치·`EXPLAIN` 원문 100% 보존 + 트랙 2/4절 After 비교·독립 Gradle 회귀·재현 명령 반영).
+      - `README.md` 기존 4개 섹션 보존 + 하단 `## 성능 및 안정성 검증 요약` 추가.
+  - **진행 중 실패·판단 이력**:
+    - `bench_common.py`의 함수 기본 인자(`db=BENCH_DB`)가 import 시점에 바인딩되는 특성을 사전 식별해 `run_p21_qa02_after.py`에서 모든 DB/파일 호출에 `yakieum_bench_p21_after`와 `results_after/`를 명시 전달함으로써 기존 Before 파일(`results/`)과의 간섭 가능성을 원천 차단함.
+    - 정리 검증 시 Redis `DBSIZE=5`(`auth:refresh:1~5`, 벤치마크 회원가입 토큰 키) 잔여를 탐지해 추가 정리 후 최종 `DBSIZE=0`을 확인함.
+  - **검증 명령·범위 및 증거**:
+    - Gradle 명령: `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat clean checkstyleMain --rerun checkstyleTest --rerun test --rerun check jacocoTestReport --rerun bootJar --rerun --no-daemon`
+    - After 하네스 및 원시 증거: `scratch/p21_benchmark/run_p21_qa02_after.py`, `results_after/{phase_a_gradle_regression.json, qa02_after_all.json, explain_dev02_after.txt, app_dev04_after_sync.log, app_dev02_after_sql_debug.log, app_dev02_after_http.log, app_dev01_after_p45.log, app_dev03_after_pool5.log, phase_c_cleanup_and_immutability.json}`.
+    - 무결성 및 정리 확인: Before 원시 결과 15개 파일(`results/`) SHA-256 **15/15 100% 일치**(`0 bytes changed`), `git diff -- src` SHA-256 작업 전후 일치(`QA src/ 수정 0건`), `DROP DATABASE yakieum_bench_p21_after`(`REMAINING_BENCH_DBS=0`), `yakieum` DB 무변동(`users=0`, `pill_identification_items=0`), Redis `DBSIZE=0`, 포트 `18091`/`19081` Listen `0건`, 수정 문서 4종 UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`·시크릿 미노출·상대 링크 무결성 확인.
+  - **미실행 사항**:
+    - 실제 운영 배포 인프라(GCP Cloud Run · Neon PostgreSQL · Upstash Redis · 외부 SMTP/VAPID 망) 실측은 로컬 QA 벤치마크 범위 외(문서 1.2절에 검증 구간 구분 명시).
