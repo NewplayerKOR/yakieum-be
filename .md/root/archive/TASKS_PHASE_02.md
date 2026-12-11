@@ -69,7 +69,7 @@
 - **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`test` 프로파일: H2 In-Memory `MODE=PostgreSQL`, Mockito, `@WebMvcTest` Security Slice)
 - **검증 방법 및 실행 명령**:
   ```powershell
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   .\gradlew.bat clean test check
   ```
@@ -118,7 +118,7 @@
 - **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`MockRestServiceServer`, Mockito, `@WebMvcTest`)
 - **검증 방법 및 실행 명령**:
   ```powershell
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   .\gradlew.bat clean test check
   ```
@@ -163,7 +163,7 @@
 - **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`@WebMvcTest`, Mockito)
 - **검증 방법 및 실행 명령**:
   ```powershell
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   .\gradlew.bat clean test check
   ```
@@ -206,7 +206,7 @@
 - **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`@WebMvcTest`, Mockito)
 - **검증 방법 및 실행 명령**:
   ```powershell
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   .\gradlew.bat clean test check
   ```
@@ -249,7 +249,7 @@
 - **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`test` 프로파일: H2 In-Memory `MODE=PostgreSQL`)
 - **검증 방법 및 실행 명령**:
   ```powershell
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   $env:SPRING_PROFILES_ACTIVE = "test"
   .\gradlew.bat clean test check --no-daemon

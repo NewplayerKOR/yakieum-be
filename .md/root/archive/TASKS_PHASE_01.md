@@ -74,7 +74,7 @@
 - **검증 시점**: 2026-11-09
 - **검증 방법 및 실행 명령**:
   ```powershell
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   .\gradlew.bat clean build
   git check-ignore -v .env .env.local application-secret.yaml application-local.yaml cert.pem .env.example
@@ -128,7 +128,7 @@
 - **검증 방법 및 실행 명령**:
   ```powershell
   docker compose --env-file .env.example config
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   $env:SPRING_PROFILES_ACTIVE = "test"
   .\gradlew.bat clean test check --no-daemon
@@ -184,7 +184,7 @@
 - **검증 시점**: 2026-11-09
 - **검증 방법 및 실행 명령**:
   ```powershell
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   .\gradlew.bat clean test check
   ```

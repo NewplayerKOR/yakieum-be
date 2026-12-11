@@ -274,10 +274,10 @@ Planning Time: 1.611 ms / Execution Time: 6.894 ms (5회 중앙값 6.981 ms)
 
 ## 5. 독립 Gradle 전체 회귀 검증 결과 (`TASK-P21-QA-02`)
 
-- **실행 일시 / 환경**: `2026-12-04`, GraalVM JDK 25 (`C:\Users\parkt\.jdks\graalvm-jdk-25`), `src/` 무변경 상태에서 QA 독립 실행.
+- **실행 일시 / 환경**: `2026-12-04`, GraalVM JDK 25 (`<JDK_25_HOME>`), `src/` 무변경 상태에서 QA 독립 실행.
 - **실행 명령**:
   ```powershell
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   .\gradlew.bat clean checkstyleMain --rerun checkstyleTest --rerun test --rerun check jacocoTestReport --rerun bootJar --rerun --no-daemon
   ```
 
@@ -300,7 +300,7 @@ Planning Time: 1.611 ms / Execution Time: 6.894 ms (5회 중앙값 6.981 ms)
 docker compose up -d postgres redis
 
 # 2. 독립 Gradle 전체 회귀 + bootJar 빌드 (JDK 25)
-$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+$env:JAVA_HOME = "<JDK_25_HOME>"
 .\gradlew.bat clean checkstyleMain --rerun checkstyleTest --rerun test --rerun check jacocoTestReport --rerun bootJar --rerun --no-daemon
 
 # 3. 격리 임시 DB 생성 (기존 yakieum DB 무영향)

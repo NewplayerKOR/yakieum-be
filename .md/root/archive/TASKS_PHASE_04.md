@@ -17,7 +17,7 @@
     - Virtual Threads 비동기 발송 인프라: `NotificationConfig`(`notificationExecutor`: `Executors.newVirtualThreadPerTaskExecutor()`), `WebPushSender` 인터페이스, `MockWebPushSender`(`web-push.vapid.enabled=false` 기본), `VapidWebPushSender`(`web-push:5.1.2` + `BouncyCastleProvider` 기반 암호화·VAPID 발송, `404`/`410` 시 `GONE` 반환), `WebPushNotificationService`(Virtual Threads 병렬 발송 및 `GONE` 구독 자동 비활성화) 구현.
   - 검증 범위 및 결과:
     - 신규 테스트 4개 클래스 11개 케이스 작성 (`PushSubscriptionRepositoryTest` 1건, `PushSubscriptionServiceTest` 4건, `WebPushNotificationServiceTest` 2건, `NotificationControllerTest` 4건).
-    - `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat clean test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 33개 테스트 클래스 137개 케이스 100% 통과(통과 137, 실패 0, 오류 0, 건너뜀 0).
+    - `$env:JAVA_HOME = "<JDK_25_HOME>"; .\gradlew.bat clean test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 33개 테스트 클래스 137개 케이스 100% 통과(통과 137, 실패 0, 오류 0, 건너뜀 0).
   - 미실행/유의 사항:
     - 실제 VAPID 키를 이용한 외부 브라우저 Push 서버(`fcm.googleapis.com` 등) 실발송 테스트는 `VAPID_ENABLED=false` 환경에서 `MockWebPushSender`로 대체됨.
 
@@ -34,7 +34,7 @@
     - 배치 서비스 및 크론 스케줄러: `IntakeNotificationBatchService` 및 `IntakeReminderScheduler`(`0 0 0 * * *` 자정 선생성, `0 * * * * *` 1분 주기 정시/Snooze 발송 및 `Profile.missedThresholdMinutes` 경과 시 `MISSED` 전환·`ProfileShare(ACCEPTED, receiveMissedAlert=true)` 보호자 케어 알림 발송) 구현.
   - 검증 범위 및 결과:
     - 신규 단위 테스트 2개 클래스 5건 추가 (`RedisSchedulerLockManagerTest` 2건, `IntakeNotificationBatchServiceTest` 3건).
-    - `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 35개 테스트 클래스 142개 케이스 100% 통과(통과 142, 실패 0, 오류 0, 건너뜀 0).
+    - `$env:JAVA_HOME = "<JDK_25_HOME>"; .\gradlew.bat test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 35개 테스트 클래스 142개 케이스 100% 통과(통과 142, 실패 0, 오류 0, 건너뜀 0).
   - 미실행/유의 사항:
     - 실제 Redis 서버를 띄운 다중 인스턴스 동시 크론 경합 테스트는 로컬 단위 테스트(`StringRedisTemplate` Mock)로 검증되었으며, 실제 VAPID Push 발송은 `MockWebPushSender`로 대체됨.
 
@@ -53,7 +53,7 @@
       - `GET /api/v1/profiles/{profileId}/statistics/adherence?startDate=...&endDate=...` (`IntakeStatisticsController`) — 전체 및 약물별 순응도 집계
   - 검증 범위 및 결과:
     - 신규 테스트 6건 추가 (`IntakeStatisticsServiceTest` 3건, `IntakeStatisticsControllerTest` 2건, `IntakeLogControllerTest` 캘린더 테스트 1건).
-    - `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 37개 테스트 클래스 148개 케이스 100% 통과(통과 148, 실패 0, 오류 0, 건너뜀 0).
+    - `$env:JAVA_HOME = "<JDK_25_HOME>"; .\gradlew.bat test check --no-daemon` 실행 결과 `BUILD SUCCESSFUL`, 전체 37개 테스트 클래스 148개 케이스 100% 통과(통과 148, 실패 0, 오류 0, 건너뜀 0).
   - 미실행/유의 사항:
     - 실제 PostgreSQL 환경에서의 대량 이력 통계 쿼리 성능 프로파일링은 미실행(H2 PostgreSQL 모드 및 단위 테스트로 검증 완료).
 
@@ -91,7 +91,7 @@
 - **검증 환경**: Windows 11, GraalVM JDK 25 (`25.0.2`), Gradle 9.4.1, Spring Boot 4.1.2 (`@SpringBootTest`, `@AutoConfigureMockMvc`, H2 PostgreSQL Mode, Virtual Threads, `@MockitoBean`)
 - **검증 방법 및 실행 명령**:
   ```powershell
-  $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+  $env:JAVA_HOME = "<JDK_25_HOME>"
   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   $env:SPRING_PROFILES_ACTIVE = "test"
   .\gradlew.bat test check --no-daemon --rerun-tasks

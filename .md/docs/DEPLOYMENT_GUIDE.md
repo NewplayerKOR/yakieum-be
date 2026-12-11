@@ -230,7 +230,7 @@ Cloud Run은 요청이 없을 때 CPU를 절전(throttling)하므로, 최초 1�
 
 1. 로컬 `back` 프로젝트에서 아래 PowerShell 명령으로 Neon DB에 직접 1회 기동하여 동기화(실제 값은 본인 Neon/Upstash/식약처 값 사용):
    ```powershell
-   $env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"
+   $env:JAVA_HOME = "<JDK_25_HOME>"
    java -jar build\libs\yakieum-back-0.0.1-SNAPSHOT.jar `
      --spring.profiles.active=prod `
      --server.port=18099 `

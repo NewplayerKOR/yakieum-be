@@ -198,7 +198,7 @@
     - `bench_common.py`의 함수 기본 인자(`db=BENCH_DB`)가 import 시점에 바인딩되는 특성을 사전 식별해 `run_p21_qa02_after.py`에서 모든 DB/파일 호출에 `yakieum_bench_p21_after`와 `results_after/`를 명시 전달함으로써 기존 Before 파일(`results/`)과의 간섭 가능성을 원천 차단함.
     - 정리 검증 시 Redis `DBSIZE=5`(`auth:refresh:1~5`, 벤치마크 회원가입 토큰 키) 잔여를 탐지해 추가 정리 후 최종 `DBSIZE=0`을 확인함.
   - **검증 명령·범위 및 증거**:
-    - Gradle 명령: `$env:JAVA_HOME = "C:\Users\parkt\.jdks\graalvm-jdk-25"; .\gradlew.bat clean checkstyleMain --rerun checkstyleTest --rerun test --rerun check jacocoTestReport --rerun bootJar --rerun --no-daemon`
+    - Gradle 명령: `$env:JAVA_HOME = "<JDK_25_HOME>"; .\gradlew.bat clean checkstyleMain --rerun checkstyleTest --rerun test --rerun check jacocoTestReport --rerun bootJar --rerun --no-daemon`
     - After 하네스 및 원시 증거: `scratch/p21_benchmark/run_p21_qa02_after.py`, `results_after/{phase_a_gradle_regression.json, qa02_after_all.json, explain_dev02_after.txt, app_dev04_after_sync.log, app_dev02_after_sql_debug.log, app_dev02_after_http.log, app_dev01_after_p45.log, app_dev03_after_pool5.log, phase_c_cleanup_and_immutability.json}`.
     - 무결성 및 정리 확인: Before 원시 결과 15개 파일(`results/`) SHA-256 **15/15 100% 일치**(`0 bytes changed`), `git diff -- src` SHA-256 작업 전후 일치(`QA src/ 수정 0건`), `DROP DATABASE yakieum_bench_p21_after`(`REMAINING_BENCH_DBS=0`), `yakieum` DB 무변동(`users=0`, `pill_identification_items=0`), Redis `DBSIZE=0`, 포트 `18091`/`19081` Listen `0건`, 수정 문서 4종 UTF-8(No BOM)·`U+FFFD=0`·`CJK=0`·시크릿 미노출·상대 링크 무결성 확인.
   - **미실행 사항**:
