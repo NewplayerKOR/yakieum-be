@@ -27,6 +27,11 @@
 
 ## 3. Recent Completions (최근 완료 요약)
 
+- [x] `TASK-P22-QA-01` 운영 Neon PostgreSQL 80.2 CU-hours 과다 소진 원인 실측 규명, Secret Manager 긴급 복구(`SCHEDULING_ENABLED=false`) 및 `prod` 프로파일 서버리스 절전 Fail-Safe 하드닝 (완료일: 2026-12-13)
+  - 핵심 결과: 운영 GCP(`phill-log-prod`) 포렌식으로 Secret Manager(`phill-log-secrets-key`)의 `SCHEDULING_ENABLED=true`로 인해 내장 `@Scheduled`(`[scheduling-*]`)가 Smart Gate를 우회해 매분 Neon DB를 직타하던 근본 원인을 100% 확정하고, Secret Manager `v9`(`SCHEDULING_ENABLED=false`, `DB_POOL_IDLE_TIMEOUT_MS=30000`)·로컬 `.env.prod` 즉시 복구 및 `application.yaml` `prod` 프로파일 Fail-Safe 기본값·`.env.prod.example`·`DEPLOYMENT_GUIDE.md`·`YakieumBackApplicationTests` 회귀 테스트·`SmtpMailPropertiesImportIntegrationTest` 로컬 `.env` 격리를 반영함.
+  - 검증 범위: 로컬 Gradle 회귀(**103개 클래스 / 467개 테스트 100% 통과**, Checkstyle `main`/`test` 0건, JaCoCo Line `91.53%` / Instruction `92.69%` / Branch `72.60%`, `bootJar` `94.74 MB`), GitHub Actions `deploy-cloudrun.yml` Run `#49081989105`(`5f3ba06`) 성공, 운영 Cloud Run 새 리비전 `yakieum-back-00019-q2h`(트래픽 100%)에서 `/api/health` 200·2회 연속 분 경계 `/tick` 200(`91ms`)·기동 후 에러 `0건`·전 리비전 `[scheduling-*]` `0건` 실증 완료.
+  - 원문 링크: [TASKS_PHASE_22.md](archive/TASKS_PHASE_22.md)
+
 - [x] `TASK-P21-QA-02` Phase 21 개선 후 After 정량 재측정, 전체 회귀 검증 및 포트폴리오 벤치마크 리포트(`.md/docs/PERFORMANCE_BENCHMARK.md`)·`README.md` 요약 반영 (완료일: 2026-12-04)
   - 핵심 결과: Before 원시 결과 15개 파일(`results/`) SHA-256 100% 불변 및 `src/` 무변경 상태에서 `DEV-01`~`DEV-04` After 실측 완료 — ① `DEV-04` 앱 자체 실 식약처 256/256페이지(고유 25,517건, `HTTP 403` 0건) `13.14초` 자동 동기화, ② `DEV-02` `SELECT count(*)` 0회(`Q1` 2→1회·`Q2` 3→2회·0건 시 `LIMIT 1` `0.022ms` 75×, `C=10` 캐시 미스 `p95 50.32→25.47ms` `-49.4%`·RPS `+36.4%`), ③ `DEV-01` `pool=45` 3개 시나리오 5/5라운드 정합성 100%(중복 전이·Lost Update·중복 알림·데드락 0건), ④ `DEV-03` 운영 `pool=5` 10스레드 벽시계 `30,076.52ms → 평균 73.63ms`(408.5×)·`500`/타임아웃/알림 유실 0건 달성 후 `.md/docs/PERFORMANCE_BENCHMARK.md` 최종 확정 및 `README.md` 정량 요약 표 반영.
   - 검증 범위: 독립 `.\gradlew.bat clean checkstyleMain --rerun checkstyleTest --rerun test --rerun check jacocoTestReport --rerun bootJar --rerun --no-daemon`(**103개 클래스 / 466개 테스트 100% 통과**, Checkstyle `main`/`test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`, `bootJar` `94.74 MB`), 격리 DB `yakieum_bench_p21_after` 삭제(`REMAINING_BENCH_DBS=0`)·Redis `DBSIZE=0`·Before 15파일 SHA-256 불변·문서 UTF-8(No BOM)/`U+FFFD=0`/`CJK=0`/시크릿 미노출 검증 완료.
@@ -45,11 +50,6 @@
 - [x] `TASK-P21-DEV-02` 낱알 식별 검색(`PillIdentificationService`) 캐시 미스 시 매 요청 `SELECT COUNT(*)` 풀카운트 제거 (완료일: 2026-12-04)
   - 핵심 결과: `PillIdentificationItemRepository`에 `SELECT 1 FROM pill_identification_items LIMIT 1` 기반 `existsAnyItem()`을 도입하고 `PillIdentificationService`에서 매칭 결과(`totalElements > 0`) 시 존재 확인 쿼리 자체를 생략하며 0건일 때와 `PillIdentificationSyncService.triggerAsyncSyncIfEmpty()`에서만 `existsAnyItem()`을 사용하도록 교체해 전체 행 `SELECT COUNT(*)`를 완전 제거함.
   - 검증 범위: `.\gradlew.bat clean check jacocoTestReport bootJar` — JUnit **103개 클래스 / 466개 테스트 100% 통과**(`PillIdentificationServiceTest` 9/9, `PillIdentificationSyncServiceTest` 5/5, `Phase14*` 6/6 통과), Checkstyle `main`/`test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`(PostgreSQL 25,513건 SQL/레이턴시 After 재측정은 `TASK-P21-QA-02` 인계).
-  - 원문 링크: [TASKS_PHASE_21.md](archive/TASKS_PHASE_21.md)
-
-- [x] `TASK-P21-DEV-01` 다중 보호자 동시 복약 체크(`PATCH .../status`, `batch-status`) 시 `IntakeLog` 중복 전이·`Medication.remainingQuantity` Lost Update 및 중복 알림 방어 (완료일: 2026-12-04)
-  - 핵심 결과: Flyway 스키마 무변경 범위에서 `IntakeLogRepository`·`MedicationRepository`에 비-JOIN `@Lock(LockModeType.PESSIMISTIC_WRITE)` 오름차순 잠금 메서드를 추가하고 `IntakeLogService`(`updateIntakeStatus`, `batchUpdateIntakeStatus`, `snoozeIntakeLog`)에 2단계 비관적 잠금(`IntakeLog.id ASC` → `Medication.id ASC`)과 `HibernateProxy` 무초기화 ID 추출을 적용해 `IntakeConcurrencyIntegrationTest`(동일 로그 20스레드·동일 약물 10로그 10스레드·`batch-status` 20스레드·교차 약물 데드락 검증) 4종 전량 통과를 달성함.
-  - 검증 범위: `.\gradlew.bat clean check jacocoTestReport bootJar` — JUnit **103개 클래스 / 466개 테스트 100% 통과**, Checkstyle `main`/`test` 0건, JaCoCo Line `91.55%` / Instruction `92.71%` / Branch `72.60%`, `bootJar`(`94.74 MB`)(로컬 PostgreSQL 18 5라운드 After 재측정은 `TASK-P21-QA-02` 인계).
   - 원문 링크: [TASKS_PHASE_21.md](archive/TASKS_PHASE_21.md)
 
 ---
@@ -77,3 +77,4 @@
 - [Phase 19 완료 보관 기록 (TASKS_PHASE_19.md)](archive/TASKS_PHASE_19.md)
 - [Phase 20 완료 보관 기록 (TASKS_PHASE_20.md)](archive/TASKS_PHASE_20.md)
 - [Phase 21 완료 보관 기록 (TASKS_PHASE_21.md)](archive/TASKS_PHASE_21.md)
+- [Phase 22 완료 보관 기록 (TASKS_PHASE_22.md)](archive/TASKS_PHASE_22.md)
