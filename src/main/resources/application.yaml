@@ -235,6 +235,10 @@ spring:
   config:
     activate:
       on-profile: prod
+  datasource:
+    hikari:
+      minimum-idle: ${DB_POOL_MIN_IDLE:0}
+      idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:30000}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -251,7 +255,13 @@ jwt:
   access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:1800000}
   cookie-secure: ${JWT_COOKIE_SECURE:true}
 
+mfds:
+  pill-identification:
+    sync-on-startup: ${MFDS_PILL_ID_SYNC_ON_STARTUP:false}
+
 yakieum:
+  scheduling:
+    enabled: ${SCHEDULING_ENABLED:false}
   email-verification:
     required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:true}
 

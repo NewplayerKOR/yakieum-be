@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.yakieum.domain.user.config.PasswordResetProperties;
 import com.yakieum.domain.user.config.SignupEmailVerificationProperties;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -217,20 +219,37 @@ class SmtpMailPropertiesImportIntegrationTest {
 	}
 
 	private ConfigurableApplicationContext runWithImportedProperties(Path envFile, String profile) {
-		String mainApplicationYaml = Path.of("src/main/resources/application.yaml")
-				.toAbsolutePath()
-				.normalize()
-				.toString()
-				.replace('\\', '/');
+		Path isolatedApplicationYaml = createIsolatedApplicationYaml();
+		String normalizedYamlPath = isolatedApplicationYaml.toAbsolutePath().normalize().toString().replace('\\', '/');
 		String normalizedEnvPath = envFile.toAbsolutePath().normalize().toString().replace('\\', '/');
 		return new SpringApplicationBuilder(MailImportTestConfiguration.class)
 				.web(WebApplicationType.NONE)
 				.bannerMode(Banner.Mode.OFF)
 				.run(
 						"--spring.profiles.active=" + profile,
-						"--spring.config.location=file:" + mainApplicationYaml,
+						"--spring.config.location=file:" + normalizedYamlPath,
 						"--spring.config.import=file:" + normalizedEnvPath + "[.properties]"
 				);
+	}
+
+	private Path createIsolatedApplicationYaml() {
+		try {
+			String yaml = Files.readString(Path.of("src/main/resources/application.yaml"), StandardCharsets.UTF_8);
+			String nonexistentLocalEnv = tempDir.resolve("nonexistent-local.env")
+					.toAbsolutePath()
+					.normalize()
+					.toString()
+					.replace('\\', '/');
+			String isolatedYaml = yaml.replace(
+					"optional:file:.env[.properties]",
+					"optional:file:" + nonexistentLocalEnv + "[.properties]"
+			);
+			Path target = tempDir.resolve("isolated-application.yaml");
+			Files.writeString(target, isolatedYaml, StandardCharsets.UTF_8);
+			return target;
+		} catch (IOException ex) {
+			throw new UncheckedIOException("테스트 격리용 application.yaml 생성에 실패했습니다.", ex);
+		}
 	}
 
 	@Configuration(proxyBeanMethods = false)

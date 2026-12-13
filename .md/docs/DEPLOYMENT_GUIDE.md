@@ -144,7 +144,8 @@ GitHub Actions가 이미지를 배포하기 전에, Cloud Run 서비스 껍데�
      | `DB_USERNAME` | Step 1의 Neon 사용자명 |
      | `DB_PASSWORD` | Step 1의 Neon 비밀번호 |
      | `DB_POOL_MAX_SIZE` | `5` |
-     | `DB_POOL_MIN_IDLE` | `0` |
+     | `DB_POOL_MIN_IDLE` | `0` (`prod` 프로파일 기본값 `0`, Neon 5분 자동 절전 보호 필수) |
+     | `DB_POOL_IDLE_TIMEOUT_MS` | `30000` (`prod` 프로파일 기본값 30초, 유휴 커넥션 즉시 반납으로 절전 진입 가속) |
      | `REDIS_HOST` | Step 2의 Upstash 호스트 |
      | `REDIS_PORT` | `6379` |
      | `REDIS_PASSWORD` | Step 2의 Upstash 비밀번호 |
@@ -302,6 +303,10 @@ GCP Cloud Scheduler는 결제 계정당 **월 3개 Job까지 영구 무료**입�
   - **GCP Cloud Scheduler**: 총 3 Job (무료 한도 3 Job 내 `$0`).
   - **Upstash Redis**: 매 1분 Smart Gate `GET` 1회 = 월 약 `43,200` 커맨드 (무료 월 `500,000` 커맨드의 ~8.6%).
   - **Neon PostgreSQL**: 예정 도래 시각 전 유휴 `tick`은 DB 커넥션을 열지 않고 즉시 `skipped: true`를 반환하므로 5분 무활동 자동 절전(Scale-to-Zero)이 정상 유지됩니다.
+  - **절전 무력화 주의 (`SCHEDULING_ENABLED=false` 필수)**: Cloud Scheduler의 1분 `/tick`이 Cloud Run 컨테이너를 Warm 상태로 유지하므로, 비밀 볼륨(`/secrets/.env`)에 `SCHEDULING_ENABLED=true`가 남아 있으면 컨테이너 내부의 `@Scheduled` 스레드(`[scheduling-*]`)가 Smart Gate를 우회해 매분 Neon DB에 직접 쿼리를 실행하며 월간 100 CU-hours를 약 16일 만에 소진시킵니다. 배포 후 아래 명령으로 내장 스케줄러 스레드 로그가 `0건`인지 반드시 확인하세요:
+    ```powershell
+    gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="yakieum-back" AND textPayload:"[scheduling-"' --limit=10 --format="value(timestamp,textPayload)"
+    ```
 
 ### 11-3. 운영 트리거 및 실단말 알림 진단 검증
 1. **시크릿 Fail-Closed 차단 검증 (`403 Forbidden`)**:

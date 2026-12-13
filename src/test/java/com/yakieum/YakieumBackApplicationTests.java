@@ -131,4 +131,25 @@ class YakieumBackApplicationTests {
 		assertThat(String.valueOf(defaultSource.getProperty("mfds.dur.read-timeout-ms"))).contains(":3500}");
 	}
 
+	@Test
+	@DisplayName("TASK-P22-QA-01: prod 프로파일은 Neon Scale-to-Zero 보호를 위해 DB_POOL_MIN_IDLE=0, IDLE_TIMEOUT=30000, SCHEDULING_ENABLED=false, SYNC_ON_STARTUP=false를 기본값으로 강제한다")
+	void prodProfileEnforcesServerlessScaleToZeroFailSafeDefaults() throws Exception {
+		YamlPropertySourceLoader yamlLoader = new YamlPropertySourceLoader();
+		List<PropertySource<?>> mainSources = yamlLoader.load(
+				"mainApplicationYaml",
+				new FileSystemResource(Path.of("src/main/resources/application.yaml"))
+		);
+
+		PropertySource<?> prodSource = mainSources.stream()
+				.filter(source -> "prod".equals(source.getProperty("spring.config.activate.on-profile")))
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("application.yaml에 prod 프로파일 섹션이 없습니다."));
+
+		assertThat(String.valueOf(prodSource.getProperty("spring.datasource.hikari.minimum-idle"))).contains(":0}");
+		assertThat(String.valueOf(prodSource.getProperty("spring.datasource.hikari.idle-timeout"))).contains(":30000}");
+		assertThat(String.valueOf(prodSource.getProperty("yakieum.scheduling.enabled"))).contains(":false}");
+		assertThat(String.valueOf(prodSource.getProperty("mfds.pill-identification.sync-on-startup")))
+				.contains(":false}");
+	}
+
 }
