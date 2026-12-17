@@ -20,8 +20,9 @@ import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * 운영 SMTP 활성화({@code yakieum.password-reset.mail-enabled=true}) 시
- * UTF-8 HTML + Plain-Text 멀티파트로 비밀번호 재설정 메일을 발송하는 구현체 (SRS.md 5.19절).
+ * {@code yakieum.password-reset.mail-enabled=true} 설정 시 활성화되는 운영 SMTP 비밀번호 재설정 메일 발송기다.
+ * {@code spring.mail.*}에 구성된 UTF-8 인코딩, SMTP 타임아웃(연결·읽기·쓰기 기본 5초), STARTTLS 필수 정책이 적용된
+ * {@link JavaMailSender}로 HTML + Plain-Text 멀티파트 메일을 발송한다.
  */
 @Slf4j
 @Component
@@ -35,7 +36,8 @@ public class SmtpPasswordResetMailSender implements PasswordResetMailSender {
 	private final PasswordResetProperties properties;
 
 	/**
-	 * 애플리케이션 기동 시 SMTP 발송에 필요한 JavaMailSender 및 발신 주소 설정 정합성을 점검한다.
+	 * 애플리케이션 기동 시 {@link JavaMailSender} 빈, SMTP 호스트({@code SPRING_MAIL_HOST}), 발신 주소 형식을 Fail-Fast 검증한다.
+	 * 메일 설정이 누락된 채 운영 서버가 기동되어 런타임 발송 시점에 뒤늦게 장애가 나는 상황을 차단한다.
 	 */
 	@PostConstruct
 	void validateConfiguration() {
@@ -63,6 +65,11 @@ public class SmtpPasswordResetMailSender implements PasswordResetMailSender {
 		);
 	}
 
+	/**
+	 * 재설정 베이스 URL에 1회용 {@code token} 쿼리 파라미터를 결합하고 UTF-8 멀티파트(Plain-Text + HTML) 메일을 발송한다.
+	 * MIME 구성 실패는 {@link MailPreparationException}으로 감싸고 SMTP 전송 오류({@link MailException})는 그대로 전파해
+	 * 상위 서비스가 미전송 토큰을 정리하도록 유도한다.
+	 */
 	@Override
 	public void sendPasswordResetMail(String toEmail, String userName, String resetToken, long ttlMinutes) {
 		JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
@@ -78,6 +85,7 @@ public class SmtpPasswordResetMailSender implements PasswordResetMailSender {
 
 		try {
 			MimeMessage mimeMessage = mailSender.createMimeMessage();
+			// HTML 렌더링을 지원하지 않는 메일 클라이언트를 위해 multipart=true로 Plain-Text와 HTML 본문을 함께 첨부한다.
 			MimeMessageHelper helper = new MimeMessageHelper(
 					mimeMessage,
 					true,
@@ -109,6 +117,9 @@ public class SmtpPasswordResetMailSender implements PasswordResetMailSender {
 				+ "본인이 요청하지 않은 경우 이 메일을 무시하셔도 됩니다.";
 	}
 
+	/**
+	 * HTML 삽입을 방지하기 위해 회원 이름과 링크를 이스케이프한 반응형 HTML 본문을 생성한다.
+	 */
 	private String buildHtmlBody(String userName, String resetLink, long ttlMinutes) {
 		String escapedName = HtmlUtils.htmlEscape(resolveSafeName(userName));
 		String escapedLink = HtmlUtils.htmlEscape(resetLink);

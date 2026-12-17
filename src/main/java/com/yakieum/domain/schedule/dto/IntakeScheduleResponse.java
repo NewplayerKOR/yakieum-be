@@ -12,7 +12,7 @@ import java.time.LocalTime;
 import java.util.List;
 
 /**
- * 하이브리드 복약 스케줄 상세·목록 응답 DTO (API_SPEC.md 8.1~8.2절).
+ * 하이브리드 복약 스케줄 상세·목록 조회 응답 DTO이다 (API_SPEC.md 8.1~8.2절).
  */
 public record IntakeScheduleResponse(
 		Long scheduleId,
@@ -35,7 +35,9 @@ public record IntakeScheduleResponse(
 ) {
 
 	/**
-	 * Phase 01~12 하위 호환용 생성자(투여경로 기본값 ORAL 적용).
+	 * 투여경로({@code administrationRoute})를 생략한 호출자와의 하위 호환을 유지하기 위한 보조 생성자이다.
+	 *
+	 * <p>투여경로가 지정되지 않으면 기본값 {@link AdministrationRoute#ORAL}로 위임하여 정규 생성자를 호출한다.
 	 */
 	public IntakeScheduleResponse(
 			Long scheduleId,
@@ -74,6 +76,12 @@ public record IntakeScheduleResponse(
 		);
 	}
 
+	/**
+	 * {@link IntakeSchedule} 엔티티를 응답 DTO로 변환한다.
+	 *
+	 * <p>약물 투여경로가 {@code null}이면 기본값 {@link AdministrationRoute#ORAL}로 보정하고,
+	 * 쉼표 구분 요일 마스크 문자열을 요일 코드 리스트로 파싱한다.
+	 */
 	public static IntakeScheduleResponse from(IntakeSchedule schedule) {
 		return new IntakeScheduleResponse(
 				schedule.getId(),

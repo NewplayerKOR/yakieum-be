@@ -23,7 +23,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 이메일 기반 비밀번호 찾기·재설정 비즈니스 로직을 처리하는 서비스 (SRS.md 5.14, 5.19절, API_SPEC.md 14.2~14.3절).
+ * 이메일 기반 비밀번호 찾기(재설정 링크 발송)와 1회용 토큰 검증·비밀번호 변경 비즈니스 로직을 처리한다.
+ * 계정 열거 공격 차단, Redis {@code GETDEL} 1회용 토큰 소비, 커밋 이후 기존 세션 일괄 무효화를 보장한다.
  */
 @Slf4j
 @Service
@@ -42,12 +43,16 @@ public class PasswordResetService {
 	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
-	 * 비밀번호 재설정 요청을 처리한다.
-	 * 계정 열거 공격 방지를 위해 미가입 이메일이나 소셜 전용 계정이더라도 예외를 발생시키지 않고 동일 200 응답 흐름을 유지한다.
+	 * 비밀번호 재설정 메일 발송을 요청한다.
+	 * 이메일 열거 공격(Email Enumeration)을 방지하기 위해 미가입 이메일·소셜 전용 계정·메일 전송 실패 모두
+	 * 외부 예외를 노출하지 않고 동일한 정상 응답 흐름을 유지한다.
+	 *
+	 * @param request 비밀번호 재설정을 요청할 이메일 DTO
 	 */
 	public void requestPasswordReset(PasswordResetRequest request) {
 		String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
 		Optional<User> optionalUser = userRepository.findByEmail(normalizedEmail);
+		// 계정 존재 여부나 소셜 전용 계정 여부가 응답으로 드러나지 않도록 조용히 반환한다.
 		if (optionalUser.isEmpty()) {
 			return;
 		}
@@ -62,6 +67,7 @@ public class PasswordResetService {
 		try {
 			passwordResetMailSender.sendPasswordResetMail(user.getEmail(), user.getName(), resetToken, ttlMinutes);
 		} catch (RuntimeException ex) {
+			// 미전송 1회용 토큰이 Redis에 고아 키로 남지 않도록 즉시 삭제하되, 실패 자체를 외부 응답으로 노출하지 않는다.
 			deleteTokenQuietly(resetToken);
 			log.error(
 					"비밀번호 재설정 메일 발송에 실패해 미전송 1회용 토큰을 정리했습니다. userId={}, email={}",
@@ -73,11 +79,16 @@ public class PasswordResetService {
 	}
 
 	/**
-	 * 1회용 토큰을 원자적으로 소비하고 새 비밀번호로 변경한 뒤 기존 Refresh/Access Token을 즉시 무효화한다.
+	 * 1회용 재설정 토큰을 원자적으로 소비하고 새 비밀번호(BCrypt)로 변경한 뒤 기존 세션을 일괄 무효화한다.
+	 * 세션 무효화는 {@link RefreshTokenRevokeEvent}를 통해 트랜잭션 커밋 완료({@code AFTER_COMMIT}) 시점에만 실행한다.
+	 *
+	 * @param request 1회용 재설정 토큰과 새 평문 비밀번호 DTO
+	 * @throws BusinessException 토큰 만료·미존재·이미 소비되었거나 대상 계정이 LOCAL이 아닌 경우({@code AUTH_PASSWORD_RESET_TOKEN_INVALID})
 	 */
 	@Transactional
 	public void confirmPasswordReset(PasswordResetConfirmRequest request) {
 		String trimmedToken = request.token().trim();
+		// GETDEL 원자 소비로 동일 토큰의 재사용과 동시 변경 요청 경합을 차단한다.
 		Long userId = passwordResetTokenRepository.consumeUserId(trimmedToken)
 				.orElseThrow(() -> new BusinessException(ErrorCode.AUTH_PASSWORD_RESET_TOKEN_INVALID));
 
@@ -89,6 +100,7 @@ public class PasswordResetService {
 		applicationEventPublisher.publishEvent(new RefreshTokenRevokeEvent(user.getId()));
 	}
 
+	// 토큰 정리 중 발생하는 보조 Redis 오류가 로그 기록 흐름을 방해하지 않도록 흡수한다.
 	private void deleteTokenQuietly(String token) {
 		try {
 			passwordResetTokenRepository.delete(token);

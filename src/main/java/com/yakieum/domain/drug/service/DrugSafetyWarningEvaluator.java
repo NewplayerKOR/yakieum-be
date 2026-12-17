@@ -17,8 +17,19 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /**
- * 복용 대상자 프로필(연령대, 임부·수유부 여부, 알레르기·기저질환 메모), DUR 8대 안전성 캐시 및
- * 프로필 내 활성 약물/사전체크 후보군과의 병용금기·효능군중복 교차 검증을 수행하는 평가기 (SRS.md 5.6절, API_SPEC.md 6.2절).
+ * 복용 대상자 프로필(연령대·임부·수유부 여부·알레르기 및 기저질환 메모), 식약처 DUR 8대 임상 안전성 캐시,
+ * 프로필 내 활성 복용 약물·신규 처방 후보군과의 교차 검증 결과를 바탕으로 8대 안전 경고를 평가한다
+ * (SRS.md 5.6절, API_SPEC.md 6.2절).
+ *
+ * <p>평가 대상 8대 안전 경고는 다음과 같다:
+ * 연령 주의({@code AGE_CAUTION}: DUR 특정연령대금기·노인주의 및 라벨 키워드 폴백),
+ * 임부·수유부 금기({@code PREGNANCY_CONTRAINDICATION}),
+ * 병용금기({@code CONCOMITANT_CONTRAINDICATION}),
+ * 효능군중복({@code EFFICACY_DUPLICATION}),
+ * 서방정분할주의({@code SPLIT_CAUTION}),
+ * 용량주의({@code DOSAGE_LIMIT}),
+ * 투여기간주의({@code DURATION_LIMIT}),
+ * 알레르기·기저질환 메모 대조({@code ALLERGY_CONTRAINDICATION}).
  */
 @Component
 public class DrugSafetyWarningEvaluator {
@@ -51,20 +62,21 @@ public class DrugSafetyWarningEvaluator {
 	private static final List<String> SENIOR_KEYWORDS = List.of(
 			"고령자", "노인"
 	);
+	// 자유 텍스트 알레르기·기저질환 메모에서 의약품 문구와 무관하게 빈출하는 일반 서술어를 제외해 오탐을 방지한다.
 	private static final Set<String> MEMO_STOPWORDS = Set.of(
 			"계열", "항생제", "발진", "이력", "기저질환", "알레르기",
 			"병력", "환자", "복용", "주의", "있음", "없음", "약물", "증상"
 	);
 
 	/**
-	 * 단일 의약품 캐시와 프로필 정보만으로 맞춤형 주의 배지를 평가한다 (기존 2-인자 호환 메서드).
+	 * 단일 의약품 캐시와 프로필 정보만으로 맞춤형 주의 경고를 평가한다 (기존 2인자 호출 호환용).
 	 */
 	public List<DrugWarningResponse> evaluate(DrugCache drugCache, Profile profile) {
 		return evaluate(drugCache, null, profile, List.of(), Map.of());
 	}
 
 	/**
-	 * 의약품 캐시 + DUR 캐시 + 프로필 정보 + 현재 활성 복용 약물 목록(교차 검증 대상)으로 7대 안전 경고를 평가한다.
+	 * 의약품 캐시, DUR 캐시, 프로필 정보, 현재 활성 복용 약물 목록(교차 검증 대상)을 종합해 8대 안전 경고를 평가한다.
 	 */
 	public List<DrugWarningResponse> evaluate(
 			DrugCache drugCache,
@@ -78,7 +90,8 @@ public class DrugSafetyWarningEvaluator {
 	}
 
 	/**
-	 * 일반화된 교차 검증 대상(기존 활성 약물 + 신규 처방 후보)을 받아 7대 안전 경고를 평가한다.
+	 * 일반화된 교차 검증 대상(기존 활성 복용 약물과 신규 처방 후보군)을 받아 8대 안전 경고를 순서대로 평가한다.
+	 * {@code drugCache} 또는 {@code profile}이 null이면 빈 목록을 반환한다.
 	 */
 	public List<DrugWarningResponse> evaluateWithCandidates(
 			DrugCache drugCache,
@@ -100,6 +113,11 @@ public class DrugSafetyWarningEvaluator {
 		return warnings;
 	}
 
+	/**
+	 * 1. 연령 주의({@code AGE_CAUTION})를 평가한다.
+	 * 소아(만 12세 미만)는 DUR 특정연령대금기 → 주의 문구 키워드 순으로, 고령자(만 65세 이상)는
+	 * DUR 노인주의 → 고령자 키워드 포함 DUR 연령금기 → 주의 문구 키워드 순으로 폴백하여 1건만 배출한다.
+	 */
 	private void evaluateAgeCaution(
 			DrugCache drugCache,
 			DrugDurCache durCache,
@@ -176,6 +194,10 @@ public class DrugSafetyWarningEvaluator {
 		}
 	}
 
+	/**
+	 * 2. 임부·수유부 금기({@code PREGNANCY_CONTRAINDICATION})를 평가한다.
+	 * 프로필에 임부·수유부 플래그가 켜져 있고 DUR 임부금기 내용이 존재할 때만 {@code DANGER} 경고를 생성한다.
+	 */
 	private void evaluatePregnancyContraindication(
 			DrugDurCache durCache,
 			Profile profile,
@@ -198,6 +220,10 @@ public class DrugSafetyWarningEvaluator {
 		}
 	}
 
+	/**
+	 * 3. 병용금기({@code CONCOMITANT_CONTRAINDICATION})와 4. 효능군중복({@code EFFICACY_DUPLICATION})을 교차 평가한다.
+	 * 자기 자신({@code itemSeq} 일치)과의 자가 충돌을 제외하고, 동일 동료 약물당 각 경고 유형은 1회만 배출한다.
+	 */
 	private void evaluateCrossInteractions(
 			DrugCache targetDrug,
 			DrugDurCache targetDur,
@@ -215,7 +241,7 @@ public class DrugSafetyWarningEvaluator {
 			if (peer == null || !hasText(peer.itemSeq())) {
 				continue;
 			}
-			// 자기 자신과 동일한 품목기준코드인 경우 자기 충돌 제외
+			// 자기 자신과 동일한 품목기준코드는 자기 충돌로 오탐되지 않도록 제외한다.
 			if (peer.itemSeq().equals(targetDrug.getItemSeq())) {
 				continue;
 			}
@@ -224,7 +250,7 @@ public class DrugSafetyWarningEvaluator {
 					? "MED:" + peer.medicationId()
 					: "ITEM:" + peer.itemSeq();
 
-			// 3. 병용금기 (양방향 검사)
+			// 3. 병용금기를 양방향으로 검사한다.
 			String concomitantReason = findConcomitantReason(targetDrug, targetDur, peer);
 			if (hasText(concomitantReason) && emittedConcomitantKeys.add(peerIdentityKey)) {
 				String prefix = peer.existingMedication() ? "현재 복용 중인 " : "동시 점검 약물 ";
@@ -240,7 +266,7 @@ public class DrugSafetyWarningEvaluator {
 				));
 			}
 
-			// 4. 효능군중복 (동일 효능군 코드 또는 효능군명, 서로 다른 itemSeq)
+			// 4. 서로 다른 품목 간 동일 효능군 코드 또는 효능군명 중복을 검사한다.
 			if (isEfficacyDuplicated(targetDur, peer.durCache()) && emittedEfficacyKeys.add(peerIdentityKey)) {
 				String groupLabel = hasText(targetDur.getEfficacyGroupName())
 						? targetDur.getEfficacyGroupName()
@@ -260,6 +286,9 @@ public class DrugSafetyWarningEvaluator {
 		}
 	}
 
+	/**
+	 * 5. 서방정분할주의({@code SPLIT_CAUTION})를 평가한다. 프로필 조건과 무관하게 품목 자체의 제형 파손 위험을 경고한다.
+	 */
 	private void evaluateSplitCaution(DrugDurCache durCache, List<DrugWarningResponse> warnings) {
 		if (durCache != null && hasText(durCache.getSplitCautionContent())) {
 			warnings.add(new DrugWarningResponse(
@@ -275,6 +304,9 @@ public class DrugSafetyWarningEvaluator {
 		}
 	}
 
+	/**
+	 * 6. 용량주의({@code DOSAGE_LIMIT})와 7. 투여기간주의({@code DURATION_LIMIT})를 각각 {@code INFO} 수준으로 안내한다.
+	 */
 	private void evaluateDosageAndDurationLimits(DrugDurCache durCache, List<DrugWarningResponse> warnings) {
 		if (durCache == null) {
 			return;
@@ -305,6 +337,10 @@ public class DrugSafetyWarningEvaluator {
 		}
 	}
 
+	/**
+	 * 8. 프로필 알레르기·기저질환 메모({@code ALLERGY_CONTRAINDICATION})를 의약품 주의 문구·상호작용·주성분과 대조한다.
+	 * 구분자 분리, 말미 조사 제거, 불용어 제외를 거친 2자 이상 유효 키워드만 매칭해 과도한 오탐을 줄인다.
+	 */
 	private void evaluateAllergyAndConditionKeywords(
 			DrugCache drugCache,
 			Profile profile,
@@ -343,6 +379,10 @@ public class DrugSafetyWarningEvaluator {
 		}
 	}
 
+	/**
+	 * 식약처 DUR 병용금기 데이터가 한쪽 품목에만 비대칭 등재되는 누락을 보완하기 위해
+	 * 대상 약물 → 동료 약물 방향과 동료 약물 → 대상 약물 방향을 양방향으로 검사한다.
+	 */
 	private static String findConcomitantReason(
 			DrugCache targetDrug,
 			DrugDurCache targetDur,
@@ -370,6 +410,10 @@ public class DrugSafetyWarningEvaluator {
 		return null;
 	}
 
+	/**
+	 * 병용금기 대상 레코드가 후보 약물과 일치하는지 판별한다.
+	 * 품목기준코드 일치를 최우선으로 검사하고, 성분명 부분 일치는 1글자 오탐을 막기 위해 2자 이상일 때만 적용한다.
+	 */
 	private static boolean matchesTarget(
 			DurContraindicatedTarget contraindication,
 			String candidateItemSeq,
@@ -443,6 +487,9 @@ public class DrugSafetyWarningEvaluator {
 		return candidates;
 	}
 
+	/**
+	 * 자유 텍스트 알레르기·기저질환 메모를 구분자로 분리한 뒤 말미 조사와 불용어를 제거해 2자 이상 유효 키워드 집합을 추출한다.
+	 */
 	static Set<String> extractKeywords(String memo) {
 		String[] tokens = memo.split("[,;/\\s()\\[\\]·]+");
 		Set<String> keywords = new LinkedHashSet<>();
@@ -474,6 +521,9 @@ public class DrugSafetyWarningEvaluator {
 		return false;
 	}
 
+	/**
+	 * 모든 안전 경고 메시지 말미에 전문가 상담 안내 문구를 보장한다. 이미 안내 문구가 포함된 경우 중복 부착하지 않는다.
+	 */
 	private static String withConsultation(String rawMessage) {
 		String trimmed = rawMessage == null ? "" : rawMessage.trim();
 		if (trimmed.contains("담당 의사 또는 약사")) {
@@ -503,7 +553,7 @@ public class DrugSafetyWarningEvaluator {
 	}
 
 	/**
-	 * 교차 검증(기존 활성 복용 약물 또는 신규 처방 후보) 대상 모델.
+	 * 교차 검증(기존 활성 복용 약물 또는 신규 처방 후보)에 참여하는 비교 대상 약물 모델이다.
 	 */
 	public record CrossCheckCandidate(
 			Long medicationId,

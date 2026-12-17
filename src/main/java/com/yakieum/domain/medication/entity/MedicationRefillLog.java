@@ -21,7 +21,10 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 약물 재처방·리필 수량 가산 이력 엔티티 (SRS.md 5.12.3절).
+ * 약물 재처방·리필 수량 가산 전후의 스냅샷과 기록 주체를 보관하는 감사 이력 엔티티이다 (SRS.md 5.12.3절).
+ *
+ * <p>공유 프로필에서 리필을 기록한 보호자 계정이 탈퇴하더라도 리필 감사 이력을 유지할 수 있도록
+ * {@code recordedByUser} 연관 관계는 {@code nullable}로 허용한다.
  */
 @Getter
 @Entity

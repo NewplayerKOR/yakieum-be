@@ -10,7 +10,10 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 /**
- * 일간 복약 체크리스트 개별 복약 기록 항목 DTO (API_SPEC.md 9.1절).
+ * 일간 복약 체크리스트의 개별 복약 기록 항목 DTO이다 (API_SPEC.md 9.1절).
+ *
+ * <p>{@code actualTakenAt}과 {@code checkedByUserName}은 미체크 상태이거나 작성자 참조가 해제된 경우 {@code null}이며,
+ * {@code nextSnoozeAt}은 다시 알림({@code SNOOZED}) 설정 시에만 값이 채워진다.
  */
 public record IntakeLogItemResponse(
 		Long logId,
@@ -33,7 +36,8 @@ public record IntakeLogItemResponse(
 ) {
 
 	/**
-	 * Phase 01~12 하위 호환용 생성자(투여경로 기본값 ORAL 적용).
+	 * 투여경로({@code administrationRoute})를 생략하는 호출부 호환용 보조 생성자이다.
+	 * {@code administrationRoute}를 기본값 {@link AdministrationRoute#ORAL}로 위임 설정한다.
 	 */
 	public IntakeLogItemResponse(
 			Long logId,
@@ -74,6 +78,10 @@ public record IntakeLogItemResponse(
 		);
 	}
 
+	/**
+	 * {@link IntakeLog} 엔티티를 체크리스트 항목 DTO로 변환한다.
+	 * 연관 약물의 {@code administrationRoute}가 {@code null}이면 {@link AdministrationRoute#ORAL}로 보정한다.
+	 */
 	public static IntakeLogItemResponse from(IntakeLog log) {
 		return new IntakeLogItemResponse(
 				log.getId(),

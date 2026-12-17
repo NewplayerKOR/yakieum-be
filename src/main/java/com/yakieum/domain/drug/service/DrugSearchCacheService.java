@@ -14,7 +14,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 의약품 통합 검색 결과 Redis 캐시(TTL 6시간, fail-open) 조회·저장 전담 서비스.
+ * 의약품 통합 검색 결과의 L1 Redis 캐시(TTL 6시간, fail-open) 조회와 저장을 전담한다.
+ * Redis 연결 오류나 역직렬화 장애가 발생해도 예외를 전파하지 않고 하위 조회 계층으로 진행하도록 보장한다.
  */
 @Slf4j
 @Service
@@ -31,7 +32,7 @@ public class DrugSearchCacheService {
 	private final JsonMapper jsonMapper;
 
 	/**
-	 * 검색 조건을 정규화한 Redis 캐시 키를 생성한다.
+	 * 검색어(소문자 정규화)와 필터·페이징 조건을 조합한 결정적 Redis 캐시 키를 생성한다.
 	 */
 	public String buildSearchCacheKey(
 			String keyword,
@@ -49,7 +50,8 @@ public class DrugSearchCacheService {
 	}
 
 	/**
-	 * Redis 검색 캐시를 조회한다. Redis 장애 또는 역직렬화 오류 시 fail-open으로 빈 Optional을 반환한다.
+	 * Redis에서 의약품 검색 결과 캐시를 조회한다.
+	 * Redis 미구성 환경이나 장애·역직렬화 오류 시 fail-open 정책에 따라 빈 {@link Optional}을 반환한다.
 	 */
 	public Optional<PageResponse<DrugSearchItemResponse>> readSearchCache(String cacheKey) {
 		if (stringRedisTemplate == null) {
@@ -73,7 +75,7 @@ public class DrugSearchCacheService {
 	}
 
 	/**
-	 * 의약품 검색 결과를 Redis에 6시간 TTL로 저장한다. 장애 시 fail-open으로 무시한다.
+	 * 의약품 검색 결과를 Redis에 6시간 TTL로 저장한다. Redis 장애 시에는 fail-open으로 오류를 무시한다.
 	 */
 	public void writeSearchCache(String cacheKey, PageResponse<DrugSearchItemResponse> pageResponse) {
 		if (stringRedisTemplate == null || pageResponse == null) {

@@ -82,15 +82,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * Phase 17 서버리스 알림 파이프라인 통합 테스트:
- * 1) /api/internal/scheduler/** X-Scheduler-Secret Fail-Closed(403) / 정상 시크릿(200)
- * 2) Upstash Redis Smart Gate 히트 시 Zero-DB(IntakeLogRepository 0회 호출) 및 미스·도래·Redis 장애 Fail-Open
- * 3) schedule.alarmEnabled=false / active=false 정시 알림 제외 검증
- * 4) daily-maintenance, low-stock 트리거 및 AFTER_COMMIT Smart Gate 캐시 무효화 훅(롤백 격리 포함)
- * 5) POST /api/v1/notifications/test 진단 발송(방해 금지 우회, notification_logs 미적재, 410 GONE 비활성화)
+ * Phase 17 서버리스 알림 파이프라인 통합 테스트이다.
+ *
+ * <p>Cloud Scheduler가 호출하는 내부 트리거({@code /api/internal/scheduler/**})와 진단용 테스트 푸시 API에 대해
+ * 아래 5가지 핵심 계약을 검증한다.
+ * 1) {@code X-Scheduler-Secret} 헤더 누락·불일치 시 JWT 유무와 무관하게 403 Fail-Closed로 차단하고 정상 시크릿만 200으로 허용한다.
+ * 2) Upstash Redis Smart Gate 히트 시 {@code IntakeLogRepository} 호출 0회(Zero-DB)로 건너뛰며 Redis 장애 시 Fail-Open으로 복구한다.
+ * 3) {@code schedule.alarmEnabled=false} 또는 {@code active=false} 스케줄은 정시 알림에서 제외하고 다음 도래 시각을 캐싱한다.
+ * 4) {@code daily-maintenance}·{@code low-stock} 배치를 실행하고 도메인 변경 시 {@code AFTER_COMMIT}으로 Smart Gate 캐시를 무효화한다(롤백 격리 포함).
+ * 5) {@code POST /api/v1/notifications/test} 진단 발송은 방해 금지를 우회해 이력을 남기지 않고 발송하며 {@code 410 GONE} 구독을 비활성화한다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
+// 내부 스케줄러 인증용 32바이트 이상 테스트 시크릿을 고정하고 Smart Gate 캐시 경로를 활성화한다.
+// 다건 MockMvc 호출 중 429 응답 간섭을 막기 위해 테스트에서는 Rate Limit을 비활성화한다.
 @TestPropertySource(properties = {
 		"yakieum.scheduling.trigger-secret=phase17-test-secret-key-at-least-32-bytes",
 		"yakieum.scheduling.due-cache-enabled=true",
@@ -179,6 +184,7 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		redisStore.clear();
 		reset(stringRedisTemplate, webPushSender, intakeLogRepository);
 
+		// 외부 Redis 없이 Smart Gate 조회·갱신·삭제와 분산 락(SET NX, Lua 언락)을 결정론적으로 재현하기 위해 인메모리 맵으로 스텁한다.
 		valueOperations = mock(ValueOperations.class);
 		when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
 		when(valueOperations.get(anyString())).thenAnswer(inv -> redisStore.get(inv.getArgument(0)));
@@ -204,6 +210,10 @@ class Phase17ServerlessSchedulerIntegrationTest {
 				.thenAnswer(inv -> PushSendResult.success(inv.getArgument(0), 201));
 	}
 
+	/**
+	 * 내부 스케줄러 엔드포인트가 X-Scheduler-Secret 헤더 누락·불일치를 유효한 JWT 동봉 여부와 무관하게
+	 * 403 Fail-Closed로 차단하고, 시크릿 일치 시에만 JWT 없이 200으로 실행하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("X-Scheduler-Secret 누락 또는 불일치 시 JWT 유무와 무관하게 403을 반환하고 정상 시크릿은 JWT 없이 200을 반환한다")
 	void schedulerSecretEnforces403FailClosedAnd200OnMatch() throws Exception {
@@ -233,6 +243,10 @@ class Phase17ServerlessSchedulerIntegrationTest {
 				.andExpect(jsonPath("$.data.lockAcquired").value(true));
 	}
 
+	/**
+	 * Redis Smart Gate에 미래 도래 시각이 적재되어 있을 때 분산 락과 DB 조회 없이
+	 * IntakeLogRepository 0회 호출(Zero-DB)로 즉시 skipped=true를 반환하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("Redis Smart Gate 히트 시 IntakeLogRepository 호출 0회(Zero-DB)로 즉시 skipped=true를 반환한다")
 	void smartGateHitSkipsDatabaseWithZeroRepositoryCalls() throws Exception {
@@ -253,6 +267,10 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		verify(webPushSender, never()).send(any(), any());
 	}
 
+	/**
+	 * 정시 알림 도래 시 alarmEnabled와 active가 모두 true인 스케줄만 선별 발송하고,
+	 * 다음 미래 도래 시각을 Redis에 캐싱해 후속 tick을 Zero-DB로 건너뛰는지 검증한다.
+	 */
 	@Test
 	@DisplayName("정시 알림 도래 시 alarmEnabled=true·active=true 스케줄만 발송하고 다음 도래 시각을 캐싱해 후속 tick을 Zero-DB 스킵한다")
 	void tickFiltersAlarmEnabledAndCachesNextDueForSubsequentSkip() throws Exception {
@@ -275,7 +293,7 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		IntakeLog inactiveLog = saveLog(inactiveSchedule, profile, med, dueTime);
 		saveLog(futureSchedule, profile, med, futureTime);
 
-		// 1회차 tick: 캐시 미스 -> DB 실행 -> alarmEnabled=true & active=true 1건만 발송 + 다음 도래 시각 캐싱
+		// 1회차 tick에서는 캐시 미스로 DB를 조회해 alarmEnabled와 active가 모두 true인 1건만 발송하고 다음 도래 시각을 캐싱한다.
 		mockMvc.perform(post("/api/internal/scheduler/tick")
 						.header(SecurityConfig.HEADER_SCHEDULER_SECRET, VALID_SECRET))
 				.andExpect(status().isOk())
@@ -291,7 +309,7 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		verify(webPushSender, times(1)).send(any(PushSubscription.class), any(WebPushPayload.class));
 		assertThat(redisStore).containsKey(SchedulerDueCacheService.NEXT_DUE_CACHE_KEY);
 
-		// 2회차 tick: 방금 캐싱된 다음 도래 시각이 미래이므로 Zero-DB 스킵
+		// 2회차 tick에서는 직전에 캐싱한 다음 도래 시각이 미래이므로 DB 조회 없이 즉시 건너뛴다.
 		reset(intakeLogRepository);
 		mockMvc.perform(post("/api/internal/scheduler/tick")
 						.header(SecurityConfig.HEADER_SCHEDULER_SECRET, VALID_SECRET))
@@ -301,6 +319,10 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		verifyNoInteractions(intakeLogRepository);
 	}
 
+	/**
+	 * Upstash Redis 전면 장애로 예외가 발생하더라도 Smart Gate와 분산 락이 모두 Fail-Open으로 동작해
+	 * 복약 알림이 누락되지 않고 정상 배치가 실행되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("Redis 전면 장애 시 Smart Gate와 분산 락이 모두 Fail-Open으로 동작해 정상 배치를 실행한다")
 	void tickExecutesBatchViaFailOpenWhenRedisThrowsException() throws Exception {
@@ -325,6 +347,10 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		verify(webPushSender, times(1)).send(any(PushSubscription.class), any(WebPushPayload.class));
 	}
 
+	/**
+	 * daily-maintenance 트리거가 당일 복약 로그 선생성·30일 경과 알림 정리·Smart Gate 캐시 무효화를 수행하고,
+	 * low-stock 트리거가 소진 임박 약물 알림을 발송하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("daily-maintenance는 당일 로그 선생성·30일 경과 알림 정리·Smart Gate 캐시 무효화를 수행하고 low-stock은 소진 임박 알림을 발송한다")
 	void dailyMaintenanceAndLowStockTriggersExecuteBatches() throws Exception {
@@ -342,6 +368,7 @@ class Phase17ServerlessSchedulerIntegrationTest {
 				.body("35일 전 알림")
 				.read(true)
 				.build());
+		// JPA 감사 필드를 우회해 35일 전 생성 시각을 직접 기록하여 30일 경과 알림 정리 대상을 만든다.
 		jdbcTemplate.update(
 				"UPDATE notification_logs SET created_at = ? WHERE id = ?",
 				OffsetDateTime.now(notificationClock).minusDays(35),
@@ -367,6 +394,10 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		verify(webPushSender, times(1)).send(any(PushSubscription.class), any(WebPushPayload.class));
 	}
 
+	/**
+	 * 프로필 미복용 임계 시간 수정, 스케줄 생성, 복약 스누즈가 AFTER_COMMIT 훅으로 Smart Gate 캐시를 무효화하되,
+	 * 트랜잭션이 롤백되면 캐시를 유지해 불필요한 DB 깨움을 방지하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("스케줄·복약 스누즈·프로필 기준 시간 변경은 커밋 후(AFTER_COMMIT) Smart Gate 캐시를 무효화하고 롤백 시에는 유지한다")
 	void domainMutationsInvalidateSmartGateCacheOnlyAfterCommit() {
@@ -374,7 +405,7 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		Profile profile = saveProfile(owner, "본인", 120);
 		Medication med = saveMedication(profile, "오메가3", new BigDecimal("30.00"));
 
-		// 1. 롤백 트랜잭션 -> Smart Gate 캐시 유지
+		// 1. 트랜잭션이 롤백되면 AFTER_COMMIT 훅이 실행되지 않아 Smart Gate 캐시가 그대로 유지된다.
 		redisStore.put(SchedulerDueCacheService.NEXT_DUE_CACHE_KEY, "1800000000");
 		transactionTemplate.executeWithoutResult(status -> {
 			profileService.updateProfile(
@@ -386,7 +417,7 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		});
 		assertThat(redisStore).containsKey(SchedulerDueCacheService.NEXT_DUE_CACHE_KEY);
 
-		// 2. 정상 커밋(프로필 missedThresholdMinutes 수정) -> 캐시 삭제
+		// 2. 프로필의 missedThresholdMinutes 변경이 커밋되면 Smart Gate 캐시가 삭제된다.
 		profileService.updateProfile(
 				owner.getId(),
 				profile.getId(),
@@ -394,7 +425,7 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		);
 		assertThat(redisStore).doesNotContainKey(SchedulerDueCacheService.NEXT_DUE_CACHE_KEY);
 
-		// 3. 스케줄 생성 -> 캐시 삭제
+		// 3. 신규 스케줄 생성이 커밋되면 다음 도래 시각 재계산을 위해 Smart Gate 캐시가 삭제된다.
 		redisStore.put(SchedulerDueCacheService.NEXT_DUE_CACHE_KEY, "1800000000");
 		Long scheduleId = intakeScheduleService.createSchedule(
 				owner.getId(),
@@ -414,7 +445,7 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		).scheduleId();
 		assertThat(redisStore).doesNotContainKey(SchedulerDueCacheService.NEXT_DUE_CACHE_KEY);
 
-		// 4. 스누즈 -> 캐시 삭제
+		// 4. 복약 스누즈가 커밋되면 변경된 재알림 시각 반영을 위해 Smart Gate 캐시가 삭제된다.
 		IntakeLog todayLog = intakeLogRepository
 				.findByScheduleIdAndScheduledDate(scheduleId, LocalDate.now(KST))
 				.orElseThrow();
@@ -428,6 +459,10 @@ class Phase17ServerlessSchedulerIntegrationTest {
 		assertThat(redisStore).doesNotContainKey(SchedulerDueCacheService.NEXT_DUE_CACHE_KEY);
 	}
 
+	/**
+	 * 진단용 테스트 알림 엔드포인트가 전일 방해 금지 시간대를 우회해 즉시 발송되고,
+	 * notification_logs에 이력을 남기지 않으며, 410 GONE 응답을 반환한 구독만 비활성화하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("POST /api/v1/notifications/test는 방해 금지 시간대에도 즉시 발송하고 notification_logs 미적재 및 410 GONE 자동 비활성화를 수행한다")
 	void testNotificationEndpointDispatchesDuringQuietHoursWithoutLoggingHistoryAndDeactivatesGone() throws Exception {

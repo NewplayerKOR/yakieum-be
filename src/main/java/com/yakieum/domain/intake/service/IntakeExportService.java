@@ -26,7 +26,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 복약 이력 CSV/JSON 백업 내보내기 서비스 (SRS.md 5.13절 F12, API_SPEC.md 13.3절).
+ * 기간별 정기·PRN 복약 이력의 CSV/JSON 백업 내보내기를 담당하는 서비스이다 (SRS.md 5.13절 F12, API_SPEC.md 13.3절).
+ *
+ * <p>{@code VIEWER} 이상 권한으로 윤년 포함 최대 366일 구간을 조회해 단일 시간순으로 병합하며,
+ * CSV 직렬화 시 Excel 한글 호환용 UTF-8 BOM 선택 삽입, CSV 수식 인젝션 방어, RFC 4180 이스케이프를 적용한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -34,7 +37,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class IntakeExportService {
 
 	private static final ZoneId DEFAULT_ZONE_ID = ZoneId.of("Asia/Seoul");
+	// 윤년 1년치를 온전히 내보낼 수 있도록 양 끝일 포함 최대 366일로 상한을 제한한다.
 	private static final long MAX_EXPORT_DAYS = 366L;
+	// CSV 내보내기 11개 컬럼 헤더이며 직렬화 순서와 반드시 일치시킨다.
 	private static final String CSV_HEADER =
 			"type,date,scheduledAt,actualTakenAt,medicationName,groupName,dosageAmount,dosageUnit,status,checkedByUserName,note";
 	private static final String CRLF = "\r\n";
@@ -45,7 +50,11 @@ public class IntakeExportService {
 	private final PrnIntakeLogRepository prnIntakeLogRepository;
 
 	/**
-	 * 요청 포맷 문자열을 검증하고 정규화한다("csv" 또는 "json").
+	 * 요청 포맷 문자열을 대소문자 무관하게 검증·정규화한다({@code null}·공백이면 기본값 {@link ExportFormat#CSV}).
+	 *
+	 * @param rawFormat 요청 쿼리 파라미터 문자열({@code "csv"} 또는 {@code "json"})
+	 * @return 정규화된 내보내기 포맷 열거형
+	 * @throws BusinessException 지원하지 않는 포맷 문자열이면 예외를 발생시킨다.
 	 */
 	public ExportFormat parseFormat(String rawFormat) {
 		if (rawFormat == null || rawFormat.isBlank()) {
@@ -63,7 +72,15 @@ public class IntakeExportService {
 	}
 
 	/**
-	 * 지정 기간의 정기·PRN 복약 이력을 표준 DTO 응답으로 집계 반환한다.
+	 * 지정 기간(최대 366일)의 정기 복약 기록과 선택적 PRN 복약 기록을 통합 정렬해 JSON 응답 DTO로 반환한다.
+	 *
+	 * @param userId 조회를 요청하는 인증 회원 ID({@code VIEWER} 이상 권한 필요)
+	 * @param profileId 대상 프로필 ID
+	 * @param startDate 조회 시작일(필수)
+	 * @param endDate 조회 종료일(필수, 시작일 이후, 양 끝일 포함 최대 366일)
+	 * @param includePrn {@code true}이면 PRN 복용 이력을 함께 병합한다.
+	 * @return 통합 정렬된 복약 이력 내보내기 응답 DTO
+	 * @throws BusinessException 기간이 누락·역전되었거나 366일을 초과하면 예외를 발생시킨다.
 	 */
 	public IntakeExportResponse exportAsJson(
 			Long userId,
@@ -88,7 +105,19 @@ public class IntakeExportService {
 	}
 
 	/**
-	 * 지정 기간의 정기·PRN 복약 이력을 CSV 바이트 배열로 생성한다(UTF-8 BOM 및 CSV Injection 방어 포함).
+	 * 지정 기간의 정기·PRN 복약 이력을 UTF-8 CSV 바이트 배열로 직렬화한다.
+	 *
+	 * <p>{@code includeBom}이 {@code true}이면 Microsoft Excel에서 한글 깨짐을 방지하기 위해
+	 * 선두에 UTF-8 BOM({@code \uFEFF})을 삽입한다. 행 구분자는 RFC 4180 표준인 {@code CRLF}를 사용하고,
+	 * 모든 셀은 {@link #escapeCsvCell(String)}으로 수식 인젝션 방어와 따옴표 이스케이프를 거친다.
+	 *
+	 * @param userId 조회를 요청하는 인증 회원 ID({@code VIEWER} 이상 권한 필요)
+	 * @param profileId 대상 프로필 ID
+	 * @param startDate 조회 시작일
+	 * @param endDate 조회 종료일
+	 * @param includePrn {@code true}이면 PRN 복용 이력을 포함한다.
+	 * @param includeBom {@code true}이면 UTF-8 BOM 바이트를 파일 선두에 포함한다.
+	 * @return UTF-8로 인코딩된 CSV 바이트 배열
 	 */
 	public byte[] exportAsCsv(
 			Long userId,
@@ -122,7 +151,11 @@ public class IntakeExportService {
 	}
 
 	/**
-	 * CSV Injection(수식 주입) 방어 및 RFC 4180 따옴표 이스케이프를 적용한다.
+	 * CSV 수식 인젝션(Formula Injection) 방어 및 RFC 4180 따옴표 이스케이프를 적용한다.
+	 *
+	 * <p>셀 첫 문자가 {@code =}, {@code +}, {@code -}, {@code @}, {@code \t}, {@code \r} 중 하나이면
+	 * 스프레드시트 앱이 수식·명령으로 실행하지 못하도록 앞에 작은따옴표({@code '})를 접두한다.
+	 * 이후 쉼표·따옴표·개행이 포함된 셀은 큰따옴표로 감싸고 내부 큰따옴표를 {@code ""}로 이스케이프한다.
 	 */
 	static String escapeCsvCell(String raw) {
 		if (raw == null || raw.isEmpty()) {
@@ -159,6 +192,13 @@ public class IntakeExportService {
 		}
 	}
 
+	/**
+	 * 기간 내 정기 복약 기록({@code REGULAR})과 선택적 PRN 복약 기록({@code PRN})을 조회·매핑해 단일 목록으로 병합 정렬한다.
+	 *
+	 * <p>PRN 기록은 {@code zoneId} 기준 반개구간 {@code [startDate 00:00, (endDate + 1) 00:00)}으로 조회하며
+	 * {@code scheduledAt = null}, {@code status = "TAKEN"}으로 정규화한다. 최종 목록은 일자 오름차순 ->
+	 * 기준 시각({@code scheduledAt} 우선, PRN은 {@code actualTakenAt}) 오름차순 -> {@code REGULAR} 우선순으로 정렬한다.
+	 */
 	private List<IntakeExportItemResponse> collectExportItems(
 			Long profileId,
 			LocalDate startDate,
@@ -166,6 +206,7 @@ public class IntakeExportService {
 			boolean includePrn,
 			ZoneId zoneId
 	) {
+		// 1. 정기 복약 기록을 연관 상세와 함께 일괄 조회해 REGULAR 항목으로 변환한다.
 		List<IntakeLog> regularLogs = safeList(
 				intakeLogRepository.findAllWithDetailsByProfileIdAndScheduledDateBetween(
 						profileId,
@@ -191,6 +232,7 @@ public class IntakeExportService {
 			));
 		}
 
+		// 2. includePrn=true이면 요청자 타임존 일자 경계 반개구간으로 PRN 이력을 추가 병합한다.
 		if (includePrn) {
 			OffsetDateTime rangeStart = startDate.atStartOfDay(zoneId).toOffsetDateTime();
 			OffsetDateTime rangeEndExclusive = endDate.plusDays(1).atStartOfDay(zoneId).toOffsetDateTime();
@@ -219,6 +261,7 @@ public class IntakeExportService {
 			}
 		}
 
+		// 3. 일자 -> 예정·복용 시각 -> REGULAR 우선 순으로 결정론적 정렬을 수행한다.
 		items.sort(Comparator.comparing(IntakeExportItemResponse::date)
 				.thenComparing(
 						item -> item.scheduledAt() != null ? item.scheduledAt() : item.actualTakenAt(),
@@ -228,6 +271,9 @@ public class IntakeExportService {
 		return items;
 	}
 
+	/**
+	 * PRN 일자 경계 환산에 사용할 타임존을 요청자 -> 프로필 소유자 -> {@code Asia/Seoul} 순으로 결정한다.
+	 */
 	private ZoneId resolveZoneId(Long userId, Profile profile) {
 		if (userId != null && userRepository != null) {
 			ZoneId requesterZone = userRepository.findById(userId)
@@ -248,7 +294,7 @@ public class IntakeExportService {
 	}
 
 	/**
-	 * 지원하는 복약 이력 내보내기 포맷 열거형.
+	 * 지원하는 복약 이력 내보내기 포맷 열거형이다.
 	 */
 	public enum ExportFormat {
 		CSV,

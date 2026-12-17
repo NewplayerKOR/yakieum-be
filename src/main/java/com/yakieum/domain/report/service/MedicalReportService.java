@@ -57,7 +57,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 병원·약국 제출용 통합 복약 요약 리포트 집계 서비스 (SRS.md 5.13절 F4, API_SPEC.md 13.1절).
+ * 병원·약국 제출용 통합 복약 요약 리포트를 집계하는 서비스이다 (SRS.md 5.13절 F4, API_SPEC.md 13.1절).
+ *
+ * <p>{@code VIEWER} 이상 권한을 {@link ProfileAccessValidator}로 검증하며, 활성 약물·DUR 캐시·활성 스케줄을
+ * JOIN FETCH 및 배치 조회로 일괄 로딩해 리포트 집계 시 N+1 쿼리를 차단한다.
+ * 환자 기본 정보, 활성 약물별 소진 예측·안전 경고, 중복 제거된 DUR 주의 요약, 정기 복약 순응도,
+ * PRN 복용 요약, 최근 증상 기록(최대 50건)을 단일 읽기 전용 트랜잭션으로 조합한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -65,10 +70,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class MedicalReportService {
 
 	private static final ZoneId DEFAULT_ZONE_ID = ZoneId.of("Asia/Seoul");
+	// 리포트 조회 기간(days)의 허용 하한·상한(포함 기준 1~365일)이다.
 	private static final int MIN_DAYS = 1;
 	private static final int MAX_DAYS = 365;
+	// 응답 비대화와 병원·약국 인쇄 가독성 저하를 막기 위한 최근 증상 기록 조회 상한이다.
 	private static final int MAX_RECENT_SYMPTOMS = 50;
 	private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+	// DUR·알레르기 경고가 1건 이상 존재할 때 기본 안내 문구 대신 노출하는 전문 상담 권고 문구이다.
 	private static final String REPORT_WARNING_CONSULTATION_NOTICE =
 			"복용 중인 의약품에 주의·금기 항목이 포함되어 있습니다. 진료 시 담당 의사 또는 약사에게 본 요약 정보를 제시하고 상담하세요.";
 
@@ -84,9 +92,19 @@ public class MedicalReportService {
 	private final MedicationDepletionCalculator depletionCalculator;
 
 	/**
-	 * 지정 기간(days: 1~365) 기준 병원·약국 제출용 통합 복약 요약 리포트를 N+1 없이 집계 반환한다.
+	 * 지정 기간({@code days}: 1~365일) 기준 병원·약국 제출용 통합 복약 요약 리포트를 N+1 쿼리 없이 집계 반환한다.
+	 *
+	 * <p>집계 기간은 요청자 우선 타임존의 오늘 날짜({@code periodEndDate})를 포함해 과거 {@code days - 1}일까지로 산출한다.
+	 * 중복 제거된 DUR·알레르기 경고가 1건 이상이면 전문 상담 권고 문구를, 없으면 기본 안내 문구를 반환한다.
+	 *
+	 * @param userId 리포트 조회를 요청한 인증 회원 ID
+	 * @param profileId 리포트 대상 프로필 ID
+	 * @param days 조회 기간 일수(1~365일 허용)
+	 * @return 환자 정보, 활성 약물, DUR 주의 요약, 순응도, PRN 요약, 최근 증상을 포함한 통합 리포트 응답 DTO
+	 * @throws BusinessException 조회 권한이 없거나 {@code days}가 1~365 범위를 벗어나면 예외를 발생시킨다.
 	 */
 	public MedicalSummaryReportResponse getMedicalSummary(Long userId, Long profileId, int days) {
+		// 1. VIEWER 이상 접근 권한과 조회 기간 범위(1~365일)를 검증한다.
 		Profile profile = profileAccessValidator.validateViewerOrAbove(profileId, userId).profile();
 
 		if (days < MIN_DAYS || days > MAX_DAYS) {
@@ -96,6 +114,7 @@ public class MedicalReportService {
 			);
 		}
 
+		// 2. 요청자 우선 타임존 기준으로 생성 시각, 포함 일자 범위, 반열린 시각 범위([rangeStart, rangeEndExclusive))를 계산한다.
 		ZoneId zoneId = resolveZoneId(userId, profile);
 		OffsetDateTime generatedAt = OffsetDateTime.now(zoneId);
 		LocalDate periodEndDate = generatedAt.toLocalDate();
@@ -103,6 +122,7 @@ public class MedicalReportService {
 		OffsetDateTime rangeStart = periodStartDate.atStartOfDay(zoneId).toOffsetDateTime();
 		OffsetDateTime rangeEndExclusive = periodEndDate.plusDays(1).atStartOfDay(zoneId).toOffsetDateTime();
 
+		// 3. 환자 기본 정보를 구성하고 활성 약물·DUR 캐시·활성 스케줄을 배치 조회해 N+1 쿼리를 차단한다.
 		PatientInfo patientInfo = buildPatientInfo(profile, periodEndDate);
 
 		List<Medication> activeMedications = safeList(
@@ -120,6 +140,7 @@ public class MedicalReportService {
 		}
 		Map<String, DurWarningAccumulator> durWarningMap = new LinkedHashMap<>();
 
+		// 4. 약물별 소진 예측·안전 경고·스케줄 요약을 생성하고 프로필 전체 경고 목록을 중복 제거한다.
 		for (Medication medication : activeMedications) {
 			List<IntakeSchedule> medSchedules = schedulesByMedId.getOrDefault(medication.getId(), List.of());
 			DepletionEstimate estimate = depletionCalculator.estimate(medication, medSchedules, periodEndDate);
@@ -151,6 +172,7 @@ public class MedicalReportService {
 			collectDeduplicatedWarnings(medication, warnings, displayNameByMedId, durWarningMap);
 		}
 
+		// 5. 중복 제거된 DUR 경고를 심각도순으로 정렬하고 경고 유무에 따라 상담 안내 문구를 결정한다.
 		List<DurWarningSummaryItem> durWarnings = durWarningMap.values().stream()
 				.sorted(Comparator.comparingInt(acc -> severityOrder(acc.severity())))
 				.map(DurWarningAccumulator::toResponse)
@@ -160,6 +182,7 @@ public class MedicalReportService {
 				? DrugSafetyWarningEvaluator.DEFAULT_CONSULTATION_NOTICE
 				: REPORT_WARNING_CONSULTATION_NOTICE;
 
+		// 6. 지정 기간의 정시 복약 순응도, PRN 복용 요약, 최근 증상 기록(최대 50건)을 집계해 리포트를 조립한다.
 		AdherenceSummary adherenceSummary = buildAdherenceSummary(profileId, periodStartDate, periodEndDate);
 		RecentPrnSummary recentPrnSummary = buildRecentPrnSummary(profileId, rangeStart, rangeEndExclusive);
 		List<RecentSymptomItem> recentSymptoms = buildRecentSymptoms(profileId, rangeStart, rangeEndExclusive);
@@ -179,6 +202,10 @@ public class MedicalReportService {
 		);
 	}
 
+	/**
+	 * 프로필 정보와 리포트 기준일로 환자 기본 정보와 만 나이를 구성한다.
+	 * 생년월일이 미입력이거나 기준일 이후(미래 날짜)이면 만 나이를 {@code null}로 유지한다.
+	 */
 	private PatientInfo buildPatientInfo(Profile profile, LocalDate referenceDate) {
 		Integer age = null;
 		if (profile.getBirthDate() != null && !profile.getBirthDate().isAfter(referenceDate)) {
@@ -196,6 +223,9 @@ public class MedicalReportService {
 		);
 	}
 
+	/**
+	 * 활성 약물에 연결된 식약처 품목기준코드({@code itemSeq})를 중복 제거해 DUR 캐시를 단일 배치 쿼리로 로딩한다.
+	 */
 	private Map<String, DrugDurCache> loadDurCacheMap(List<Medication> medications) {
 		Set<String> itemSeqs = new LinkedHashSet<>();
 		for (Medication med : medications) {
@@ -210,6 +240,9 @@ public class MedicalReportService {
 		return result != null ? result : Map.of();
 	}
 
+	/**
+	 * 활성 약물 ID 목록으로 활성 복약 스케줄을 일괄 조회하고 약물 ID별로 그룹화한다.
+	 */
 	private Map<Long, List<IntakeSchedule>> loadActiveSchedulesByMedicationId(List<Medication> medications) {
 		List<Long> medicationIds = medications.stream()
 				.map(Medication::getId)
@@ -232,6 +265,10 @@ public class MedicalReportService {
 		return grouped;
 	}
 
+	/**
+	 * 대상 약물 자신을 제외한 나머지 활성 약물을 병용 비교 대상({@code peers})으로 구성해 8대 안전 경고를 평가한다.
+	 * 식약처 캐시가 연결되지 않은 수기 등록 약물은 DUR 평가 대상이 아니므로 빈 목록을 반환한다.
+	 */
 	private List<DrugWarningResponse> evaluateMedicationWarnings(
 			Medication target,
 			Profile profile,
@@ -249,6 +286,13 @@ public class MedicalReportService {
 		return safeList(drugSafetyWarningEvaluator.evaluate(drugCache, durCache, profile, peers, durCacheMap));
 	}
 
+	/**
+	 * 약물별 안전 경고에서 프로필 전체 관점의 중복 항목을 병합한다.
+	 *
+	 * <p>병용금기({@code CONCOMITANT})와 효능군중복({@code EFFICACY_DUPLICATION})은 A↔B 양방향 평가로 두 번 생성되므로
+	 * 두 품목기준코드를 사전순 정규화한 교차 키로 단일 항목에 통합하고 양측 약물명을 모두 연관 목록에 추가한다.
+	 * 그 외 단일 약물 경고는 유형·심각도·메시지 조합 키로 중복을 제거한다.
+	 */
 	private void collectDeduplicatedWarnings(
 			Medication medication,
 			List<DrugWarningResponse> warnings,
@@ -287,6 +331,9 @@ public class MedicalReportService {
 		}
 	}
 
+	/**
+	 * 활성 스케줄을 예정 시각·ID 오름차순으로 정렬해 의료진 제출용 가독성 요약 문자열 목록으로 변환한다.
+	 */
 	private List<String> buildScheduleSummaries(List<IntakeSchedule> schedules) {
 		if (schedules == null || schedules.isEmpty()) {
 			return List.of();
@@ -298,6 +345,9 @@ public class MedicalReportService {
 				.toList();
 	}
 
+	/**
+	 * 스케줄 유형({@code INTERVAL_HOURS}, {@code EXACT_TIME}, {@code TIME_SLOT})에 맞춰 시간·식사 기준·요일 요약 문구를 조합한다.
+	 */
 	private static String formatScheduleSummary(IntakeSchedule schedule) {
 		String timeText = schedule.getPlannedTime() != null ? schedule.getPlannedTime().format(TIME_FORMATTER) : "";
 		String weekdaySuffix = formatWeekdaySuffix(schedule.getDaysOfWeekMask());
@@ -363,6 +413,10 @@ public class MedicalReportService {
 		};
 	}
 
+	/**
+	 * 특정 요일 스케줄에만 {@code [월,수,금]} 형태의 접미사를 생성한다.
+	 * 매일 복용({@code ALL_DAYS_MASK} 또는 7개 요일 전부 포함)이면 중복 표기를 피하기 위해 빈 문자열을 반환한다.
+	 */
 	private static String formatWeekdaySuffix(String daysOfWeekMask) {
 		if (!hasText(daysOfWeekMask)) {
 			return "";
@@ -395,6 +449,10 @@ public class MedicalReportService {
 		return "[" + String.join(",", labels) + "]";
 	}
 
+	/**
+	 * 지정 기간의 정기 복약 기록을 집계해 전체 건수, 상태별 건수, 순응도(% 소수 첫째 자리 반올림)를 계산한다.
+	 * 진행 중 상태({@code PENDING}, {@code SNOOZED})는 분모인 {@code totalCount}에만 포함된다.
+	 */
 	private AdherenceSummary buildAdherenceSummary(Long profileId, LocalDate startDate, LocalDate endDate) {
 		List<IntakeLog> logs = safeList(
 				intakeLogRepository.findAllWithMedicationByProfileIdAndScheduledDateBetween(
@@ -422,6 +480,10 @@ public class MedicalReportService {
 		return new AdherenceSummary(totalCount, takenCount, missedCount, skippedCount, adherenceRate);
 	}
 
+	/**
+	 * 지정 반열린 기간 내 PRN 복용 이력을 약물별로 집계한다.
+	 * 임상 확인 우선순위를 반영해 복용 횟수 내림차순 → 최근 복용 시각 내림차순 → 약물 ID 오름차순으로 정렬한다.
+	 */
 	private RecentPrnSummary buildRecentPrnSummary(
 			Long profileId,
 			OffsetDateTime rangeStart,
@@ -458,6 +520,9 @@ public class MedicalReportService {
 		return new RecentPrnSummary(prnLogs.size(), byMedication);
 	}
 
+	/**
+	 * 지정 반열린 기간 내 이상반응·증상 기록을 최신순으로 최대 {@value #MAX_RECENT_SYMPTOMS}건까지만 조회해 변환한다.
+	 */
 	private List<RecentSymptomItem> buildRecentSymptoms(
 			Long profileId,
 			OffsetDateTime rangeStart,
@@ -483,6 +548,10 @@ public class MedicalReportService {
 				.toList();
 	}
 
+	/**
+	 * 리포트 생성 시점의 일자 경계 계산에 사용할 타임존을 결정한다.
+	 * 조회 요청자(보호자 포함)의 타임존을 우선 적용하고, 미확인 시 프로필 소유자 타임존 → {@code Asia/Seoul} 순으로 폴백한다.
+	 */
 	private ZoneId resolveZoneId(Long userId, Profile profile) {
 		if (userId != null && userRepository != null) {
 			ZoneId requesterZone = userRepository.findById(userId)
@@ -498,6 +567,7 @@ public class MedicalReportService {
 		return DEFAULT_ZONE_ID;
 	}
 
+	// DUR 경고 정렬 가중치를 반환한다(DANGER → WARNING → 기타 순).
 	private static int severityOrder(String severity) {
 		if (DrugSafetyWarningEvaluator.SEVERITY_DANGER.equalsIgnoreCase(severity)) {
 			return 0;
@@ -520,6 +590,9 @@ public class MedicalReportService {
 		return value != null ? value : "";
 	}
 
+	/**
+	 * 동일 중복 제거 키로 묶인 DUR·알레르기 경고와 연관 약물명 집합을 누적하는 내부 집계기이다.
+	 */
 	private static final class DurWarningAccumulator {
 		private final String severity;
 		private final String warningType;
@@ -552,6 +625,9 @@ public class MedicalReportService {
 		}
 	}
 
+	/**
+	 * 약물별 PRN 복용 횟수, 안전 가드 강제 통과 횟수, 가장 최근 복용 시각을 누적하는 내부 집계기이다.
+	 */
 	private static final class PrnAccumulator {
 		private final Long medicationId;
 		private final String displayName;

@@ -19,9 +19,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
 /**
- * 운영 SMTP 활성화({@code yakieum.email-verification.mail-enabled=true}) 시
- * 기존 {@link JavaMailSender}를 재사용해 UTF-8 HTML + Plain-Text 멀티파트로
- * 회원가입 6자리 인증코드 메일을 발송하는 구현체 (SRS.md 5.20절).
+ * {@code yakieum.email-verification.mail-enabled=true} 설정 시 활성화되는 운영 SMTP 회원가입 인증코드 메일 발송기다.
+ * {@code spring.mail.*}에 구성된 UTF-8 인코딩, SMTP 타임아웃(연결·읽기·쓰기 기본 5초), STARTTLS 필수 정책이 적용된
+ * 기존 {@link JavaMailSender}를 재사용해 HTML + Plain-Text 멀티파트 메일을 발송한다.
  */
 @Slf4j
 @Component
@@ -35,7 +35,8 @@ public class SmtpSignupVerificationMailSender implements SignupVerificationMailS
 	private final SignupEmailVerificationProperties properties;
 
 	/**
-	 * 애플리케이션 기동 시 SMTP 발송에 필요한 JavaMailSender, 호스트 및 발신 주소 설정을 Fail-Fast 검증한다.
+	 * 애플리케이션 기동 시 {@link JavaMailSender} 빈, SMTP 호스트({@code SPRING_MAIL_HOST}), 발신 주소 형식을 Fail-Fast 검증한다.
+	 * 메일 설정 누락으로 운영 기동 이후 회원가입 인증 메일이 실패하는 상황을 사전에 차단한다.
 	 */
 	@PostConstruct
 	void validateConfiguration() {
@@ -63,6 +64,11 @@ public class SmtpSignupVerificationMailSender implements SignupVerificationMailS
 		);
 	}
 
+	/**
+	 * 6자리 OTP와 유효 시간 안내를 담은 UTF-8 멀티파트(Plain-Text + HTML) 메일을 발송한다.
+	 * MIME 구성 실패는 {@link MailPreparationException}으로 감싸고 SMTP 전송 오류({@link MailException})는 그대로 전파해
+	 * 상위 서비스가 선점한 Redis 키(코드·쿨다운·일일 카운터)를 보상 롤백하도록 유도한다.
+	 */
 	@Override
 	public void sendVerificationCodeMail(String toEmail, String verificationCode, long ttlSeconds) {
 		JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
@@ -74,6 +80,7 @@ public class SmtpSignupVerificationMailSender implements SignupVerificationMailS
 		String validityLabel = formatValidityLabel(ttlSeconds);
 		try {
 			MimeMessage mimeMessage = mailSender.createMimeMessage();
+			// HTML 렌더링을 지원하지 않는 메일 클라이언트를 위해 multipart=true로 Plain-Text와 HTML 본문을 함께 첨부한다.
 			MimeMessageHelper helper = new MimeMessageHelper(
 					mimeMessage,
 					true,
@@ -104,6 +111,9 @@ public class SmtpSignupVerificationMailSender implements SignupVerificationMailS
 				+ "본인이 요청하지 않은 경우 이 메일을 무시하셔도 됩니다.";
 	}
 
+	/**
+	 * HTML 삽입을 방지하기 위해 인증코드와 유효 시간 문자열을 이스케이프해 고정폭 강조 블록 HTML 본문을 생성한다.
+	 */
 	private String buildHtmlBody(String verificationCode, String validityLabel) {
 		String escapedCode = HtmlUtils.htmlEscape(verificationCode == null ? "" : verificationCode);
 		String escapedValidity = HtmlUtils.htmlEscape(validityLabel);
@@ -134,6 +144,9 @@ public class SmtpSignupVerificationMailSender implements SignupVerificationMailS
 				""".formatted(escapedCode, escapedValidity);
 	}
 
+	/**
+	 * 유효 시간(초)을 사용자 안내 문구로 변환한다(60초로 나누어떨어지면 분 단위, 그 외에는 초 단위로 표기한다).
+	 */
 	private String formatValidityLabel(long ttlSeconds) {
 		if (ttlSeconds >= 60L && ttlSeconds % 60L == 0L) {
 			return (ttlSeconds / 60L) + "분";

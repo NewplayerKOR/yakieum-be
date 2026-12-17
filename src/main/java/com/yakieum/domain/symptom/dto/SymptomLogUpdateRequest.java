@@ -6,7 +6,11 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * 복약 이상반응·증상 메모 부분 수정 요청 DTO (API_SPEC.md 12.8절).
+ * 복약 이상반응·증상 메모 부분 수정(PATCH) 요청 DTO이다 (API_SPEC.md 12.8절).
+ *
+ * <p>전달된 non-null 필드만 기존 기록에 반영하며, {@code null} 필드는 기존 값을 유지한다.
+ * 단, {@code memo}에 빈 문자열 또는 공백만 전달하면 기존 메모를 {@code null}로 초기화한다.
+ * {@code medicationId}나 {@code intakeLogId}를 변경할 때는 동일 프로필 소속 여부를 교차 검증한다.
  */
 public record SymptomLogUpdateRequest(
 		Long medicationId,

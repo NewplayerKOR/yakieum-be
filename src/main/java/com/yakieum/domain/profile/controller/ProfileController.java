@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 다중 복용 대상자 프로필(Profile) CRUD, 생활 시간대 슬롯 설정 및 프로필 아바타 이미지 관리 컨트롤러 (API_SPEC.md 5.1~5.3, 5.7절).
+ * 다중 복용 대상자 프로필(Profile) CRUD, 생활 시간대 슬롯 설정 및 프로필 아바타 이미지 관리를 처리하는 컨트롤러이다 (API_SPEC.md 5.1~5.3, 5.7절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles")
@@ -38,7 +38,7 @@ public class ProfileController {
 	private final ProfileImageService profileImageService;
 
 	/**
-	 * 복용 대상자 프로필 생성 (POST /api/v1/profiles).
+	 * 복용 대상자 프로필을 생성하고 201 Created로 응답한다 (POST /api/v1/profiles).
 	 */
 	@PostMapping
 	public ResponseEntity<ApiResponse<ProfileDetailResponse>> createProfile(
@@ -51,7 +51,7 @@ public class ProfileController {
 	}
 
 	/**
-	 * 내 소유 프로필 및 공유 수락한 프로필 목록 조회 (GET /api/v1/profiles).
+	 * 내 소유 프로필과 공유 수락(ACCEPTED)한 프로필 목록을 통합 조회한다 (GET /api/v1/profiles).
 	 */
 	@GetMapping
 	public ResponseEntity<ApiResponse<List<ProfileSummaryResponse>>> getProfiles(
@@ -62,7 +62,7 @@ public class ProfileController {
 	}
 
 	/**
-	 * 프로필 상세 정보 및 슬롯 기준 시각 조회 (GET /api/v1/profiles/{profileId}).
+	 * 특정 프로필의 상세 정보와 생활 슬롯 기준 시각을 조회한다 (GET /api/v1/profiles/{profileId}).
 	 */
 	@GetMapping("/{profileId}")
 	public ResponseEntity<ApiResponse<ProfileDetailResponse>> getProfileDetail(
@@ -74,7 +74,7 @@ public class ProfileController {
 	}
 
 	/**
-	 * 프로필 기본 정보, 슬롯 시각, 미복용 기준 시간 부분 수정 (PATCH /api/v1/profiles/{profileId}).
+	 * 프로필 기본 정보, 생활 슬롯 시각, 미복용 기준 시간을 부분 수정한다 (PATCH /api/v1/profiles/{profileId}).
 	 */
 	@PatchMapping("/{profileId}")
 	public ResponseEntity<ApiResponse<ProfileDetailResponse>> updateProfile(
@@ -91,7 +91,7 @@ public class ProfileController {
 	}
 
 	/**
-	 * 프로필 삭제 (DELETE /api/v1/profiles/{profileId}).
+	 * 소유자(OWNER) 권한으로 프로필과 연관 데이터를 삭제한다 (DELETE /api/v1/profiles/{profileId}).
 	 */
 	@DeleteMapping("/{profileId}")
 	public ResponseEntity<ApiResponse<Void>> deleteProfile(
@@ -103,7 +103,8 @@ public class ProfileController {
 	}
 
 	/**
-	 * 프로필 아바타 이미지 업로드·교체 (POST /api/v1/profiles/{profileId}/image).
+	 * 프로필 아바타 이미지를 업로드하거나 기존 이미지를 교체한다 (POST /api/v1/profiles/{profileId}/image).
+	 * {@code file} 파트가 누락된 경우에도 서비스 검증을 거쳐 {@code PROFILE_IMAGE_INVALID} 에러 코드로 일관 응답한다.
 	 */
 	@PostMapping(value = "/{profileId}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	public ResponseEntity<ApiResponse<ProfileDetailResponse>> uploadProfileImage(
@@ -120,7 +121,7 @@ public class ProfileController {
 	}
 
 	/**
-	 * 프로필 아바타 이미지 삭제 (DELETE /api/v1/profiles/{profileId}/image).
+	 * 프로필 아바타 이미지를 삭제하여 기본 아바타 상태로 복원한다 (DELETE /api/v1/profiles/{profileId}/image).
 	 */
 	@DeleteMapping("/{profileId}/image")
 	public ResponseEntity<ApiResponse<ProfileDetailResponse>> deleteProfileImage(

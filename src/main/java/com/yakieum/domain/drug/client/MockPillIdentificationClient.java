@@ -8,7 +8,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * 로컬·테스트 및 외부 키 미설정 환경에서 식약처 낱알 식별 검색을 대체하는 기본 Mock 어댑터.
+ * 로컬·테스트 및 외부 API 키 미설정 환경에서 식약처 낱알 식별 검색을 대체하는 기본 Mock 어댑터이다.
+ * {@code mfds.pill-identification.enabled}가 {@code false}이거나 설정이 생략된 경우({@code matchIfMissing=true})
+ * 기본 Bean으로 활성화되어 외부 네트워크 호출 없이 낱알 식별 기능을 검증할 수 있도록 한다.
  */
 @Component
 @ConditionalOnProperty(
@@ -19,6 +21,7 @@ import org.springframework.stereotype.Component;
 )
 public class MockPillIdentificationClient implements PillIdentificationClient {
 
+	// 실제 식약처 낱알식별 응답 스키마와 동일한 대표 의약품 6종 샘플 데이터이다.
 	private static final List<PillIdentifyItemResponse> SAMPLE_PILLS = List.of(
 			new PillIdentifyItemResponse(
 					"202106092",
@@ -100,6 +103,10 @@ public class MockPillIdentificationClient implements PillIdentificationClient {
 			)
 	);
 
+	/**
+	 * 내장 샘플 목록({@code SAMPLE_PILLS})에 모양·색상·각인 부분 일치 필터를 적용하고
+	 * 0-based 페이지 단위로 슬라이싱한 결과를 반환한다.
+	 */
 	@Override
 	public PageResponse<PillIdentifyItemResponse> identify(
 			String shape,
@@ -133,6 +140,7 @@ public class MockPillIdentificationClient implements PillIdentificationClient {
 		);
 	}
 
+	// 색상은 주색상(colorClass1)과 보조색상(colorClass2) 중 하나라도 일치하면 통과시킨다.
 	private boolean matchesColor(PillIdentifyItemResponse item, String colorFilter) {
 		if (colorFilter == null || colorFilter.isBlank()) {
 			return true;
@@ -140,6 +148,7 @@ public class MockPillIdentificationClient implements PillIdentificationClient {
 		return matches(item.colorClass1(), colorFilter) || matches(item.colorClass2(), colorFilter);
 	}
 
+	// 대소문자를 구분하지 않는 부분 일치(contains)로 판별하며, 필터 값이 비어 있으면 전체 항목을 허용한다.
 	private boolean matches(String fieldValue, String filterValue) {
 		if (filterValue == null || filterValue.isBlank()) {
 			return true;

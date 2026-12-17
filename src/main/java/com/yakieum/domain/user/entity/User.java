@@ -24,7 +24,9 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 
 /**
- * 서비스 로그인 주체(회원 계정) 엔티티.
+ * 서비스 로그인 주체(회원 계정) 엔티티를 정의한다.
+ * {@code email}과 {@code (auth_provider, provider_id)} 복합 유니크 제약으로 계정 중복을 차단하며,
+ * 푸시 수신 토글·방해 금지 시간·타임존 등 회원 단위 알림 환경 설정을 함께 관리한다.
  */
 @Getter
 @Entity
@@ -38,6 +40,7 @@ import org.hibernate.annotations.ColumnDefault;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User extends BaseTimeEntity {
 
+	// 타임존 설정이 누락되거나 잘못된 IANA ID가 저장된 경우 적용할 기본 기준 타임존이다.
 	private static final ZoneId DEFAULT_ZONE_ID = ZoneId.of("Asia/Seoul");
 
 	@Id
@@ -92,6 +95,11 @@ public class User extends BaseTimeEntity {
 	@Column(name = "timezone", nullable = false, length = 50)
 	private String timezone = "Asia/Seoul";
 
+	/**
+	 * 회원 엔티티를 생성하며 생략된 선택 필드에 서비스 기본 정책값을 적용한다.
+	 * 기본값은 {@code authProvider=LOCAL}, {@code pushEnabled=true}, {@code quietHoursEnabled=false},
+	 * 세부 알림 수신 {@code true}, {@code timezone="Asia/Seoul"}이다.
+	 */
 	@Builder
 	public User(
 			String email,
@@ -126,7 +134,12 @@ public class User extends BaseTimeEntity {
 	}
 
 	/**
-	 * 회원 기본 정보 및 알림 설정을 변경한다.
+	 * 회원 기본 정보와 푸시·타임존 설정을 부분 수정한다.
+	 * {@code null}이거나 공백만 포함된 필드는 기존 값을 유지한다.
+	 *
+	 * @param name        변경할 회원 표시 이름
+	 * @param pushEnabled 전체 푸시 알림 수신 여부
+	 * @param timezone    변경할 IANA 타임존 문자열(예: {@code Asia/Seoul})
 	 */
 	public void updateInfo(String name, Boolean pushEnabled, String timezone) {
 		if (name != null && !name.isBlank()) {
@@ -141,7 +154,11 @@ public class User extends BaseTimeEntity {
 	}
 
 	/**
-	 * 회원의 알림 세부 수신 설정 및 방해 금지 시간을 부분 수정한다 (SRS.md 5.11절, API_SPEC.md 10.6절).
+	 * 회원의 알림 세부 수신 토글과 방해 금지 시간 설정을 부분 수정한다.
+	 * {@code null}로 전달된 항목은 기존 설정을 유지하며, 방해 금지 시간이 최종적으로 활성화되면
+	 * 시작·종료 시각이 모두 존재하고 서로 달라야 하는 불변식을 검증한다.
+	 *
+	 * @throws BusinessException 방해 금지 시간 활성화 상태에서 시작·종료 시각이 누락되었거나 동일한 경우({@code COMMON_INVALID_INPUT})
 	 */
 	public void updateNotificationPreferences(
 			Boolean pushEnabled,
@@ -153,6 +170,7 @@ public class User extends BaseTimeEntity {
 			Boolean receiveCaregiverTakenAlert,
 			Boolean receiveLowStockAlert
 	) {
+		// 부분 수정 요청에서도 기존 값과 병합한 최종 상태 기준으로 방해 금지 시간 유효성을 먼저 검증한다.
 		boolean nextQuietHoursEnabled = quietHoursEnabled != null ? quietHoursEnabled : this.quietHoursEnabled;
 		LocalTime nextQuietStartTime = quietStartTime != null ? quietStartTime : this.quietStartTime;
 		LocalTime nextQuietEndTime = quietEndTime != null ? quietEndTime : this.quietEndTime;
@@ -194,6 +212,10 @@ public class User extends BaseTimeEntity {
 
 	/**
 	 * 지정된 알림 유형의 수신 토글이 활성화되어 있는지 반환한다.
+	 * 다시 알림({@code INTAKE_SNOOZE_REMINDER})은 복약 알림 토글을 공유하며, 유형이 {@code null}이면 누락 방지를 위해 허용한다.
+	 *
+	 * @param type 판별할 알림 유형
+	 * @return 해당 알림 유형 수신 허용 여부
 	 */
 	public boolean isNotificationTypeEnabled(NotificationType type) {
 		if (type == null) {
@@ -209,7 +231,11 @@ public class User extends BaseTimeEntity {
 
 	/**
 	 * 기준 시각이 회원의 타임존 기준 방해 금지 시간대에 속하는지 판정한다.
-	 * 주간 구간(start < end)은 [start, end), 자정 경계 구간(start > end)은 [start, 24:00) U [00:00, end)로 평가한다.
+	 * 주간 구간({@code start < end})은 {@code [start, end)}, 자정 경계 구간({@code start > end})은
+	 * {@code [start, 24:00) ∪ [00:00, end)} 반열린 구간으로 평가하며, 설정이 불완전하면 {@code false}를 반환한다.
+	 *
+	 * @param referenceTime 판정 기준 시각({@code null}이면 {@code Asia/Seoul} 현재 시각을 사용한다)
+	 * @return 방해 금지 시간대 포함 여부
 	 */
 	public boolean isInQuietHours(OffsetDateTime referenceTime) {
 		if (!this.quietHoursEnabled
@@ -222,6 +248,7 @@ public class User extends BaseTimeEntity {
 		OffsetDateTime effectiveTime = referenceTime != null ? referenceTime : OffsetDateTime.now(DEFAULT_ZONE_ID);
 		LocalTime localNow = effectiveTime.atZoneSameInstant(resolveZoneId()).toLocalTime();
 
+		// 주간 구간(start < end)은 구간 포함 여부로, 자정 경계 구간(start > end)은 양 끝단 합집합으로 판정한다.
 		if (this.quietStartTime.isBefore(this.quietEndTime)) {
 			return !localNow.isBefore(this.quietStartTime) && localNow.isBefore(this.quietEndTime);
 		}
@@ -229,7 +256,10 @@ public class User extends BaseTimeEntity {
 	}
 
 	/**
-	 * 회원의 타임존 문자열을 ZoneId로 변환한다(누락·오류 시 Asia/Seoul 폴백).
+	 * 회원의 타임존 문자열을 {@link ZoneId}로 변환한다.
+	 * 값이 비어 있거나 유효하지 않은 IANA 타임존 문자열이면 예외를 전파하지 않고 {@code Asia/Seoul}로 폴백한다.
+	 *
+	 * @return 해석된 회원 타임존
 	 */
 	public ZoneId resolveZoneId() {
 		if (this.timezone != null && !this.timezone.isBlank()) {
@@ -244,6 +274,9 @@ public class User extends BaseTimeEntity {
 
 	/**
 	 * 회원의 암호화된 비밀번호 해시를 갱신한다.
+	 * 호출 측에서 BCrypt 등으로 인코딩한 해시 문자열을 전달해야 하며 평문 저장을 금지한다.
+	 *
+	 * @param passwordHash 인코딩된 새 비밀번호 해시
 	 */
 	public void updatePasswordHash(String passwordHash) {
 		this.passwordHash = passwordHash;

@@ -39,7 +39,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 가족 전체 오늘 복약 대시보드 통합 조회 서비스 (SRS.md 5.11절 F7, API_SPEC.md 11.1절).
+ * 가족 전체 오늘 복약 대시보드 통합 조회 서비스이다 (SRS.md 5.11절 F7, API_SPEC.md 11.1절).
+ *
+ * <p>인증 사용자가 소유({@code OWNER})하거나 공유 수락({@code ACCEPTED})한 전체 프로필의 당일 복약 현황,
+ * 소진 임박 약물 수, 미읽음 알림 수를 프로필별 반복 조회(N+1) 없이 배치 쿼리로 일괄 집계해 반환한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -59,10 +62,21 @@ public class DashboardService {
 	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
-	 * 인증 사용자가 소유(OWNER)하거나 공유 수락(ACCEPTED)한 전체 프로필의 지정 일자 복약 현황을 단일 요청으로 집계 반환한다.
+	 * 인증 사용자가 소유({@code OWNER})하거나 공유 수락({@code ACCEPTED})한 전체 프로필의 지정 일자 복약 현황을
+	 * 단일 요청으로 집계 반환한다.
+	 *
+	 * <p>기존 복약 로그 조회, 누락 스케줄 On-Demand 보정 생성, 소진 임박 약물 수 집계를 모두
+	 * {@code profileIds} 기반 배치 쿼리로 수행해 N+1 쿼리를 차단한다. 전체 {@code totalPendingCount}에는
+	 * 미체크({@code PENDING})와 다시 알림 대기({@code SNOOZED}) 건수를 합산한다.
+	 *
+	 * @param userId 대시보드를 조회하는 인증 회원 ID
+	 * @param date 조회할 기준 일자({@code null}이면 요청자 타임존 기준 오늘 적용)
+	 * @return 전체 프로필 합계, 미읽음 알림 수, 정렬된 프로필별 복약 요약 응답 DTO
+	 * @throws BusinessException 인증 회원을 찾을 수 없으면 예외를 발생시킨다.
 	 */
 	@Transactional
 	public DashboardTodayResponse getTodayDashboard(Long userId, LocalDate date) {
+		// 1. 요청자 타임존 기준 대상 일자·미읽음 알림 수를 조회하고 접근 가능한 프로필을 우선순위순으로 확정한다.
 		User user = userRepository.findById(userId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
@@ -82,6 +96,7 @@ public class DashboardService {
 			);
 		}
 
+		// 2. 전체 프로필의 당일 기존 복약 로그를 단일 IN 쿼리로 일괄 로딩해 프로필별 맵과 기생성 스케줄 집합을 구성한다.
 		List<Long> profileIds = accessibleProfiles.stream()
 				.map(ap -> ap.profile().getId())
 				.toList();
@@ -100,8 +115,10 @@ public class DashboardService {
 			}
 		}
 
+		// 3. 오늘 이후 일자 대상 프로필의 미생성 활성 스케줄을 On-Demand 일괄 보정 생성한다.
 		materializeMissingLogsIfNeeded(accessibleProfiles, targetDate, existingScheduleIds, logsByProfileId);
 
+		// 4. 소진 임박 약물 수를 단일 GROUP BY 쿼리로 일괄 집계해 프로필별 요약과 전체 합계를 조립한다.
 		Map<Long, Integer> lowStockCountByProfileId = loadLowStockCounts(profileIds);
 
 		List<DashboardProfileSummaryResponse> profileSummaries = new ArrayList<>(accessibleProfiles.size());
@@ -134,6 +151,12 @@ public class DashboardService {
 		);
 	}
 
+	/**
+	 * 소유 프로필({@code OWNER})과 공유 수락 프로필({@code ACCEPTED})을 중복 제거해 수집하고 대시보드 노출 순서대로 정렬한다.
+	 *
+	 * <p>동일 프로필이 소유·공유 목록에 모두 존재하더라도 소유 목록을 먼저 등록해 {@code OWNER} 권한이 유지되도록 하며,
+	 * 본인 소유({@code SELF}) -> 가족 소유 -> 공유받은 프로필 순, 동일 그룹 내 {@code profile.id} 오름차순으로 정렬한다.
+	 */
 	private List<AccessibleProfile> resolveAccessibleProfiles(Long userId) {
 		List<Profile> ownedProfiles = profileRepository.findAllWithOwnerByOwnerUserIdOrderByIdAsc(userId);
 		List<ProfileShare> acceptedShares = profileShareRepository
@@ -165,6 +188,9 @@ public class DashboardService {
 		return result;
 	}
 
+	/**
+	 * 대시보드 카드 정렬 우선순위 가중치를 반환한다({@code 0}: 본인 소유, {@code 1}: 가족 소유, {@code 2}: 공유받은 프로필).
+	 */
 	private static int sortPriority(AccessibleProfile accessible) {
 		if (accessible.accessRole() == ProfileRole.OWNER) {
 			return accessible.profile().getRelationship() == RelationshipType.SELF ? 0 : 1;
@@ -172,6 +198,13 @@ public class DashboardService {
 		return 2;
 	}
 
+	/**
+	 * 각 프로필 소유자 타임존 기준 {@code targetDate >= profileToday}인 프로필만 선별해
+	 * 미생성 활성 스케줄의 {@link IntakeLog}를 단일 배치 조회 및 {@code saveAll}로 On-Demand 보정 생성한다.
+	 *
+	 * <p>과거 일자에 해당하는 프로필은 기존 이력 보존을 위해 제외하며, 신규 로그가 생성되면
+	 * 스케줄러 Smart Gate 캐시 무효화 이벤트를 발행한다.
+	 */
 	private void materializeMissingLogsIfNeeded(
 			List<AccessibleProfile> accessibleProfiles,
 			LocalDate targetDate,
@@ -239,6 +272,9 @@ public class DashboardService {
 		}
 	}
 
+	/**
+	 * 다수 프로필의 소진 임박 활성 약물 개수를 단일 {@code GROUP BY} 쿼리로 일괄 조회해 {@code profileId -> count} 맵으로 변환한다.
+	 */
 	private Map<Long, Integer> loadLowStockCounts(List<Long> profileIds) {
 		List<Object[]> rows = medicationRepository.countLowStockActiveMedicationsByProfileIds(profileIds);
 		Map<Long, Integer> counts = new HashMap<>();
@@ -253,6 +289,10 @@ public class DashboardService {
 		return counts;
 	}
 
+	/**
+	 * 단일 프로필의 복약 로그 목록을 상태별로 집계하고, 남은 미체크({@code PENDING}, {@code SNOOZED}) 중
+	 * 가장 이른 복용 예정 시각({@code nextPendingTime})과 순응도를 계산해 대시보드 카드 요약을 생성한다.
+	 */
 	private DashboardProfileSummaryResponse buildProfileSummary(
 			Profile profile,
 			ProfileRole accessRole,
@@ -314,6 +354,9 @@ public class DashboardService {
 		return current;
 	}
 
+	/**
+	 * 분모({@code totalCount})가 0 이하일 때 0 나눗셈을 방어해 {@code 0.0}을 반환하고, 백분율을 소수 첫째 자리까지 반올림한다.
+	 */
 	private static double calculateAdherenceRate(int takenCount, int totalCount) {
 		if (totalCount <= 0) {
 			return 0.0;
@@ -328,6 +371,9 @@ public class DashboardService {
 		return DEFAULT_ZONE_ID;
 	}
 
+	/**
+	 * 프로필 엔티티와 요청 회원의 해당 프로필 접근 권한({@link ProfileRole})을 함께 전달하는 내부 레코드이다.
+	 */
 	private record AccessibleProfile(Profile profile, ProfileRole accessRole) {
 	}
 }

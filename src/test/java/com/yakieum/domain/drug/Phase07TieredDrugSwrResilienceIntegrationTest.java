@@ -81,8 +81,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * TASK-P07-QA-01: Phase 07 의약품 3단계 선택적 조회(Tier 1 검색 선캐싱 -> Tier 2 경량 병렬 dur-check·약물 등록 -> Tier 3 상세 지연 로드),
- * 만료 캐시 Stale-While-Revalidate(SWR) 비동기 갱신·중복 방지·외부 장애 폴백 및 오프라인 복약 체크 큐(Option 2-B) 재전송 E2E 통합 QA 검증 테스트.
+ * TASK-P07-QA-01 Phase 07 의약품 3단계 선택적 조회(Tier 1 검색 선캐싱, Tier 2 경량 병렬 dur-check·약물 등록,
+ * Tier 3 상세 지연 로드), 만료 캐시 Stale-While-Revalidate(SWR) 비동기 갱신·중복 방지·외부 장애 폴백 및
+ * 오프라인 복약 체크 큐(Option 2-B) 재전송을 검증하는 통합 테스트 클래스이다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -129,6 +130,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 	@Autowired
 	private IntakeNotificationBatchService intakeNotificationBatchService;
 
+	// 외부 식약처 3종 API와 Redis를 모킹하고 CountDownLatch로 Virtual Threads 병렬 실행과 SWR 갱신 타이밍을 제어한다.
 	@MockitoBean
 	private MfdsEasyDrugClient mfdsEasyDrugClient;
 
@@ -194,6 +196,10 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 		}).when(valueOperations).set(anyString(), anyString(), any(Duration.class));
 	}
 
+	/**
+	 * Tier 1 검색 요약 선캐싱부터 Tier 2 다건 dur-check 병렬 경량 동기화·약물 등록,
+	 * Tier 3 상세 지연 로드까지 불필요한 외부 API 중복 호출이 생략되는 3단계 파이프라인을 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 1: Tier 1 검색 요약 선캐싱 -> Tier 2 다건 dur-check·약물 등록 경량 병렬 동기화 -> Tier 3 상세 지연 로드(중복 이미지/DUR 호출 생략) E2E 검증")
 	void tier1ToTier2ToTier3SelectiveFetchPipelineAndLightweightMedicationCreate() throws Exception {
@@ -208,9 +214,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 				false
 		);
 
-		// 1. Tier 1: GET /api/v1/drugs/search?keyword=리피토
-		// -> searchPermitList 1회만 호출되고, 허가상세 XML / e약은요 / DUR 8종은 호출되지 않으며,
-		//    drug_caches 테이블에 경량 요약(isLightweightSummary=true, permitSyncedAt=null, 이미지/주성분 포함)이 선캐싱됨을 검증한다.
+		// 1단계(Tier 1): 허가목록 1회만 호출해 경량 요약(isLightweightSummary=true)을 선캐싱하고 무거운 상세·DUR API는 호출하지 않는다.
 		MfdsPermitListItem lipitorListItem = new MfdsPermitListItem(
 				"200410090",
 				"리피토정10밀리그램(아토르바스타틴칼슘삼수화물)",
@@ -250,10 +254,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 		verify(mfdsEasyDrugClient, never()).findByItemSeq(anyString());
 		verify(mfdsDurClient, never()).fetchSafetyBundleByItemSeq(anyString());
 
-		// 2. Tier 2: POST /api/v1/profiles/{profileId}/medications/dur-check
-		// -> Tier 1에서 선캐싱된 "200410090"과 미캐시 품목 2건("200808876", "202106092")을 일괄 점검한다.
-		// -> "200410090"은 품목 API 재호출 없이 DUR만 동기화하고,
-		//    미캐시 2건은 무거운 허가상세 XML·e약은요 없이 Virtual Threads로 동시 병렬 경량 동기화됨을 검증한다.
+		// 2단계(Tier 2): 선캐싱된 200410090은 DUR만 조회하고, 미캐시 2건은 CountDownLatch로 Virtual Threads 병렬 경량 동기화를 검증한다.
 		CountDownLatch uncachedParallelLatch = new CountDownLatch(2);
 		MfdsPermitListItem norvascListItem = new MfdsPermitListItem(
 				"200808876",
@@ -321,8 +322,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 				.andExpect(jsonPath("$.data.conflicts[0].sourceItemSeq").value("200410090"))
 				.andExpect(jsonPath("$.data.conflicts[0].targetItemSeq").value("200808876"));
 
-		// Tier 1 선캐싱된 "200410090"은 Tier 2에서 searchPermitList(null, "200410090", 1, 1) 미호출,
-		// 전체 Tier 2 과정에서 무거운 findPermitDetailByItemSeq / mfdsEasyDrugClient.findByItemSeq 호출 0회 검증
+		// 선캐싱된 200410090의 품목 재조회와 전체 허가상세 XML·e약은요 호출이 0회인지 검증한다.
 		verify(mfdsPermitClient, never()).searchPermitList(isNull(), eq("200410090"), anyInt(), anyInt());
 		verify(mfdsPermitClient, times(1)).searchPermitList(null, "200808876", 1, 1);
 		verify(mfdsPermitClient, times(1)).searchPermitList(null, "202106092", 1, 1);
@@ -332,14 +332,13 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 		verify(mfdsDurClient, times(1)).fetchSafetyBundleByItemSeq("200808876");
 		verify(mfdsDurClient, times(1)).fetchSafetyBundleByItemSeq("202106092");
 
-		// Tier 2 직후 3건 모두 drug_caches에는 경량 요약(isLightweightSummary=true) 상태로 유지되고, drug_dur_caches는 3건 모두 생성됨
+		// Tier 2 직후 3건 모두 경량 요약 상태를 유지하며 DUR 캐시만 3건 생성되었는지 확인한다.
 		assertThat(drugCacheRepository.findByItemSeq("200410090").orElseThrow().isLightweightSummary()).isTrue();
 		assertThat(drugCacheRepository.findByItemSeq("200808876").orElseThrow().isLightweightSummary()).isTrue();
 		assertThat(drugCacheRepository.findByItemSeq("202106092").orElseThrow().isLightweightSummary()).isTrue();
 		assertThat(drugDurCacheRepository.findByItemSeqIn(List.of("200410090", "200808876", "202106092"))).hasSize(3);
 
-		// 3. Tier 2 약물 등록: POST /api/v1/profiles/{profileId}/medications
-		// -> 이미 경량 요약 + DUR 캐시가 존재하므로 외부 API 추가 호출 0회로 즉시 약물 등록 및 노인주의 경고 반환
+		// 3단계(Tier 2 약물 등록): 경량 요약과 DUR 캐시가 이미 존재하므로 외부 API 추가 호출 없이 즉시 등록과 경고를 반환한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/medications", seniorProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -364,10 +363,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 		verify(mfdsPermitClient, never()).findPermitDetailByItemSeq(anyString());
 		verify(mfdsEasyDrugClient, never()).findByItemSeq(anyString());
 
-		// 4. Tier 3 상세 조회: GET /api/v1/drugs/200410090?profileId={seniorProfileId}
-		// -> 경량 요약 상태를 감지해 허가상세 XML + e약은요 본문을 지연 로드하여 완결(isLightweightSummary=false)하되,
-		//    Tier 1에서 이미 확보한 이미지 URL 덕분에 searchPermitList(null, "200410090", 1, 1)을 생략하고,
-		//    Tier 2에서 이미 동기화한 DrugDurCache 덕분에 fetchSafetyBundleByItemSeq("200410090") 재호출도 생략함을 검증한다.
+		// 4단계(Tier 3 상세 조회): 경량 요약을 감지해 상세 본문만 지연 로드하고 이미 확보한 이미지·DUR 재호출은 생략한다.
 		MfdsPermitDetailItem lipitorPermitDetail = new MfdsPermitDetailItem(
 				"200410090",
 				"리피토정10밀리그램(아토르바스타틴칼슘삼수화물)",
@@ -409,12 +405,16 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 		verify(mfdsDurClient, times(1)).fetchSafetyBundleByItemSeq("200410090");
 	}
 
+	/**
+	 * TTL(168시간) 만료 캐시 조회 시 만료 본문을 즉시 반환하면서 백그라운드 Virtual Thread로 1회만 비동기 갱신(In-Flight 중복 방지)하고,
+	 * 외부 API 전면 장애 시 만료 캐시 및 로컬 DB 검색으로 폴백하는 회복탄력성을 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 2: 만료된 상세 완결 캐시의 SWR(즉시 반환 + 백그라운드 Virtual Thread 비동기 갱신·중복 방지) 및 외부 API 장애 시 기존 캐시 폴백 E2E 검증")
 	void tier3ExpiredCacheSwrAsyncRefreshInFlightDeduplicationAndStaleFallback() throws Exception {
 		String accessToken = signupAndGetAccessToken("p07_swr_qa@yakieum.com", "SWR검증자");
 
-		// 1. TTL(168시간)이 만료된(200시간 전 동기화) 상세 완결 DrugCache + DrugDurCache 준비
+		// 1단계: TTL(168시간)이 만료된(200시간 전 동기화) 상세 완결 DrugCache와 DrugDurCache를 시드한다.
 		OffsetDateTime expiredTime = OffsetDateTime.now().minusHours(200);
 		drugCacheRepository.saveAndFlush(DrugCache.builder()
 				.itemSeq("202106092")
@@ -476,7 +476,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 				List.of()
 		));
 
-		// 2. 첫 번째 상세 조회 요청 -> 백그라운드 SWR이 블로킹된 상태에서도 사용자 HTTP 응답은 즉시 만료 캐시 본문(200 OK)을 반환해야 함
+		// 2단계: 백그라운드 SWR이 래치에 묶인 상태에서도 첫 HTTP 응답은 만료 캐시 본문을 즉시 반환한다.
 		mockMvc.perform(get("/api/v1/drugs/202106092")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
 				.andExpect(status().isOk())
@@ -486,13 +486,13 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 
 		assertThat(swrStartedLatch.await(2, TimeUnit.SECONDS)).isTrue();
 
-		// 3. SWR 진행 중 두 번째 동시 요청 -> In-Flight 중복 방지 가드로 추가 외부 호출 없이 즉시 기존 캐시 반환
+		// 3단계: SWR 진행 중 두 번째 동시 요청이 와도 In-Flight 중복 방지 가드가 추가 외부 호출을 막고 기존 캐시를 즉시 반환한다.
 		mockMvc.perform(get("/api/v1/drugs/202106092")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.itemName").value("타이레놀정500밀리그람(만료캐시)"));
 
-		// 4. 백그라운드 SWR 블로킹 해제 후 DB 비동기 반영 완료 대기
+		// 4단계: 백그라운드 SWR 래치를 해제하고 DB 비동기 갱신 완료를 기다린 뒤 외부 호출이 단 1회였는지 확인한다.
 		releaseSwrLatch.countDown();
 		verify(mfdsDurClient, timeout(2000).times(1)).fetchSafetyBundleByItemSeq("202106092");
 
@@ -508,7 +508,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 				.isEqualTo("타이레놀정500밀리그람(SWR최신갱신)");
 		verify(mfdsPermitClient, times(1)).findPermitDetailByItemSeq("202106092");
 
-		// 5. SWR 완료 후 세 번째 상세 조회 -> 추가 외부 API 호출 없이 최신 갱신된 DrugCache + DrugDurCache가 반환됨
+		// 5단계: SWR 완료 후 세 번째 상세 조회는 추가 외부 호출 없이 최신 갱신된 DrugCache와 DrugDurCache를 반환한다.
 		mockMvc.perform(get("/api/v1/drugs/202106092")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
 				.andExpect(status().isOk())
@@ -518,7 +518,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 				.andExpect(jsonPath("$.data.durSummary.hasElderlyCaution").value(true))
 				.andExpect(jsonPath("$.data.durSummary.elderlyCautionContent").value(org.hamcrest.Matchers.containsString("SWR 신규 추가 노인주의")));
 
-		// 6. 외부 API 전면 장애 시 만료 캐시 폴백 및 통합 검색 로컬 DB 폴백 검증
+		// 6단계: 외부 API 전면 장애 시 만료 상세 캐시 폴백과 통합 검색 로컬 DB 폴백을 검증한다.
 		drugCacheRepository.saveAndFlush(DrugCache.builder()
 				.itemSeq("199900001")
 				.itemName("아스피린프로텍트정100밀리그램")
@@ -543,7 +543,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 				.andExpect(jsonPath("$.data.itemName").value("아스피린프로텍트정100밀리그램"))
 				.andExpect(jsonPath("$.data.efcyQesitm").value("혈전 생성 억제"));
 
-		// 통합 검색 시 허가목록 API와 e약은요 API가 모두 장애를 일으켜도 로컬 DB 캐시로 폴백하여 200 OK를 반환한다
+		// 통합 검색 시 허가목록과 e약은요 API가 모두 장애를 일으켜도 로컬 DB 캐시로 폴백해 200 OK를 반환한다.
 		when(mfdsPermitClient.searchPermitList("타이레놀", null, 1, 10))
 				.thenThrow(new BusinessException(ErrorCode.DRUG_EXTERNAL_API_ERROR));
 		when(mfdsEasyDrugClient.searchByItemName("타이레놀", 1, 10))
@@ -557,6 +557,11 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 				.andExpect(jsonPath("$.data.content[0].itemSeq").value("202106092"));
 	}
 
+	/**
+	 * 배치(processMissedIntakeLogs)로 MISSED 전환된 복약 기록에 오프라인 체크 큐(Option 2-B)를 지연 재전송할 때
+	 * MISSED->TAKEN/SKIPPED 복구 전이, 클라이언트 actualTakenAt 보존, 잔여 수량 차감·재고 부족 경고,
+	 * 그리고 다중 기기 중복 재전송 차단을 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 3: 백엔드 배치(processMissedIntakeLogs)로 MISSED 전환된 복약 기록에 대한 오프라인 큐(Option 2-B) 재전송·타임스탬프 보존·다중 기기 중복 충돌 방어 E2E 검증")
 	void offlineIntakeCheckQueueReplayWithBatchMissedTransitionAndMultiDeviceConflictGuard() throws Exception {
@@ -574,7 +579,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 		);
 		inviteAndAccept(ownerToken, caregiverToken, profileId, "CAREGIVER_EDITOR");
 
-		// Tier 1 선캐싱된 약물(200410090) 준비 후 Tier 2 약물 등록 (1회 1.5정, 초기 잔여 수량 6.0정 -> 1회 복용 시 4.5정으로 lowStockWarning=true 진입)
+		// Tier 1 선캐싱된 약물(200410090)을 시드한 뒤 잔여 수량 6.0정(1회 1.5정, 1회 차감 시 lowStockWarning 진입) 약물을 등록한다.
 		drugCacheRepository.saveAndFlush(DrugCache.builder()
 				.itemSeq("200410090")
 				.itemName("리피토정10밀리그램")
@@ -610,7 +615,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 
 		LocalDate today = LocalDate.now(SEOUL_ZONE);
 
-		// 아침(08:00), 점심(12:30) 스케줄 2건 일괄 등록 -> 당일 PENDING 로그 2건 선생성
+		// 아침(08:00)과 점심(12:30) 스케줄 2건을 일괄 등록해 당일 PENDING 로그 2건을 생성한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/schedules/batch", profileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -650,15 +655,14 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 		Long morningLogId = readLong(checklistResult, "$.data.logs[0].logId");
 		Long lunchLogId = readLong(checklistResult, "$.data.logs[1].logId");
 
-		// 1. 실제 IntakeNotificationBatchService.processMissedIntakeLogs 호출로 당일 16:00 시점 유예 시간 경과 -> 2건 모두 MISSED 자동 전환
+		// 1단계: 실제 배치(processMissedIntakeLogs)로 당일 16:00 시점 유예 경과 로그 2건을 MISSED로 자동 전환한다.
 		OffsetDateTime afterLunchThreshold = ZonedDateTime.of(today, LocalTime.of(16, 0), SEOUL_ZONE).toOffsetDateTime();
 		int missedCount = intakeNotificationBatchService.processMissedIntakeLogs(afterLunchThreshold);
 		assertThat(missedCount).isEqualTo(2);
 		assertThat(intakeLogRepository.findById(morningLogId).orElseThrow().getStatus()).isEqualTo(IntakeStatus.MISSED);
 		assertThat(intakeLogRepository.findById(lunchLogId).orElseThrow().getStatus()).isEqualTo(IntakeStatus.MISSED);
 
-		// 2. 오프라인 상태에서 아침 08:03:20에 탭했던 큐가 온라인 복구 후 재전송됨
-		// -> MISSED -> TAKEN 정상 복구 전이, 클라이언트가 보낸 과거 actualTakenAt 보존, 잔여 수량 6.0 -> 4.5 차감 및 lowStockWarning=true 전환
+		// 2단계: 오프라인 큐 재전송 시 MISSED->TAKEN 복구, 과거 actualTakenAt 보존, 잔여 수량 차감(6.0->4.5)과 재고 부족 경고를 검증한다.
 		String offlineTappedAt = "2026-11-15T08:03:20+09:00";
 		MvcResult morningReplay = mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", profileId, morningLogId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
@@ -679,8 +683,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 		assertThat(OffsetDateTime.parse(readString(morningReplay, "$.data.actualTakenAt")).toInstant())
 				.isEqualTo(OffsetDateTime.parse(offlineTappedAt).toInstant());
 
-		// 3. 네트워크 타임아웃 재시도 또는 공동 보호자 기기에서 동일 TAKEN 중복 재전송 시
-		// -> 400 INTAKE_INVALID_STATUS_TRANSITION 반환 및 잔여 수량 4.5 불변 보장
+		// 3단계: 다중 기기나 타임아웃 재시도로 동일 TAKEN을 중복 전송하면 400으로 차단하고 잔여 수량(4.5)을 이중 차감하지 않는다.
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", profileId, morningLogId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -696,7 +699,7 @@ class Phase07TieredDrugSwrResilienceIntegrationTest {
 		assertThat(medicationRepository.findById(medicationId).orElseThrow().getRemainingQuantity())
 				.isEqualByComparingTo("4.50");
 
-		// 4. 점심 MISSED 로그에 대해 보호자가 오프라인 SKIPPED 큐 재전송 -> MISSED -> SKIPPED 복구 전이 및 수량 4.5 유지
+		// 4단계: 점심 MISSED 로그에 SKIPPED 오프라인 큐를 재전송하면 복구 전이를 허용하고 잔여 수량(4.5)은 유지한다.
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", profileId, lunchLogId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
 						.contentType(MediaType.APPLICATION_JSON)

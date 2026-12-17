@@ -3,7 +3,9 @@ package com.yakieum.global.security;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * 핵심 인증·의약품 검색·테스트 알림·프로필 이미지 업로드 엔드포인트 대상 Redis 기반 Rate Limiting 정책 프로퍼티.
+ * 8개 보호 엔드포인트(인증 5종·의약품 검색·테스트 알림·프로필 이미지 업로드)의
+ * Redis 기반 Rate Limit 활성화 여부, 최대 허용 횟수, 윈도우 시간(초) 설정을 바인딩한다.
+ * 각 {@code resolved*()} 메서드는 설정값이 누락되거나 0 이하일 때 엔드포인트별 안전한 기본값(윈도우 60초)을 반환한다.
  */
 @ConfigurationProperties(prefix = "yakieum.rate-limit")
 public record RateLimitProperties(

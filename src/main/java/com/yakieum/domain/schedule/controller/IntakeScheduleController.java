@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 하이브리드 복약 스케줄(IntakeSchedule) 생성·조회·수정·비활성화 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 8.1~8.2절).
+ * 하이브리드 복약 스케줄(IntakeSchedule)의 단건·일괄 등록, 조회, 부분 수정, 비활성화 REST 엔드포인트를 제공하는 컨트롤러이다 (API_SPEC.md 8.1~8.3절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/schedules")
@@ -35,7 +35,7 @@ public class IntakeScheduleController {
 	private final IntakeScheduleService intakeScheduleService;
 
 	/**
-	 * 하이브리드 복약 스케줄 등록 (POST /api/v1/profiles/{profileId}/schedules).
+	 * 하이브리드 복약 스케줄을 단건 등록하고 201 Created로 응답한다 (POST /api/v1/profiles/{profileId}/schedules).
 	 */
 	@PostMapping
 	public ResponseEntity<ApiResponse<IntakeScheduleResponse>> createSchedule(
@@ -53,7 +53,7 @@ public class IntakeScheduleController {
 	}
 
 	/**
-	 * 복수 시간대·다건 복약 스케줄 일괄 등록 (POST /api/v1/profiles/{profileId}/schedules/batch).
+	 * 복수 시간대·다건 복약 스케줄을 단일 트랜잭션으로 일괄 등록하고 201 Created로 응답한다 (POST /api/v1/profiles/{profileId}/schedules/batch).
 	 */
 	@PostMapping("/batch")
 	public ResponseEntity<ApiResponse<IntakeScheduleBatchCreateResponse>> createSchedulesBatch(
@@ -71,7 +71,7 @@ public class IntakeScheduleController {
 	}
 
 	/**
-	 * 프로필별 복약 스케줄 목록 조회 (GET /api/v1/profiles/{profileId}/schedules?activeOnly=true&medicationId=...).
+	 * 프로필별 복약 스케줄 목록을 활성 여부(activeOnly) 및 약물 ID(medicationId) 조건으로 조회한다 (GET /api/v1/profiles/{profileId}/schedules).
 	 */
 	@GetMapping
 	public ResponseEntity<ApiResponse<List<IntakeScheduleResponse>>> getSchedules(
@@ -90,7 +90,7 @@ public class IntakeScheduleController {
 	}
 
 	/**
-	 * 복약 스케줄 수정 (PATCH /api/v1/profiles/{profileId}/schedules/{scheduleId}).
+	 * 복약 스케줄 설정을 부분 수정하고 당일 미체크 로그를 동기화한다 (PATCH /api/v1/profiles/{profileId}/schedules/{scheduleId}).
 	 */
 	@PatchMapping("/{scheduleId}")
 	public ResponseEntity<ApiResponse<IntakeScheduleResponse>> updateSchedule(
@@ -109,7 +109,7 @@ public class IntakeScheduleController {
 	}
 
 	/**
-	 * 복약 스케줄 삭제/비활성화 (DELETE /api/v1/profiles/{profileId}/schedules/{scheduleId}).
+	 * 복약 스케줄을 소프트 삭제(비활성화)하고 당일 미체크 로그를 정리한다 (DELETE /api/v1/profiles/{profileId}/schedules/{scheduleId}).
 	 */
 	@DeleteMapping("/{scheduleId}")
 	public ResponseEntity<ApiResponse<Void>> deactivateSchedule(

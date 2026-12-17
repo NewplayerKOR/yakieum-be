@@ -17,7 +17,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * OpenAI Chat Completions Vision 및 OpenAI 호환 API({@code yakieum.ocr.provider=openai}) 기반 처방전·약봉투 OCR 어댑터.
+ * OpenAI Chat Completions Vision 및 OpenAI 호환 API({@code yakieum.ocr.provider=openai}) 기반 처방전·약봉투 OCR 어댑터이다.
+ *
+ * <p>{@code openaiBaseUrl} 설정을 통해 호환 게이트웨이로 교체할 수 있으며, Base64 데이터 URI 이미지와
+ * {@code response_format=json_object}로 구조화된 약품 후보 JSON을 추출한다.
  */
 public class OpenAiVisionOcrClient implements PrescriptionOcrClient {
 
@@ -41,6 +44,9 @@ public class OpenAiVisionOcrClient implements PrescriptionOcrClient {
 		);
 	}
 
+	/**
+	 * 단위·통합 테스트에서 커스텀 {@link RestClient.Builder}를 주입하기 위한 보조 생성자이다.
+	 */
 	public OpenAiVisionOcrClient(
 			PrescriptionOcrProperties properties,
 			RestClient.Builder restClientBuilder,
@@ -51,6 +57,11 @@ public class OpenAiVisionOcrClient implements PrescriptionOcrClient {
 		this.jsonMapper = jsonMapper;
 	}
 
+	/**
+	 * OpenAI {@code /chat/completions} Vision API를 호출해 처방전 이미지에서 약품 후보 목록을 추출한다.
+	 *
+	 * @throws BusinessException API 키가 미설정이거나 외부 호출·응답 파싱에 실패하면 {@link ErrorCode#OCR_EXTERNAL_API_ERROR}를 발생시킨다.
+	 */
 	@Override
 	public OcrExtractionResult extract(byte[] imageBytes, String contentType, String originalFilename) {
 		String apiKey = properties.apiKey() == null ? "" : properties.apiKey().trim();
@@ -60,6 +71,7 @@ public class OpenAiVisionOcrClient implements PrescriptionOcrClient {
 		String endpointUrl = properties.resolvedOpenaiBaseUrl() + "/chat/completions";
 		String dataUri = "data:" + contentType + ";base64," + Base64.getEncoder().encodeToString(imageBytes);
 
+		// JSON 객체 응답 모드와 낮은 temperature(0.1)를 지정해 자유 텍스트 혼입을 억제한다.
 		Map<String, Object> payload = Map.of(
 				"model", properties.resolvedOpenaiModel(),
 				"temperature", 0.1,
@@ -93,6 +105,7 @@ public class OpenAiVisionOcrClient implements PrescriptionOcrClient {
 		}
 	}
 
+	// OpenAI Chat Completions 응답 JSON의 choices[0].message.content 본문을 추출한다.
 	private String extractMessageContent(String rawResponse) throws JacksonException {
 		if (rawResponse == null || rawResponse.isBlank()) {
 			throw new BusinessException(ErrorCode.OCR_EXTERNAL_API_ERROR);

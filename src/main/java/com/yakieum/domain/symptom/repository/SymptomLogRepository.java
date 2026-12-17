@@ -15,14 +15,21 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 /**
- * 복약 이상반응·증상 메모(SymptomLog) 데이터 접근 Repository.
+ * 복약 이상반응·증상 메모({@link SymptomLog}) 데이터 접근 Repository이다.
  */
 public interface SymptomLogRepository extends JpaRepository<SymptomLog, Long>, JpaSpecificationExecutor<SymptomLog> {
 
+	/**
+	 * 동적 필터 조건으로 증상 메모를 페이징 조회하며, 연관 엔티티({@code medication}, {@code intakeLog}, {@code recordedByUser})를
+	 * {@link EntityGraph}로 함께 로딩해 DTO 변환 시 N+1 쿼리를 방지한다.
+	 */
 	@Override
 	@EntityGraph(attributePaths = {"medication", "intakeLog", "recordedByUser"})
 	Page<SymptomLog> findAll(Specification<SymptomLog> spec, Pageable pageable);
 
+	/**
+	 * 지정 프로필 소속의 단건 증상 메모를 연관 약물·복약 기록·작성자와 함께 {@code LEFT JOIN FETCH}로 조회한다.
+	 */
 	@Query("""
 			SELECT s
 			FROM SymptomLog s
@@ -37,6 +44,10 @@ public interface SymptomLogRepository extends JpaRepository<SymptomLog, Long>, J
 			@Param("profileId") Long profileId
 	);
 
+	/**
+	 * 의료진 제출용 요약 리포트 집계를 위해 반열린 기간({@code [startInclusive, endExclusive)}) 내 증상 메모를
+	 * 최신순({@code occurredAt DESC, id DESC})으로 지정 건수만큼 조회한다.
+	 */
 	@Query("""
 			SELECT s
 			FROM SymptomLog s
@@ -53,8 +64,15 @@ public interface SymptomLogRepository extends JpaRepository<SymptomLog, Long>, J
 			Pageable pageable
 	);
 
+	/**
+	 * 프로필 삭제 시 해당 프로필에 속한 모든 증상 메모를 일괄 삭제한다.
+	 */
 	void deleteByProfileId(Long profileId);
 
+	/**
+	 * 회원 탈퇴 시 해당 회원이 작성한 증상 메모의 작성자 참조({@code recordedByUser})만 {@code NULL}로 해제한다.
+	 * 벌크 UPDATE 직후 영속성 컨텍스트 불일치를 방지하기 위해 {@code flushAutomatically}와 {@code clearAutomatically}를 활성화한다.
+	 */
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("""
 			UPDATE SymptomLog s

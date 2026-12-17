@@ -63,12 +63,18 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * TASK-P21-DEV-03 회귀 통합 테스트:
- * 운영 기본 HikariCP(maximum-pool-size=5) 환경에서 보호자 알림을 유발하는 다수 동시 복약 체크 요청 시
- * AFTER_COMMIT → REQUIRES_NEW 커넥션 풀 Self-Deadlock 없이 전량 정상 처리·이력 적재·응답 전 발송 대기가 동작함을 검증한다.
+ * TASK-P21-DEV-03 커넥션 풀 Self-Deadlock 회귀 방지 통합 테스트이다.
+ *
+ * <p>운영 기본 소형 HikariCP 풀({@code maximum-pool-size=5}) 환경에서 {@code AFTER_COMMIT} 리스너가 외부 트랜잭션의
+ * JDBC 커넥션 반납 전 {@code REQUIRES_NEW} 2차 커넥션을 요구하면 풀 전체가 교착되는 Self-Deadlock이 재현될 수 있다.
+ * 본 스위트는 {@code notificationExecutor}(Virtual Thread) 이관과 {@code @AwaitWebPushDispatch} 바깥 계층 완료 대기
+ * 구조가 다수 동시 복약 체크 요청에서도 Self-Deadlock·타임아웃·알림 유실 없이 동작하며,
+ * 트랜잭션 롤백 시에는 알림 발송과 이력 적재를 그대로 억제하는지 검증한다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
+// 운영 기본값(pool=5)과 짧은 connection-timeout(3000ms)을 부여해 Self-Deadlock 발생 시 즉시 풀 타임아웃으로 드러나도록 설정한다.
+// LOCK_TIMEOUT=10000으로 행 잠금 대기와 풀 고갈을 분리하고, await-dispatch-timeout-ms=5000으로 응답 전 발송 대기를 검증한다.
 @TestPropertySource(properties = {
 		"spring.datasource.url=jdbc:h2:mem:yakieum_pool5_deadlock_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
 		"spring.datasource.hikari.maximum-pool-size=5",
@@ -125,6 +131,10 @@ class WebPushPoolDeadlockRegressionIntegrationTest {
 		cleanDatabase();
 	}
 
+	/**
+	 * 커넥션 풀 크기(5)의 4배인 20개 스레드가 서로 다른 복약 기록을 동시에 TAKEN 체크할 때
+	 * 커넥션 풀 Self-Deadlock과 타임아웃이 발생하지 않고, 서비스 반환 직후 모든 알림 발송과 이력 적재가 완료되어 있는지 검증한다.
+	 */
 	@Test
 	@DisplayName("HikariCP(pool=5) 환경에서 보호자 알림을 유발하는 20스레드 동시 복약 체크 시 커넥션 풀 Self-Deadlock·타임아웃·알림 유실이 0건이고 응답 전 발송 완료를 보장한다")
 	void concurrentIntakeChecksUnderPoolSizeFiveNeverDeadlockAndPersistAllNotifications() throws Exception {
@@ -153,6 +163,7 @@ class WebPushPoolDeadlockRegressionIntegrationTest {
 				.receiveMissedAlert(true)
 				.build());
 
+		// 스레드마다 별도의 약물과 로그를 할당해 DB 행 잠금 경합을 배제하고 순수한 커넥션 풀 경합만 재현한다.
 		int threadCount = 20;
 		List<Long> logIds = new ArrayList<>(threadCount);
 		LocalDate scheduledDate = LocalDate.of(2026, 12, 4);
@@ -188,6 +199,7 @@ class WebPushPoolDeadlockRegressionIntegrationTest {
 			logIds.add(intakeLog.getId());
 		}
 
+		// 외부 Push 서버의 네트워크 왕복 지연(30ms)을 주입해 동시 커밋 직후 비동기 발송 대기 구간이 겹치는 상황을 만든다.
 		AtomicInteger sentCounter = new AtomicInteger(0);
 		when(webPushSender.send(any(PushSubscription.class), any(WebPushPayload.class))).thenAnswer(inv -> {
 			Thread.sleep(30L);
@@ -195,6 +207,7 @@ class WebPushPoolDeadlockRegressionIntegrationTest {
 			return PushSendResult.success(inv.getArgument(0), 201);
 		});
 
+		// CyclicBarrier로 20개 스레드를 동시에 진입시켜 풀 상한(5)을 초과하는 동시 트랜잭션과 AFTER_COMMIT 발송을 집중시킨다.
 		CyclicBarrier startBarrier = new CyclicBarrier(threadCount);
 		CountDownLatch doneLatch = new CountDownLatch(threadCount);
 		AtomicInteger successCount = new AtomicInteger(0);
@@ -235,6 +248,10 @@ class WebPushPoolDeadlockRegressionIntegrationTest {
 		verify(webPushSender, times(threadCount)).send(any(PushSubscription.class), any(WebPushPayload.class));
 	}
 
+	/**
+	 * 비동기 발송 이관과 @AwaitWebPushDispatch 응답 전 대기 구조에서도 외부 트랜잭션이 롤백되면
+	 * AFTER_COMMIT 리스너가 실행되지 않아 Web Push 발송과 인앱 알림 이력 적재가 모두 차단되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("트랜잭션 롤백 시에는 커넥션 분리 구조에서도 Web Push 발송 및 인앱 알림 적재가 전혀 실행되지 않는다")
 	void rollbackTransactionStillSuppressesNotificationAndPush() {

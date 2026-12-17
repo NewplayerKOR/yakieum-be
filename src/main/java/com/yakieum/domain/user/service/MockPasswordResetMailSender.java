@@ -5,7 +5,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * 로컬·테스트 및 SMTP 미설정 환경에서 실제 메일 서버 호출 없이 로그로 발송을 대체하는 Mock Sender.
+ * {@code yakieum.password-reset.mail-enabled=false}이거나 설정이 누락({@code matchIfMissing = true})된 로컬·테스트 환경용 Mock 발송기다.
+ * 외부 SMTP 서버를 호출하지 않고 마스킹된 이메일과 토큰 길이만 요약 로그로 기록하며, 보안상 토큰 원문은 로그에 남기지 않는다.
  */
 @Slf4j
 @Component
@@ -17,6 +18,9 @@ import org.springframework.stereotype.Component;
 )
 public class MockPasswordResetMailSender implements PasswordResetMailSender {
 
+	/**
+	 * 실제 메일 발송을 생략하고 마스킹된 수신자·유효 시간·토큰 길이만 정보 로그로 남긴다.
+	 */
 	@Override
 	public void sendPasswordResetMail(String toEmail, String userName, String resetToken, long ttlMinutes) {
 		log.info(

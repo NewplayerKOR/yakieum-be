@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 필요시 복용(PRN) 기록 생성, 기간별 조회 및 삭제 엔드포인트 컨트롤러 (API_SPEC.md 12.1~12.3절).
+ * 필요시 복용(PRN) 기록 생성, 기간별 조회 및 삭제 엔드포인트를 제공하는 컨트롤러이다 (API_SPEC.md 12.1~12.3절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/intake-logs/prn")
@@ -33,7 +33,11 @@ public class PrnIntakeLogController {
 	private final PrnIntakeLogService prnIntakeLogService;
 
 	/**
-	 * 필요시 복용(PRN) 기록 생성 (POST /api/v1/profiles/{profileId}/intake-logs/prn).
+	 * EDITOR 이상 권한으로 필요시 복용(PRN) 기록을 생성하고 {@code 201 Created}로 응답한다
+	 * ({@code POST /api/v1/profiles/{profileId}/intake-logs/prn}).
+	 *
+	 * <p>최소 복용 간격 또는 1일 최대 복용 횟수 안전 가드에 위반되면 {@code force=true}가 아닌 한
+	 * {@code 409 Conflict}({@code PRN_SAFETY_GUARD_TRIGGERED})로 생성이 차단된다.
 	 */
 	@PostMapping
 	public ResponseEntity<ApiResponse<PrnIntakeLogResponse>> createPrnIntakeLog(
@@ -51,7 +55,8 @@ public class PrnIntakeLogController {
 	}
 
 	/**
-	 * 필요시 복용(PRN) 이력 조회 (GET /api/v1/profiles/{profileId}/intake-logs/prn).
+	 * VIEWER 이상 권한으로 지정 기간(생략 시 오늘)의 필요시 복용(PRN) 이력을 최신순으로 조회한다
+	 * ({@code GET /api/v1/profiles/{profileId}/intake-logs/prn}).
 	 */
 	@GetMapping
 	public ResponseEntity<ApiResponse<List<PrnIntakeLogResponse>>> getPrnIntakeLogs(
@@ -72,7 +77,8 @@ public class PrnIntakeLogController {
 	}
 
 	/**
-	 * 필요시 복용(PRN) 기록 삭제 (DELETE /api/v1/profiles/{profileId}/intake-logs/prn/{prnLogId}).
+	 * EDITOR 이상 권한으로 필요시 복용(PRN) 기록을 삭제하고 차감했던 복용량을 약물 잔여 수량에 복원한다
+	 * ({@code DELETE /api/v1/profiles/{profileId}/intake-logs/prn/{prnLogId}}).
 	 */
 	@DeleteMapping("/{prnLogId}")
 	public ResponseEntity<ApiResponse<Void>> deletePrnIntakeLog(

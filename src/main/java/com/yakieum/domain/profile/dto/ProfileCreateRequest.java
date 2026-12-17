@@ -12,7 +12,10 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 /**
- * 복용 대상자 프로필 생성 요청 DTO (API_SPEC.md 5.1절).
+ * 복용 대상자 프로필 생성 요청 DTO이다 (API_SPEC.md 5.1절).
+ *
+ * <p>필수 항목({@code name}, {@code relationship}) 외의 생활 시간대 슬롯과 미복용 유예 시간은 생략할 수 있으며,
+ * 미입력 시 {@code Profile} 엔티티의 도메인 기본값을 적용한다.
  */
 public record ProfileCreateRequest(
 		@NotBlank(message = "프로필 이름은 필수입니다.")

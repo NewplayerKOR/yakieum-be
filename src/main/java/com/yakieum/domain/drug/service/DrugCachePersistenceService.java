@@ -41,8 +41,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 의약품 캐시(DrugCache)·DUR 캐시(DrugDurCache)의 짧은 DB 트랜잭션 조회 및 Upsert 영속화 전담 서비스.
- * 외부 식약처 HTTP 호출을 일절 포함하지 않으며, HikariCP 커넥션 점유 시간을 최소화한다.
+ * 의약품 캐시({@link DrugCache})와 DUR 캐시({@link DrugDurCache})의 짧은 DB 트랜잭션 조회·Upsert를 전담하는 서비스이다.
+ *
+ * <p>외부 식약처 HTTP 호출을 수행하는 {@link DrugSyncOrchestrator} 및 파사드 {@link DrugService}와 별도 스프링 빈
+ * 경계로 분리되어 있다. 외부 데이터 수집이 모두 끝난 시점에만 짧은 쓰기 트랜잭션을 열어 병합·Upsert를 수행함으로써
+ * 소형 {@code HikariCP(pool=5)} 커넥션 풀의 점유 시간을 최소화한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -62,6 +65,9 @@ public class DrugCachePersistenceService {
 		return drugDurCacheRepository.findByItemSeq(itemSeq);
 	}
 
+	/**
+	 * 다건 품목기준코드에 해당하는 의약품 캐시를 IN 배치 조회해 {@code itemSeq} 기준 맵으로 반환한다.
+	 */
 	public Map<String, DrugCache> findDrugCacheMapByItemSeqs(Collection<String> itemSeqs) {
 		if (itemSeqs == null || itemSeqs.isEmpty()) {
 			return Map.of();
@@ -78,6 +84,9 @@ public class DrugCachePersistenceService {
 		return existingDrugMap;
 	}
 
+	/**
+	 * 다건 품목기준코드에 해당하는 DUR 캐시를 정규화·중복 제거 후 IN 배치 조회해 {@code itemSeq} 기준 맵으로 반환한다.
+	 */
 	public Map<String, DrugDurCache> findDurCacheMapByItemSeqs(Collection<String> itemSeqs) {
 		if (itemSeqs == null || itemSeqs.isEmpty()) {
 			return Map.of();
@@ -111,7 +120,8 @@ public class DrugCachePersistenceService {
 	}
 
 	/**
-	 * 의약품 상세 주의사항 평가에 필요한 DUR 캐시, 프로필 활성 복용 약물, 동료 약물 DUR 캐시를 단일 읽기 트랜잭션으로 조회한다.
+	 * 의약품 상세 주의사항 평가에 필요한 대상 DUR 캐시, 프로필 활성 복용 약물, 동료 약물 DUR 캐시를
+	 * 단일 읽기 전용 트랜잭션으로 일괄 조회한다. 동료 약물 DUR은 IN 배치 조회로 묶어 N+1 쿼리를 방지한다.
 	 */
 	public DetailEvaluationContext loadDetailEvaluationContext(String itemSeq, Profile targetProfile) {
 		DrugDurCache durCache = drugDurCacheRepository.findByItemSeq(itemSeq).orElse(null);
@@ -132,7 +142,9 @@ public class DrugCachePersistenceService {
 	}
 
 	/**
-	 * Tier 1 검색 결과 허가 목록 항목을 로컬 DrugCache에 경량 Upsert하고 응답 DTO 목록으로 변환한다.
+	 * Tier 1 검색 결과 허가 목록 항목을 로컬 {@link DrugCache}에 경량 Upsert하고 응답 DTO 목록으로 변환한다.
+	 * 기존 로컬 캐시를 IN 쿼리로 선조회하고, 같은 응답 페이지 내 중복 {@code itemSeq}가 들어와도
+	 * 유니크 제약 충돌 없이 이미 Upsert된 엔티티를 재사용하도록 로컬 맵을 즉시 갱신한다.
 	 */
 	@Transactional
 	public List<DrugSearchItemResponse> upsertLightweightPermitItemsAndBuildResponses(
@@ -152,6 +164,7 @@ public class DrugCachePersistenceService {
 			String itemSeq = item.itemSeq().trim();
 			DrugCache local = localCacheByItemSeq.get(itemSeq);
 			DrugCache upserted = upsertLightweightPermitItemInternal(itemSeq, item, local);
+			// 동일 페이지 안에 중복 itemSeq가 있어도 중복 INSERT를 피하도록 최신 엔티티를 맵에 반영한다.
 			localCacheByItemSeq.put(itemSeq, upserted);
 			content.add(toSearchItemResponse(item, upserted));
 		}
@@ -160,6 +173,8 @@ public class DrugCachePersistenceService {
 
 	/**
 	 * Tier 3 외부 병렬 동기화 결과를 단일 짧은 쓰기 트랜잭션으로 영속화한다.
+	 * 트랜잭션 외부 I/O 구간 중 다른 요청이 먼저 적재했을 수 있으므로 쓰기 트랜잭션 안에서 기존 레코드를 재조회해 병합한다.
+	 * 외부 2종(허가 상세·e약은요)이 모두 비어 있더라도 기존 로컬 캐시가 있으면 이를 보존해 반환한다.
 	 */
 	@Transactional
 	public DrugCache persistTier3SyncResult(
@@ -192,13 +207,18 @@ public class DrugCachePersistenceService {
 	}
 
 	/**
-	 * Tier 2 다건 외부 병렬 동기화 결과를 단일 짧은 쓰기 트랜잭션으로 영속화하고 요청 순서대로 반환한다.
+	 * Tier 2 다건 외부 병렬 동기화 결과를 단일 짧은 쓰기 트랜잭션으로 영속화하고 요청 순서를 유지해 반환한다.
+	 *
+	 * <p>외부 API 호출 구간 동안 다른 요청이 같은 품목을 먼저 적재하는 경합 상황을 안전하게 흡수하기 위해
+	 * 트랜잭션 시작 시점에 기존 캐시를 재조회한다. 이미 적재된 품목은 중복 삽입 없이 재사용(누락 DUR만 보강)하고,
+	 * 미적재 품목은 경량 허가 목록 → 상세/e약은요 폴백 순으로 저장한다.
 	 */
 	@Transactional
 	public Map<String, DrugCache> persistTier2SyncResults(
 			List<String> normalizedSeqs,
 			Map<String, Tier2FetchResult> fetchedBySeq
 	) {
+		// 트랜잭션 외부 I/O 도중 선행 적재된 동시 요청 결과를 반영하기 위해 최신 캐시 상태를 재조회한다.
 		Map<String, DrugCache> existingDrugMap = new LinkedHashMap<>(findDrugCacheMapByItemSeqs(normalizedSeqs));
 		Map<String, DrugDurCache> existingDurMap = new LinkedHashMap<>(findDurCacheMapByItemSeqs(normalizedSeqs));
 
@@ -208,6 +228,7 @@ public class DrugCachePersistenceService {
 			DrugDurCache existingDur = existingDurMap.get(seq);
 			Tier2FetchResult fetched = fetchedBySeq.get(seq);
 
+			// 1. 이미 로컬에 존재하는 약품은 그대로 반환하고, DUR 캐시만 비어 있으면 수집된 DUR을 보강한다.
 			if (existingDrug != null) {
 				if (existingDur == null && fetched != null && fetched.durOutcome().isPresent()) {
 					upsertDurCacheInternal(seq, fetched.durOutcome().value(), null);
@@ -220,6 +241,7 @@ public class DrugCachePersistenceService {
 				throw new BusinessException(ErrorCode.DRUG_NOT_FOUND);
 			}
 
+			// 2. 경량 허가 목록 조회에 성공한 품목은 경량 요약 DrugCache와 DUR을 함께 저장한다.
 			if (fetched.permitListOutcome().isPresent()) {
 				if (fetched.durOutcome().isPresent()) {
 					upsertDurCacheInternal(seq, fetched.durOutcome().value(), existingDur);
@@ -233,6 +255,7 @@ public class DrugCachePersistenceService {
 				continue;
 			}
 
+			// 3. 경량 허가 목록에 없던 품목은 허가 상세·e약은요 폴백 결과로 저장하며, 오류와 미존재를 구분해 예외를 던진다.
 			Optional<MfdsPermitDetailItem> fallbackPermitOpt = fetched.fallbackPermitDetailOutcome().optionalValue();
 			Optional<MfdsDrugItem> fallbackEasyOpt = fetched.fallbackEasyOutcome().optionalValue();
 			if (fallbackPermitOpt.isEmpty() && fallbackEasyOpt.isEmpty()) {
@@ -269,7 +292,8 @@ public class DrugCachePersistenceService {
 	}
 
 	/**
-	 * 백그라운드 SWR 갱신으로 수집된 최신 약품/DUR 데이터를 짧은 쓰기 트랜잭션으로 영속화한다.
+	 * 백그라운드 SWR 갱신으로 수집된 최신 의약품·DUR 데이터를 짧은 쓰기 트랜잭션으로 영속화한다.
+	 * 수집에 성공한 출처만 선택적으로 반영해 외부 일시 실패 시 기존 캐시 데이터가 유실되지 않도록 보호한다.
 	 */
 	@Transactional
 	public void persistSwrRefreshResult(
@@ -355,6 +379,10 @@ public class DrugCachePersistenceService {
 		return saved != null ? saved : created;
 	}
 
+	/**
+	 * 제품 허가 상세(XML 파싱 본문·허가 메타데이터)와 e약은요(환자 친화 평문 본문·이미지)를 우선순위에 따라 병합해 Upsert한다.
+	 * 복약 안내 텍스트와 이미지는 가독성이 높은 e약은요를 우선하되, 없는 필드는 허가 상세 → 기존 로컬 캐시 순으로 보완한다.
+	 */
 	private DrugCache upsertHybridDrugCacheInternal(
 			String itemSeq,
 			DrugCache existing,
@@ -463,6 +491,7 @@ public class DrugCachePersistenceService {
 				null
 		);
 
+		// 한쪽 출처만 갱신된 부분 응답에서도 기존에 확보한 상대 출처 payload가 있으면 HYBRID 출처 등급을 유지한다.
 		DrugDataSource dataSource = resolveDataSource(
 				permitDetail != null || (existing != null && existing.getPermitRawPayload() != null),
 				easyDrug != null || (existing != null && existing.getRawPayload() != null)
@@ -525,6 +554,10 @@ public class DrugCachePersistenceService {
 		return saved != null ? saved : created;
 	}
 
+	/**
+	 * 식약처 DUR 8종 응답 번들을 단일 품목 요약 문구, 효능군 코드·명칭, 병용금기 JSONB 대상 목록으로 정규화해 Upsert한다.
+	 * 임부금기는 등급 정보를 앞에 결합해 가독성을 높이고, {@code rawPayload}에는 전체 원문 대신 8종별 건수 요약만 보관한다.
+	 */
 	private DrugDurCache upsertDurCacheInternal(
 			String itemSeq,
 			DurSafetyBundle bundle,
@@ -629,6 +662,9 @@ public class DrugCachePersistenceService {
 		);
 	}
 
+	/**
+	 * 허가 목록 검색 결과에 기존 {@code EASY_DRUG} 캐시가 결합된 경우 두 출처가 합쳐졌음을 나타내기 위해 {@code HYBRID}로 표기한다.
+	 */
 	private DrugDataSource resolveSearchDataSource(DrugCache localCache) {
 		if (localCache == null) {
 			return DrugDataSource.PERMIT_INFO;

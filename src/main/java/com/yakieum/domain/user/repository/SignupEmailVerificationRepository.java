@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.util.Optional;
 
 /**
- * 이메일 회원가입 사전 6자리 인증코드(OTP), 쿨다운, 일일 발송 카운터 및 1회용 인증 토큰 저장소 인터페이스 (SRS.md 5.20절).
+ * 이메일 회원가입 사전 6자리 인증코드(OTP), 재발송 쿨다운, 일일 발송 카운터 및 1회용 인증 토큰을 관리하는 저장소 인터페이스다.
  */
 public interface SignupEmailVerificationRepository {
 
@@ -54,17 +54,23 @@ public interface SignupEmailVerificationRepository {
 	void saveVerificationToken(String token, String normalizedEmail, Duration ttl);
 
 	/**
-	 * 1회용 verificationToken에 바인딩된 정규화 이메일을 소비하지 않고 사전 조회한다.
+	 * 1회용 {@code verificationToken}에 바인딩된 정규화 이메일을 키를 삭제하지 않고 사전 조회한다.
+	 * 회원가입 시 이메일 중복 검사보다 먼저 토큰 유효성을 확인해 중복 오류 시 1회용 토큰이 낭비되는 것을 막는다.
 	 */
 	Optional<String> findVerifiedEmail(String token);
 
 	/**
-	 * 1회용 verificationToken에 바인딩된 정규화 이메일을 원자적으로 조회하고 즉시 삭제(GETDEL)한다.
+	 * 1회용 {@code verificationToken}에 바인딩된 정규화 이메일을 원자적으로 조회하고 즉시 삭제({@code GETDEL})한다.
+	 * 동일 토큰을 이용한 동시 회원가입 경합을 차단하기 위해 실제 가입 직전에 호출한다.
 	 */
 	Optional<String> consumeVerifiedEmail(String token);
 
 	/**
-	 * Redis에 저장된 인증코드 해시 및 시도 횟수 스냅샷.
+	 * Redis에 저장된 인증코드 salt·SHA-256 해시 및 누적 오입력 횟수 스냅샷이다.
+	 *
+	 * @param salt     코드별 랜덤 16바이트 URL-safe salt
+	 * @param codeHash {@code salt:code}의 SHA-256 16진수 해시값
+	 * @param attempts 현재까지 누적된 오입력 시도 횟수
 	 */
 	record StoredVerificationCode(
 			String salt,

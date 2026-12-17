@@ -4,7 +4,7 @@ import com.yakieum.domain.drug.entity.DrugCache;
 import com.yakieum.domain.drug.entity.DrugDataSource;
 
 /**
- * 식약처 의약품 제품 허가정보 + e약은요 통합 검색 결과 항목 응답 DTO (API_SPEC.md 6.1절).
+ * 식약처 제품 허가정보와 e약은요 로컬 캐시 요약을 결합한 의약품 검색 결과 단건 응답 DTO이다 (API_SPEC.md 6.1절).
  */
 public record DrugSearchItemResponse(
 		Long drugCacheId,
@@ -20,7 +20,7 @@ public record DrugSearchItemResponse(
 ) {
 
 	/**
-	 * 기존 6-인자 호출 호환용 보조 생성자.
+	 * 허가정보 확장 필드 도입 이전의 6인자 호출 코드와 테스트 호환성을 유지하기 위한 보조 생성자이다.
 	 */
 	public DrugSearchItemResponse(
 			Long drugCacheId,

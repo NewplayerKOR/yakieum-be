@@ -19,7 +19,11 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * 식약처 '의약품안전사용서비스(DUR)품목정보(DURPrdlstInfoService03)' 8대 임상 안전성 로컬 캐시 엔티티 (SRS.md 4.8절).
+ * 식약처 의약품안전사용서비스(DUR) 품목정보(DURPrdlstInfoService03) 8대 임상 안전성 데이터를 품목기준코드 단위로
+ * 보관하는 L2 로컬 캐시 엔티티이다 (SRS.md 4.8절).
+ *
+ * <p>단일 품목 주의 문구 6종과 효능군 정보는 일반 컬럼에 저장하고, 병용금기 대상 목록({@code contraindicatedItems})과
+ * 8종 API 수집 건수 요약({@code rawPayload})은 JSONB 컬럼에 보관한다.
  */
 @Getter
 @Entity
@@ -104,7 +108,7 @@ public class DrugDurCache extends BaseTimeEntity {
 	}
 
 	/**
-	 * 식약처 DUR 8종 재동기화 시 최신 안전성 정보로 갱신한다.
+	 * 식약처 DUR 8종 재동기화 결과로 안전성 정보와 원본 요약 메타데이터를 교체하고 동기화 시각을 갱신한다.
 	 */
 	public void updateDurData(
 			String ageTabooContent,

@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 복약 이력 CSV/JSON 백업 내보내기 엔드포인트 컨트롤러 (SRS.md 5.13절 F12, API_SPEC.md 13.3절).
+ * 복약 이력 CSV/JSON 백업 내보내기 엔드포인트를 제공하는 컨트롤러이다 (SRS.md 5.13절 F12, API_SPEC.md 13.3절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/intake-logs")
@@ -35,7 +35,12 @@ public class IntakeExportController {
 	private final IntakeExportService intakeExportService;
 
 	/**
-	 * 복약 이력 CSV/JSON 백업 내보내기 (GET /api/v1/profiles/{profileId}/intake-logs/export).
+	 * VIEWER 이상 권한으로 지정 기간(최대 366일)의 정기·PRN 복약 이력을 CSV 또는 JSON 형식으로 내보낸다
+	 * ({@code GET /api/v1/profiles/{profileId}/intake-logs/export}).
+	 *
+	 * <p>{@code format=csv}(기본값)이면 {@code text/csv;charset=UTF-8} 원시 바이트({@code bom=true} 기본값으로
+	 * Excel 한글 호환 UTF-8 BOM 포함)를 반환하고, {@code format=json}이면 {@link ApiResponse} 래핑 JSON을 반환한다.
+	 * 두 포맷 모두 {@code Content-Disposition: attachment} 헤더에 {@code yakieum-intake-{profileId}-{startDate}_{endDate}.{ext}} 파일명을 설정한다.
 	 */
 	@GetMapping("/export")
 	public ResponseEntity<?> exportIntakeLogs(

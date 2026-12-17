@@ -31,7 +31,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * Spring Boot 전체 컨텍스트 로드 및 공통 인프라(Health API, 전역 예외 처리, 프로파일 격리) 통합 QA 검증 테스트.
+ * Spring Boot 전체 컨텍스트 로드와 공통 인프라(Health API, 전역 예외 처리,
+ * Graceful Shutdown·외부 타임아웃 가드, 프로파일 격리 및 운영 절전 Fail-Safe 기본값)를 통합 검증하는 테스트 클래스이다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -57,11 +58,18 @@ class YakieumBackApplicationTests {
 
 	private MockMvc mockMvc;
 
+	/**
+	 * Security 필터 없이 WebApplicationContext 기반 MockMvc를 구성해 공통 MVC·예외 처리 경로를 검증한다.
+	 */
 	@BeforeEach
 	void setUp() {
 		this.mockMvc = MockMvcBuilders.webAppContextSetup(this.webApplicationContext).build();
 	}
 
+	/**
+	 * 외부 컨테이너 없는 test 프로파일에서 Virtual Threads, H2 PostgreSQL 호환 모드,
+	 * OffsetDateTime JPA Auditing 빈이 정상 기동되는지 확인한다.
+	 */
 	@Test
 	@DisplayName("test 프로파일에서 외부 컨테이너 없이 Spring 컨텍스트, Virtual Threads, JPA Auditing 빈이 정상 로드된다")
 	void contextLoadsWithIsolatedTestEnvironment() {
@@ -73,6 +81,9 @@ class YakieumBackApplicationTests {
 		assertThat(now).isPresent();
 	}
 
+	/**
+	 * /api/health 호출 시 표준 ApiResponse 형식과 서비스 UP 상태를 반환하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("전체 Spring WebApplicationContext에서 GET /api/health 호출 시 200 OK 및 표준 ApiResponse를 반환한다")
 	void healthEndpointIntegrationCheck() throws Exception {
@@ -86,6 +97,9 @@ class YakieumBackApplicationTests {
 				.andExpect(jsonPath("$.timestamp").isNotEmpty());
 	}
 
+	/**
+	 * 미지원 HTTP 메서드 요청이 GlobalExceptionHandler를 거쳐 표준 405 오류 응답으로 변환되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("전체 Spring WebApplicationContext에서 허용되지 않은 HTTP Method 요청 시 GlobalExceptionHandler가 405 응답을 반환한다")
 	void methodNotAllowedIntegrationCheck() throws Exception {
@@ -97,6 +111,11 @@ class YakieumBackApplicationTests {
 				.andExpect(jsonPath("$.timestamp").isNotEmpty());
 	}
 
+	/**
+	 * TASK-P07-DEV-03 회귀 방지 테스트이다.
+	 * 테스트 환경 바인딩과 main application.yaml 원문을 함께 검증해 Graceful Shutdown(20초)과
+	 * Redis·식약처 3종 API 타임아웃 가드가 임의로 완화되지 않도록 보장한다.
+	 */
 	@Test
 	@DisplayName("TASK-P07-DEV-03: Graceful Shutdown(20s), Redis 타임아웃(500ms/1000ms) 및 식약처 3종 API 타임아웃(2000ms/3500ms) 가드 설정이 반영된다")
 	void gracefulShutdownAndExternalTimeoutGuardsAreConfigured() throws Exception {
@@ -112,6 +131,7 @@ class YakieumBackApplicationTests {
 		assertThat(mfdsDurProperties.connectTimeoutMs()).isEqualTo(2000);
 		assertThat(mfdsDurProperties.readTimeoutMs()).isEqualTo(3500);
 
+		// test 프로파일 오버라이드와 무관하게 실제 배포 설정 파일 원문의 기본값 회귀 여부를 직접 검사한다.
 		YamlPropertySourceLoader yamlLoader = new YamlPropertySourceLoader();
 		List<PropertySource<?>> mainSources = yamlLoader.load(
 				"mainApplicationYaml",
@@ -131,6 +151,11 @@ class YakieumBackApplicationTests {
 		assertThat(String.valueOf(defaultSource.getProperty("mfds.dur.read-timeout-ms"))).contains(":3500}");
 	}
 
+	/**
+	 * TASK-P22-QA-01 회귀 방지 테스트이다.
+	 * prod 프로파일이 Neon Scale-to-Zero 자동 절전을 방해하는 유휴 DB 커넥션, 내장 스케줄러,
+	 * 기동 시 낱알 동기화를 기본 비활성화하고 있는지 application.yaml 원문에서 검증한다.
+	 */
 	@Test
 	@DisplayName("TASK-P22-QA-01: prod 프로파일은 Neon Scale-to-Zero 보호를 위해 DB_POOL_MIN_IDLE=0, IDLE_TIMEOUT=30000, SCHEDULING_ENABLED=false, SYNC_ON_STARTUP=false를 기본값으로 강제한다")
 	void prodProfileEnforcesServerlessScaleToZeroFailSafeDefaults() throws Exception {

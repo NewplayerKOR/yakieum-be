@@ -17,7 +17,12 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 식약처 의약품 낱알식별정보(MdcinGrnIdntfcInfoService03) 로컬 마스터 카탈로그 엔티티.
+ * 식약처 의약품 낱알식별정보(MdcinGrnIdntfcInfoService03) 전체 품목을 보관하는 로컬 마스터 카탈로그 엔티티이다.
+ *
+ * <p>외형 4종 조건의 부분 일치 검색({@code LOWER(col) LIKE '%...%'})을 가속하기 위해
+ * {@code V5__phase14_pill_identification_catalog.sql} Flyway 마이그레이션으로 {@code drug_shape}, {@code color_class1},
+ * {@code color_class2}, {@code print_front}, {@code print_back} 5개 컬럼에 {@code pg_trgm} GIN 인덱스가 적용되어 있다.
+ * 컬럼 최대 길이 상수({@code MAX_*_LENGTH})는 JDBC Batch Upsert 시 사전 절단 기준으로도 공용한다.
  */
 @Getter
 @Entity
@@ -113,7 +118,7 @@ public class PillIdentificationItem extends BaseTimeEntity {
 	}
 
 	/**
-	 * API 응답 DTO(PillIdentifyItemResponse)로 변환한다.
+	 * 엔티티 필드를 낱알 식별 API 응답 DTO({@link PillIdentifyItemResponse})로 변환한다.
 	 */
 	public PillIdentifyItemResponse toResponse() {
 		return new PillIdentifyItemResponse(

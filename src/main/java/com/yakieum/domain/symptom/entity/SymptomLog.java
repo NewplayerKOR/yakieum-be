@@ -28,7 +28,11 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * 복약 이상반응·증상 메모 엔티티 (SRS.md 5.12.4절).
+ * 프로필별 복약 이상반응·증상 메모를 저장하는 엔티티이다 (SRS.md 5.12.4절).
+ *
+ * <p>선택적으로 특정 약물({@code medication}) 또는 정기 복약 기록({@code intakeLog})과 연결할 수 있으며,
+ * 증상 태그 목록은 JSON 컬럼({@code symptoms_json})으로 영속화한다.
+ * 기록 작성자({@code recordedByUser})는 작성자 회원 탈퇴 시 {@code null}로 비워져 기록 자체를 보존한다.
  */
 @Getter
 @Entity
@@ -99,7 +103,11 @@ public class SymptomLog extends BaseTimeEntity {
 	}
 
 	/**
-	 * 이상반응·증상 기록의 필드를 부분 수정한다.
+	 * 전달된 필드만 선택적으로 반영해 이상반응·증상 기록을 부분 수정한다.
+	 *
+	 * <p>{@code medication}과 {@code intakeLog}는 선택 연관 관계이므로 요청에 해당 ID가 포함된 경우에만
+	 * 갱신하도록 명시적 플래그({@code updateMedication}, {@code updateIntakeLog})로 구분한다.
+	 * {@code memo}는 공백 문자열만 전달되면 {@code null}로 비워 기존 메모를 제거한다.
 	 */
 	public void update(
 			Medication medication,

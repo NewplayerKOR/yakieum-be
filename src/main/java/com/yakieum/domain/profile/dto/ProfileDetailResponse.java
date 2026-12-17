@@ -10,7 +10,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 /**
- * 프로필 상세 정보 및 생활 슬롯 시각 응답 DTO (API_SPEC.md 5.1, 5.3절).
+ * 프로필 상세 정보, 생활 시간대 슬롯 기준 시각, 연령대 주의 대상 및 요청 회원의 역할을 반환하는 응답 DTO이다 (API_SPEC.md 5.1, 5.3절).
  */
 public record ProfileDetailResponse(
 		Long profileId,
@@ -36,6 +36,9 @@ public record ProfileDetailResponse(
 		ProfileRole myRole
 ) {
 
+	/**
+	 * 프로필 엔티티와 기준일(today)로부터 만 나이와 연령대 주의 대상을 계산해 상세 응답 DTO를 생성한다.
+	 */
 	public static ProfileDetailResponse of(Profile profile, ProfileRole myRole, LocalDate today) {
 		Integer age = AgeGroupWarningTarget.calculateAge(profile.getBirthDate(), today);
 		AgeGroupWarningTarget ageGroupWarningTarget = AgeGroupWarningTarget.fromBirthDate(

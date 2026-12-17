@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 약물 재처방·리필 등록 및 리필 이력 조회 엔드포인트 컨트롤러 (API_SPEC.md 12.4~12.5절).
+ * 약물 재처방·리필 등록 및 리필 이력 조회 엔드포인트를 제공하는 컨트롤러이다 (API_SPEC.md 12.4~12.5절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/medications/{medicationId}")
@@ -29,7 +29,7 @@ public class MedicationRefillController {
 	private final MedicationRefillService medicationRefillService;
 
 	/**
-	 * 약물 재처방·리필 등록 (POST /api/v1/profiles/{profileId}/medications/{medicationId}/refill).
+	 * EDITOR 이상 권한으로 약물 재처방·리필 수량을 가산·기록하고 201 Created로 응답한다 (POST /api/v1/profiles/{profileId}/medications/{medicationId}/refill).
 	 */
 	@PostMapping("/refill")
 	public ResponseEntity<ApiResponse<MedicationRefillLogResponse>> refillMedication(
@@ -49,7 +49,7 @@ public class MedicationRefillController {
 	}
 
 	/**
-	 * 약물 리필 이력 조회 (GET /api/v1/profiles/{profileId}/medications/{medicationId}/refills).
+	 * VIEWER 이상 권한으로 특정 약물의 리필 감사 이력을 최신순으로 조회한다 (GET /api/v1/profiles/{profileId}/medications/{medicationId}/refills).
 	 */
 	@GetMapping("/refills")
 	public ResponseEntity<ApiResponse<List<MedicationRefillLogResponse>>> getRefillLogs(

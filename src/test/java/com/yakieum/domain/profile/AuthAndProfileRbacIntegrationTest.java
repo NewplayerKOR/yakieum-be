@@ -67,8 +67,10 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * TASK-P02-QA-01: 인증(JWT/OAuth2) 및 다중 프로필·공유 권한(RBAC) 엔드투엔드 통합 QA 검증 테스트.
+ * TASK-P02-QA-01 및 TASK-P08-DEV-01 인증(JWT·Refresh Token 회전·OAuth2)과
+ * 다중 프로필·공유 권한(RBAC), 비밀번호 변경 및 회원탈퇴(Hard Delete·FK 정리) 전 과정을 검증하는 통합 테스트 클래스이다.
  */
+// 약물·스케줄 쓰기 경로의 공통 RBAC 가드(ProfileAccessValidator.validateEditorOrAbove)를 독립 검증하기 위해 테스트 전용 프로브 컨트롤러를 등록한다.
 @SpringBootTest
 @ActiveProfiles("test")
 @Import(AuthAndProfileRbacIntegrationTest.RbacGuardProbeConfig.class)
@@ -104,6 +106,7 @@ class AuthAndProfileRbacIntegrationTest {
 	@Autowired
 	private PushSubscriptionRepository pushSubscriptionRepository;
 
+	// 외부 Redis와 카카오·구글 OAuth2 인증 서버 의존성을 격리하고, Refresh Token 저장·회전·폐기를 인메모리 맵으로 재현한다.
 	@MockitoBean
 	private RefreshTokenRepository refreshTokenRepository;
 
@@ -153,10 +156,14 @@ class AuthAndProfileRbacIntegrationTest {
 		when(googleOAuth2Client.provider()).thenReturn(AuthProvider.GOOGLE);
 	}
 
+	/**
+	 * 이메일 가입·로그인, Refresh Token 회전 및 구 토큰 재사용 시 탈취 감지(전체 세션 폐기),
+	 * 고령자(SENIOR) 자동 분류 프로필 생성, 카카오 OAuth2 신규·재로그인, 보호자 초대 발급·수락 전체 흐름을 검증한다.
+	 */
 	@Test
 	@DisplayName("E2E 시나리오: 회원가입 -> 로그인 -> 토큰 회전(Rotation) -> 프로필 생성 -> 소셜 가입 -> 초대 발급/수락 전체 플로우 검증")
 	void endToEndAuthAndProfileShareLifecycle() throws Exception {
-		// 1. 소유자(OWNER) 이메일 회원가입 및 기본 본인(SELF) 프로필 자동 생성 확인
+		// 1단계: 소유자(OWNER) 이메일 회원가입과 기본 본인(SELF) 프로필 자동 생성을 확인한다.
 		MvcResult signupResult = mockMvc.perform(post("/api/v1/auth/signup")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -179,7 +186,7 @@ class AuthAndProfileRbacIntegrationTest {
 
 		Long ownerSelfProfileId = readLong(signupResult, "$.data.defaultProfileId");
 
-		// 2. 이메일 로그인 수행
+		// 2단계: 이메일 로그인 후 HttpOnly Refresh Token 쿠키 발급을 확인한다.
 		MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -198,7 +205,7 @@ class AuthAndProfileRbacIntegrationTest {
 		assertThat(loginRefreshCookie).isNotNull();
 		assertThat(loginRefreshCookie.isHttpOnly()).isTrue();
 
-		// 3. 토큰 재발급(Rotation) 및 회전된 이전 Refresh Token 재사용 시 탈취 감지(401) 검증
+		// 3단계: Refresh Token 회전(Rotation)과 폐기된 이전 토큰 재사용 시 탈취 감지(401)를 검증한다.
 		MvcResult refreshResult = mockMvc.perform(post("/api/v1/auth/refresh")
 						.cookie(loginRefreshCookie))
 				.andExpect(status().isOk())
@@ -212,19 +219,19 @@ class AuthAndProfileRbacIntegrationTest {
 		assertThat(rotatedRefreshCookie).isNotNull();
 		assertThat(rotatedRefreshCookie.getValue()).isNotEqualTo(loginRefreshCookie.getValue());
 
-		// 폐기된 이전 Refresh Token 재사용 시도 -> 저장 토큰 즉시 폐기 및 401 응답 확인
+		// 회전으로 폐기된 이전 Refresh Token을 재사용하면 저장된 토큰을 즉시 삭제하고 401을 반환한다.
 		mockMvc.perform(post("/api/v1/auth/refresh")
 						.cookie(loginRefreshCookie))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_REFRESH_TOKEN_EXPIRED.getCode()));
 
-		// 저장된 토큰이 폐기되었으므로 회전됐던 쿠키도 더 이상 사용할 수 없음 확인
+		// 탈취 감지로 서버 측 저장 토큰이 폐기되었으므로 정상 회전됐던 쿠키도 함께 무효화된다.
 		mockMvc.perform(post("/api/v1/auth/refresh")
 						.cookie(rotatedRefreshCookie))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_REFRESH_TOKEN_EXPIRED.getCode()));
 
-		// 다시 로그인하여 유효한 Access Token 확보
+		// 후속 API 호출을 위해 다시 로그인해 유효한 Access Token을 발급받는다.
 		MvcResult reloginResult = mockMvc.perform(post("/api/v1/auth/login")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -237,7 +244,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andReturn();
 		String ownerAccessToken = readString(reloginResult, "$.data.accessToken");
 
-		// 4. 내 정보 조회 및 수정 검증
+		// 4단계: 내 정보 수정(PATCH /api/v1/users/me)이 정상 반영되는지 검증한다.
 		mockMvc.perform(patch("/api/v1/users/me")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAccessToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -250,7 +257,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.pushEnabled").value(false));
 
-		// 5. 부모님(PARENT) 복용 대상자 프로필 추가 생성 (고령자 SENIOR 자동 분류 확인)
+		// 5단계: 부모님(PARENT) 복용 대상자 프로필을 생성하고 고령자(SENIOR) 자동 분류를 확인한다.
 		MvcResult createMotherProfileResult = mockMvc.perform(post("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAccessToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -278,7 +285,7 @@ class AuthAndProfileRbacIntegrationTest {
 
 		Long motherProfileId = readLong(createMotherProfileResult, "$.data.profileId");
 
-		// 6. 카카오 OAuth2 소셜 로그인으로 편집 보호자(CAREGIVER_EDITOR 대상) 자동 가입 및 재로그인 검증
+		// 6단계: 카카오 OAuth2 소셜 로그인으로 편집 보호자(CAREGIVER_EDITOR 대상)의 신규 가입과 재로그인을 검증한다.
 		when(kakaoOAuth2Client.fetchUserProfile(eq("kakao-auth-code-1"), any()))
 				.thenReturn(new OAuth2UserProfile(
 						AuthProvider.KAKAO,
@@ -303,7 +310,7 @@ class AuthAndProfileRbacIntegrationTest {
 
 		String editorAccessToken = readString(kakaoFirstLoginResult, "$.data.accessToken");
 
-		// 동일 소셜 계정 재로그인 시 isNewUser == false 확인
+		// 동일 소셜 계정으로 재로그인하면 isNewUser가 false로 반환되는지 확인한다.
 		mockMvc.perform(post("/api/v1/auth/oauth2/kakao")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -314,10 +321,10 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.isNewUser").value(false));
 
-		// 7. 열람 전용 보호자(VIEWER 대상) 회원가입
+		// 7단계: 열람 전용 보호자(VIEWER 대상) 계정을 생성한다.
 		String viewerAccessToken = signupAndGetAccessToken("viewer@yakieum.com", "박동생");
 
-		// 8. 소유자가 어머니 프로필에 대해 CAREGIVER_EDITOR 초대 코드와 VIEWER 초대 코드 발급 후 각각 수락
+		// 8단계: 소유자가 CAREGIVER_EDITOR 및 VIEWER 초대 코드를 발급하고 각 보호자가 수락한다.
 		MvcResult editorInviteResult = mockMvc.perform(post("/api/v1/profiles/{profileId}/shares/invite", motherProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAccessToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -375,7 +382,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.data.shareRole").value("VIEWER"))
 				.andExpect(jsonPath("$.data.status").value("ACCEPTED"));
 
-		// 9. 보호자들의 접근 가능 프로필 목록 조회 시 본인(SELF) + 공유받은 어머니 프로필 합산 확인
+		// 9단계: 보호자 목록 조회 시 본인(SELF) 프로필과 공유받은 어머니 프로필이 역할 정보와 함께 합산되는지 확인한다.
 		mockMvc.perform(get("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + editorAccessToken))
 				.andExpect(status().isOk())
@@ -396,6 +403,10 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.data[1].isShared").value(true));
 	}
 
+	/**
+	 * OWNER, CAREGIVER_EDITOR, VIEWER, 무권한 제3자(STRANGER) 4개 주체 간 프로필·약물·스케줄·공유 설정의
+	 * 읽기·쓰기·소유자 전용 경계와 대기 초대 코드 마스킹 및 권한 상승 차단을 검증한다.
+	 */
 	@Test
 	@DisplayName("RBAC 통합 검증: OWNER, CAREGIVER_EDITOR, VIEWER, 무권한 제3자(STRANGER) 간 읽기/쓰기/소유자 전용 권한 및 403 FORBIDDEN 차단 검증")
 	void rbacEnforcementAcrossOwnerEditorViewerAndStranger() throws Exception {
@@ -404,7 +415,7 @@ class AuthAndProfileRbacIntegrationTest {
 		String viewerToken = signupAndGetAccessToken("viewer2@yakieum.com", "박열람");
 		String strangerToken = signupAndGetAccessToken("stranger2@yakieum.com", "최타인");
 
-		// 소유자가 자녀(CHILD) 프로필 생성
+		// 소유자가 소아(CHILD) 자동 분류 대상 자녀 프로필을 생성한다.
 		MvcResult childProfileResult = mockMvc.perform(post("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -421,11 +432,10 @@ class AuthAndProfileRbacIntegrationTest {
 				.andReturn();
 		Long childProfileId = readLong(childProfileResult, "$.data.profileId");
 
-		// CAREGIVER_EDITOR 초대 및 수락
+		// 편집 보호자(CAREGIVER_EDITOR)와 열람 보호자(VIEWER)를 각각 초대·수락한다.
 		Long editorShareId = inviteAndAccept(ownerToken, editorToken, childProfileId, "CAREGIVER_EDITOR");
-		// VIEWER 초대 및 수락
 		Long viewerShareId = inviteAndAccept(ownerToken, viewerToken, childProfileId, "VIEWER");
-		// 추가 미수락 PENDING 초대 코드 생성 (비소유자 조회 시 inviteCode 마스킹 검증용)
+		// 비소유자 조회 시 미수락(PENDING) 초대 코드 마스킹 여부를 검증하기 위해 대기 초대 1건을 추가 발급한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/shares/invite", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -438,7 +448,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isCreated());
 
 		// =========================================================================
-		// 1. CAREGIVER_EDITOR 권한 검증 (조회/프로필 슬롯 수정/약물·스케줄 수정 허용, OWNER 전용은 403 차단)
+		// 1단계: CAREGIVER_EDITOR는 조회와 프로필·약물·스케줄 쓰기를 허용하고 OWNER 전용 API는 403으로 차단한다.
 		// =========================================================================
 		mockMvc.perform(get("/api/v1/profiles/{profileId}", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + editorToken))
@@ -468,7 +478,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data").value("SCHEDULE_WRITE_ALLOWED:CAREGIVER_EDITOR"));
 
-		// CAREGIVER_EDITOR가 OWNER 전용 API(초대 발급, 프로필 삭제, 역할 변경) 호출 시 403 PROFILE_OWNER_ONLY 차단
+		// CAREGIVER_EDITOR가 OWNER 전용 API(초대 발급, 프로필 삭제, 역할 변경)를 호출하면 403 PROFILE_OWNER_ONLY로 차단한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/shares/invite", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + editorToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -493,14 +503,14 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_OWNER_ONLY.getCode()));
 
 		// =========================================================================
-		// 2. VIEWER 권한 검증 (조회 및 본인 알림 설정만 허용, 프로필/약물/스케줄 수정 시 403 FORBIDDEN 차단)
+		// 2단계: VIEWER는 조회와 본인 알림 설정만 허용하고 프로필·약물·스케줄 수정 및 권한 상승 시도는 403으로 차단한다.
 		// =========================================================================
 		mockMvc.perform(get("/api/v1/profiles/{profileId}", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.myRole").value("VIEWER"));
 
-		// OWNER가 공유 목록 조회 시 대기 중(PENDING, 최신순 data[0])인 inviteCode가 노출됨을 확인
+		// OWNER가 공유 목록을 조회하면 대기 중(PENDING) 초대 코드가 그대로 노출된다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/shares", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken))
 				.andExpect(status().isOk())
@@ -508,7 +518,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.data[0].status").value("PENDING"))
 				.andExpect(jsonPath("$.data[0].inviteCode").isNotEmpty());
 
-		// VIEWER가 공유 목록 조회 시 200 OK를 반환하되 대기 중인 inviteCode는 마스킹(null)되어야 함
+		// VIEWER가 공유 목록을 조회하면 목록 자체는 허용하되 타인이 악용할 수 있는 대기 inviteCode는 마스킹한다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/shares", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken))
 				.andExpect(status().isOk())
@@ -516,7 +526,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.data[0].status").value("PENDING"))
 				.andExpect(jsonPath("$.data[0].inviteCode").doesNotExist());
 
-		// VIEWER가 본인의 미복용 알림 수신 여부(receiveMissedAlert)만 수정하는 것은 200 OK 허용
+		// VIEWER가 본인의 미복용 알림 수신 여부(receiveMissedAlert)만 변경하는 요청은 200 OK로 허용한다.
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}/shares/{shareId}", childProfileId, viewerShareId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -528,7 +538,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.receiveMissedAlert").value(false));
 
-		// [DoD 핵심] VIEWER가 프로필/생활 슬롯 스케줄 수정 시도 시 403 FORBIDDEN (PROFILE_ACCESS_DENIED) 차단
+		// VIEWER가 프로필이나 생활 슬롯을 수정하려 하면 403 PROFILE_ACCESS_DENIED로 차단한다.
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -542,21 +552,21 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.success").value(false))
 				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_ACCESS_DENIED.getCode()));
 
-		// [DoD 핵심] VIEWER가 약물 등록/수정 시도 시 403 FORBIDDEN (PROFILE_ACCESS_DENIED) 차단
+		// VIEWER가 약물 등록·수정을 시도하면 403 PROFILE_ACCESS_DENIED로 차단한다.
 		mockMvc.perform(post("/test/rbac/profiles/{profileId}/medications", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.success").value(false))
 				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_ACCESS_DENIED.getCode()));
 
-		// [DoD 핵심] VIEWER가 복약 스케줄 등록/수정 시도 시 403 FORBIDDEN (PROFILE_ACCESS_DENIED) 차단
+		// VIEWER가 복약 스케줄 등록·수정을 시도하면 403 PROFILE_ACCESS_DENIED로 차단한다.
 		mockMvc.perform(patch("/test/rbac/profiles/{profileId}/schedules", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.success").value(false))
 				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_ACCESS_DENIED.getCode()));
 
-		// VIEWER가 자신의 shareRole을 CAREGIVER_EDITOR로 권한 상승 시도 시 403 FORBIDDEN (PROFILE_OWNER_ONLY) 차단
+		// VIEWER가 자신의 shareRole을 CAREGIVER_EDITOR로 권한 상승시키려 하면 403 PROFILE_OWNER_ONLY로 차단한다.
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}/shares/{shareId}", childProfileId, viewerShareId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -569,7 +579,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_OWNER_ONLY.getCode()));
 
 		// =========================================================================
-		// 3. 무권한 제3자(STRANGER) 타인 프로필 접근 및 수정/삭제 시도 시 403 FORBIDDEN 차단 검증
+		// 3단계: 무권한 제3자(STRANGER)의 모든 프로필·약물·스케줄·공유 접근을 403으로 차단한다.
 		// =========================================================================
 		mockMvc.perform(get("/api/v1/profiles/{profileId}", childProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + strangerToken))
@@ -624,6 +634,10 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_ACCESS_DENIED.getCode()));
 	}
 
+	/**
+	 * 기본 본인(SELF) 프로필 보호, 자가 수락·기사용 코드 재사용·중복 수락 예외,
+	 * 공유 회수 직후 접근 차단 및 재초대 시 유니크 제약 충돌 없는 권한 복구를 검증한다.
+	 */
 	@Test
 	@DisplayName("초대 코드 예외, 기본 SELF 프로필 보호, 공유 회수(REVOKED) 후 접근 차단 및 재초대 복구 통합 검증")
 	void inviteSecurityEdgeCasesAndRevocationAccessBlock() throws Exception {
@@ -644,7 +658,7 @@ class AuthAndProfileRbacIntegrationTest {
 		String caregiverToken = signupAndGetAccessToken("caregiver3@yakieum.com", "정간병");
 		String anotherUserToken = signupAndGetAccessToken("another3@yakieum.com", "한별도");
 
-		// 1. 기본 본인(SELF) 프로필 삭제 시도 및 relationship 변경 시도 차단(400 PROFILE_SELF_DELETE_FORBIDDEN)
+		// 1단계: 기본 본인(SELF) 프로필 삭제와 relationship 변경 시도를 400으로 차단한다.
 		mockMvc.perform(delete("/api/v1/profiles/{profileId}", ownerSelfProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken))
 				.andExpect(status().isBadRequest())
@@ -661,7 +675,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_SELF_DELETE_FORBIDDEN.getCode()));
 
-		// 2. 초대 코드 발급 후 소유자 본인이 수락 시도 -> 409 SHARE_ALREADY_MEMBER
+		// 2단계: 소유자 본인이 자신의 초대 코드를 수락하려 하면 409 SHARE_ALREADY_MEMBER를 반환한다.
 		MvcResult inviteResult1 = mockMvc.perform(post("/api/v1/profiles/{profileId}/shares/invite", ownerSelfProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -682,7 +696,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value(ErrorCode.SHARE_ALREADY_MEMBER.getCode()));
 
-		// 3. 보호자가 정상 수락 후, 이미 ACCEPTED된 동일 코드로 제3자가 수락 시도 -> 400 SHARE_INVITE_INVALID
+		// 3단계: 이미 수락 완료(ACCEPTED)된 초대 코드를 제3자가 재사용하면 400 SHARE_INVITE_INVALID로 차단한다.
 		mockMvc.perform(post("/api/v1/profiles/shares/accept")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -705,7 +719,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value(ErrorCode.SHARE_INVITE_INVALID.getCode()));
 
-		// 4. 이미 공유 수락한 보호자가 새 초대 코드로 중복 수락 시도 -> 409 SHARE_ALREADY_MEMBER
+		// 4단계: 이미 공유 멤버인 보호자가 새 초대 코드로 중복 수락하면 409 SHARE_ALREADY_MEMBER를 반환한다.
 		MvcResult inviteResult2 = mockMvc.perform(post("/api/v1/profiles/{profileId}/shares/invite", ownerSelfProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -725,7 +739,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value(ErrorCode.SHARE_ALREADY_MEMBER.getCode()));
 
-		// 5. 소유자가 공유를 회수(DELETE)한 직후 보호자의 프로필 조회 시도 -> 즉시 403 FORBIDDEN 차단
+		// 5단계: 소유자가 공유를 회수하면 직후 보호자의 프로필 접근이 즉시 403으로 차단된다.
 		mockMvc.perform(delete("/api/v1/profiles/{profileId}/shares/{shareId}", ownerSelfProfileId, shareId1)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken))
 				.andExpect(status().isOk());
@@ -735,7 +749,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_ACCESS_DENIED.getCode()));
 
-		// 6. 회수된 보호자가 새 초대 코드(inviteCode2)로 재수락 시 Unique 제약 충돌 없이 정상 복구 확인
+		// 6단계: 회수된 보호자가 새 초대 코드로 재수락하면 유니크 제약 충돌 없이 접근 권한이 정상 복구된다.
 		mockMvc.perform(post("/api/v1/profiles/shares/accept")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -752,6 +766,10 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isOk());
 	}
 
+	/**
+	 * 미인증 요청 차단(401), Refresh Token을 Authorization Bearer 헤더에 오용하는 토큰 교차 공격 차단(401),
+	 * 로그아웃 직후 Refresh 쿠키 무효화를 검증한다.
+	 */
 	@Test
 	@DisplayName("보안 필터 체인 통합 검증: 미인증 요청 차단(401), Refresh Token의 Bearer 헤더 오용 차단(401) 및 로그아웃 후 토큰 폐기 검증")
 	void securityFilterAndTokenMisuseIntegrationCheck() throws Exception {
@@ -773,19 +791,19 @@ class AuthAndProfileRbacIntegrationTest {
 				.getCookie(RefreshTokenCookieProvider.REFRESH_TOKEN_COOKIE_NAME);
 		assertThat(refreshCookie).isNotNull();
 
-		// 1. 미인증 상태로 프로필 API 접근 시 401 AUTH_UNAUTHORIZED
+		// 1단계: 미인증 상태로 보호 API에 접근하면 401 AUTH_UNAUTHORIZED를 반환한다.
 		mockMvc.perform(get("/api/v1/profiles"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_UNAUTHORIZED.getCode()));
 
-		// 2. Refresh Token을 Authorization Bearer 헤더에 넣어 호출(토큰 타입 교차 오용) 시 401 차단
+		// 2단계: Refresh Token을 Bearer 헤더에 넣어 교차 오용하면 토큰 타입 검증에서 401로 차단한다.
 		String rawRefreshToken = jwtTokenProvider.createRefreshToken(userId);
 		mockMvc.perform(get("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + rawRefreshToken))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_UNAUTHORIZED.getCode()));
 
-		// 3. 로그아웃(POST /api/v1/auth/logout) 후 기존 refresh_token 쿠키로 재발급 시도 시 401 차단
+		// 3단계: 로그아웃 후 기존 refresh_token 쿠키로 재발급을 시도하면 401로 거부한다.
 		mockMvc.perform(post("/api/v1/auth/logout")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
 				.andExpect(status().isOk())
@@ -797,10 +815,15 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_REFRESH_TOKEN_EXPIRED.getCode()));
 	}
 
+	/**
+	 * TASK-P08-DEV-01 회귀 방지 테스트이다.
+	 * LOCAL 비밀번호 변경 시 기존 세션 폐기와 회원탈퇴 시 본인 소유 데이터 연쇄 물리 삭제,
+	 * 타인 프로필의 대리 복약 체크 이력 보존(checkedByUser NULL 처리) 및 소셜 계정 무비밀번호 탈퇴를 검증한다.
+	 */
 	@Test
 	@DisplayName("TASK-P08-DEV-01: LOCAL 비밀번호 변경(세션 폐기) 및 회원탈퇴(옵션 A Hard Delete + 타인 프로필 checkedByUser NULL 보존 + 소유 데이터 연쇄 삭제) E2E 검증")
 	void passwordChangeAndAccountWithdrawalHardDeleteWithFkCleanup() throws Exception {
-		// 1. 소유자(owner)와 보호자(caregiver) LOCAL 회원가입 + 소셜 회원(social) OAuth2 로그인
+		// 1단계: 소유자·보호자 LOCAL 계정과 소셜(KAKAO) 계정을 각각 생성한다.
 		String ownerToken = signupAndGetAccessToken("p08_owner@yakieum.com", "김소유자");
 
 		MvcResult caregiverSignup = mockMvc.perform(post("/api/v1/auth/signup")
@@ -840,7 +863,7 @@ class AuthAndProfileRbacIntegrationTest {
 		Long socialUserId = readLong(socialLogin, "$.data.userId");
 		String socialToken = readString(socialLogin, "$.data.accessToken");
 
-		// 2. 비밀번호 변경 검증: 소셜 계정 차단(400), LOCAL 비밀번호 불일치 차단(400), 정상 변경(200) 및 기존 Refresh Token 폐기
+		// 2단계: 소셜 계정 비밀번호 변경 차단(400), 비밀번호 불일치 차단(400), 정상 변경(200) 및 기존 세션 폐기를 검증한다.
 		mockMvc.perform(patch("/api/v1/users/me/password")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + socialToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -877,13 +900,13 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.success").value(true));
 
-		// 비밀번호 변경 후 기존 Refresh Token 폐기 확인
+		// 비밀번호 변경 직후 기존 Refresh Token이 폐기되었는지 확인한다.
 		mockMvc.perform(post("/api/v1/auth/refresh")
 						.cookie(caregiverRefreshCookie))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_REFRESH_TOKEN_EXPIRED.getCode()));
 
-		// 구 비밀번호 로그인 거부(401) 및 신규 비밀번호 로그인 성공(200)
+		// 기존 비밀번호 로그인은 401로 거부하고 변경된 비밀번호 로그인만 200으로 허용한다.
 		mockMvc.perform(post("/api/v1/auth/login")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -908,7 +931,7 @@ class AuthAndProfileRbacIntegrationTest {
 		Cookie newCaregiverRefreshCookie = caregiverRelogin.getResponse()
 				.getCookie(RefreshTokenCookieProvider.REFRESH_TOKEN_COOKIE_NAME);
 
-		// 3. 소유자 프로필("어머니")에 약물·스케줄·복약기록 생성 후 보호자(CAREGIVER_EDITOR)가 대리 복약 체크(checkedByUser = caregiver)
+		// 3단계: 소유자 프로필("어머니")에 약물·스케줄·복약기록을 만든 뒤 보호자가 대리 복약 체크(checkedByUser = caregiver)를 수행한다.
 		MvcResult motherProfileRes = mockMvc.perform(post("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -959,7 +982,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andReturn();
 		Long motherLogId = readLong(motherLogsRes, "$.data.logs[0].logId");
 
-		// 보호자가 어머니 복약 기록을 TAKEN 체크
+		// 보호자가 어머니의 당일 복약 기록을 TAKEN으로 대리 체크한다.
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}/intake-logs/{logId}/status", motherProfileId, motherLogId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -972,7 +995,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.checkedByUserName").value("이보호자"));
 
-		// 4. 보호자 본인 소유 프로필에도 약물·스케줄·복약기록 및 Web Push 구독 등록
+		// 4단계: 보호자 본인 소유 프로필에도 약물·스케줄·복약기록과 Web Push 구독을 등록해 연쇄 삭제 대상을 구성한다.
 		MvcResult cgMedRes = mockMvc.perform(post("/api/v1/profiles/{profileId}/medications", caregiverSelfProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -1013,7 +1036,7 @@ class AuthAndProfileRbacIntegrationTest {
 								"""))
 				.andExpect(status().isCreated());
 
-		// 5. LOCAL 보호자 회원탈퇴: 비밀번호 불일치 시 400 USER_PASSWORD_MISMATCH, 일치 시 200 OK 및 쿠키 만료
+		// 5단계: LOCAL 보호자 회원탈퇴 시 비밀번호 불일치는 400으로 차단하고 일치 시 200 OK와 쿠키 만료를 반환한다.
 		mockMvc.perform(delete("/api/v1/users/me")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -1040,7 +1063,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.contains("refresh_token=")
 				.contains("Max-Age=0");
 
-		// 6. 탈퇴 후 후속 GET /api/v1/users/me (404 USER_NOT_FOUND) 및 POST /api/v1/auth/refresh (401) 거부 검증
+		// 6단계: 탈퇴 직후 후속 내 정보 조회(404)와 Refresh 재발급(401)이 모두 차단되는지 검증한다.
 		mockMvc.perform(get("/api/v1/users/me")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caregiverToken))
 				.andExpect(status().isNotFound())
@@ -1051,13 +1074,13 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_REFRESH_TOKEN_EXPIRED.getCode()));
 
-		// 탈퇴한 보호자의 소유 프로필·약물·스케줄·로그·공유·푸시구독 물리 삭제 확인
+		// 탈퇴한 보호자의 소유 프로필·약물·스케줄·로그·공유·푸시 구독이 FK 제약 오류 없이 물리 삭제되었는지 확인한다.
 		assertThat(userRepository.findById(caregiverUserId)).isEmpty();
 		assertThat(profileRepository.findById(caregiverSelfProfileId)).isEmpty();
 		assertThat(medicationRepository.findById(cgMedId)).isEmpty();
 		assertThat(pushSubscriptionRepository.findByEndpoint("https://push.example.com/p08-caregiver")).isEmpty();
 
-		// 타인(소유자)의 "어머니" 프로필 복약 이력은 TAKEN 상태가 보존되고 checkedByUser만 null로 해제됨을 확인
+		// 타인(소유자)의 "어머니" 프로필 복약 이력은 TAKEN 상태를 보존하고 checkedByUser 참조만 null로 해제되었는지 확인한다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs", motherProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.param("date", today.toString()))
@@ -1067,7 +1090,7 @@ class AuthAndProfileRbacIntegrationTest {
 				.andExpect(jsonPath("$.data.logs[0].checkedByUserName").doesNotExist())
 				.andExpect(jsonPath("$.data.logs[0].note").value("보호자 대리 확인"));
 
-		// 7. 소셜 계정(KAKAO) 바디 없이 즉시 회원탈퇴 검증
+		// 7단계: 소셜 계정(KAKAO)은 비밀번호 요청 바디 없이 즉시 회원탈퇴가 허용되는지 검증한다.
 		mockMvc.perform(delete("/api/v1/users/me")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + socialToken))
 				.andExpect(status().isOk());
@@ -1138,7 +1161,7 @@ class AuthAndProfileRbacIntegrationTest {
 
 	/**
 	 * 약물(Medication) 및 복약 스케줄(IntakeSchedule) 쓰기 요청 시 ProfileAccessValidator.validateEditorOrAbove
-	 * 가드가 VIEWER 및 무권한 제3자를 403 FORBIDDEN으로 차단하는지 통합 검증하기 위한 테스트 전용 컨트롤러 설정.
+	 * 가드가 VIEWER 및 무권한 제3자를 403 FORBIDDEN으로 차단하는지 통합 검증하기 위한 테스트 전용 컨트롤러 설정이다.
 	 */
 	@TestConfiguration
 	static class RbacGuardProbeConfig {

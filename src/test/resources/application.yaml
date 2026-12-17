@@ -1,18 +1,23 @@
+# 테스트 전용(test 프로파일) Spring Boot 설정이다.
+# 외부 PostgreSQL·Redis·외부 API 컨테이너 없이 단위·통합 테스트를 재현 가능하게 격리 실행하도록 구성한다.
 spring:
   application:
     name: yakieum-back
   profiles:
     active: test
+  # 운영 환경과 동일하게 Virtual Threads 실행 모델을 활성화해 동시성 테스트 정합성을 유지한다.
   threads:
     virtual:
       enabled: true
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  # H2 인메모리 DB에 PostgreSQL 호환 모드, 소문자 식별자, NULL HIGH 정렬, 컨텍스트 유지(DB_CLOSE_DELAY=-1) 옵션을 적용한다.
   datasource:
     url: jdbc:h2:mem:yakieum_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     driver-class-name: org.h2.Driver
     username: sa
     password:
+  # PostgreSQL 전용 문법(pg_trgm 등)이 포함된 Flyway 스크립트 대신 JPA 엔티티 기반 create-drop으로 스키마를 자동 생성한다.
   flyway:
     enabled: false
   jpa:
@@ -24,6 +29,7 @@ spring:
         format_sql: true
         jdbc:
           time_zone: Asia/Seoul
+  # Redis 타임아웃 가드 설정 검증을 위해 운영과 동일한 짧은 연결·응답 타임아웃을 유지한다.
   data:
     redis:
       host: localhost
@@ -34,6 +40,7 @@ spring:
 server:
   shutdown: graceful
 
+# CI 및 로컬 테스트 환경에 Redis 컨테이너가 없어도 /actuator/health가 UP을 반환하도록 Redis 헬스 인디케이터를 비활성화한다.
 management:
   endpoints:
     web:
@@ -51,12 +58,14 @@ management:
     tags:
       application: ${spring.application.name}
 
+# 실제 시크릿 노출을 막기 위해 테스트 전용 더미 JWT 서명 키와 비보안(HTTP) 쿠키 옵션을 사용한다.
 jwt:
   secret: test_secret_key_with_at_least_32_bytes_for_hmac_sha256_signing
   access-expiration-ms: 3600000
   refresh-expiration-ms: 1209600000
   cookie-secure: false
 
+# 외부 소셜 인증 서버 호출 없이 컨텍스트가 기동되도록 OAuth2 더미 자격 증명을 바인딩한다.
 oauth2:
   kakao:
     client-id: test-kakao-client-id
@@ -71,6 +80,7 @@ oauth2:
     token-uri: https://oauth2.googleapis.com/token
     user-info-uri: https://www.googleapis.com/oauth2/v3/userinfo
 
+# 식약처 3종 API 타임아웃·TTL 바인딩 검증용 더미 서비스 키와 기본 가드 설정을 정의한다.
 mfds:
   easy-drug:
     base-url: https://apis.data.go.kr/1471000/DrbEasyDrugInfoService

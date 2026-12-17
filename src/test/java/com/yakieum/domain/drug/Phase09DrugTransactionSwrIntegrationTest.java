@@ -61,11 +61,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * TASK-P09-DEV-03 통합 검증 테스트:
- * 1. 식약처 외부 API 호출 구간(searchDrugs, getOrSyncDrugCacheByItemSeq, getOrSyncLightweightDrugsByItemSeqs,
- *    MedicationService.checkDurSafety / createMedication)에서 DB 트랜잭션 미점유 검증.
- * 2. 외부 호출 직후 짧은 쓰기 트랜잭션으로 DrugCache/DrugDurCache 정상 커밋 검증.
- * 3. Spring 공용 JsonMapper 빈 주입 및 관리형 drugSwrExecutor 빈 등록 검증.
+ * TASK-P09-DEV-03 의약품 외부 API 호출 구간의 DB 트랜잭션 분리 및 관리형 SWR 인프라 통합 테스트 클래스이다.
+ * 1) 식약처 외부 API 호출 구간(searchDrugs, getOrSyncDrugCacheByItemSeq, getOrSyncLightweightDrugsByItemSeqs,
+ *    MedicationService.checkDurSafety·createMedication)에서 HikariCP 커넥션 고갈을 막기 위해 DB 트랜잭션이 열리지 않는지 검증한다.
+ * 2) 외부 호출 완료 직후 짧은 쓰기 트랜잭션으로 DrugCache와 DrugDurCache가 정상 커밋되는지 검증한다.
+ * 3) Spring 공용 JsonMapper 빈 주입과 관리형 drugSwrExecutor 빈 활성화를 검증한다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -117,6 +117,7 @@ class Phase09DrugTransactionSwrIntegrationTest {
 	@Autowired
 	private DrugCacheRepository drugCacheRepository;
 
+	// 식약처 클라이언트 모킹 콜백 내부에서 TransactionSynchronizationManager.isActualTransactionActive()를 검사해 외부 I/O 중 트랜잭션 비활성 상태를 단언한다.
 	@MockitoBean
 	private MfdsEasyDrugClient mfdsEasyDrugClient;
 
@@ -146,6 +147,10 @@ class Phase09DrugTransactionSwrIntegrationTest {
 		drugCacheRepository.deleteAllInBatch();
 	}
 
+	/**
+	 * DrugSearchCacheService가 개별 매퍼를 중복 생성하지 않고 Spring 공용 JsonMapper 빈을 주입받으며,
+	 * 관리형 drugSwrExecutor 빈이 정상 활성 상태인지 검증한다.
+	 */
 	@Test
 	@DisplayName("DrugSearchCacheService에 Spring 공용 JsonMapper 빈이 주입되고 drugSwrExecutor 빈이 활성화되어 있다")
 	void sharedJsonMapperAndManagedSwrExecutorAreInjected() {
@@ -156,6 +161,10 @@ class Phase09DrugTransactionSwrIntegrationTest {
 		assertThat(drugSwrExecutor.isShutdown()).isFalse();
 	}
 
+	/**
+	 * Tier 1 통합 검색의 식약처 허가목록 호출 중 DB 트랜잭션이 점유되지 않으며,
+	 * 응답 수신 후 짧은 쓰기 트랜잭션으로 요약 캐시가 정상 커밋되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("searchDrugs 실행 중 식약처 허가목록 HTTP 호출 시 DB 트랜잭션이 열리지 않으며, 결과는 짧은 트랜잭션으로 영속화된다")
 	void searchDrugsDoesNotHoldDbTransactionDuringExternalApiCall() {
@@ -186,6 +195,10 @@ class Phase09DrugTransactionSwrIntegrationTest {
 		assertThat(drugCacheRepository.findByItemSeq("202106092")).isPresent();
 	}
 
+	/**
+	 * Tier 3 상세 동기화의 허가상세·e약은요·DUR 3종 병렬 호출 구간 모두에서 DB 트랜잭션이 열리지 않으며,
+	 * 조회 완료 후 DrugCache와 DrugDurCache가 정상 커밋되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("Tier 3 getOrSyncDrugCacheByItemSeq 외부 병렬 조회 시 DB 트랜잭션이 열리지 않으며, 조회 후 캐시가 정상 커밋된다")
 	void tier3DetailSyncDoesNotHoldDbTransactionDuringExternalApiCall() {
@@ -241,6 +254,10 @@ class Phase09DrugTransactionSwrIntegrationTest {
 		assertThat(drugDurCacheRepository.findByItemSeq("200808876")).isPresent();
 	}
 
+	/**
+	 * MedicationService.checkDurSafety·createMedication 및 Tier 2 배치 경량 동기화 경로에서도
+	 * 외부 API 호출 구간에 DB 트랜잭션이 열리지 않아 커넥션 풀 고갈을 방지하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("Tier 2 배치 동기화 및 MedicationService.checkDurSafety·createMedication 경유 시에도 외부 API 호출 중 DB 트랜잭션이 열리지 않는다")
 	void tier2AndMedicationServiceDoNotHoldDbTransactionDuringExternalApiCall() {

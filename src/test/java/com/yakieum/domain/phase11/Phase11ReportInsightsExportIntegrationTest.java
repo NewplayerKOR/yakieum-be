@@ -67,10 +67,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * Phase 11(TASK-P11-DEV-01~02) 통합 테스트:
- * 1) F4 병원·약국 제출용 통합 복약 요약 리포트(활성 약물·DUR 교차경고 중복 제거·PRN·이상반응·days 경계·RBAC)
- * 2) F10 복약 스트릭 및 취약 시간대 패턴 인사이트(오늘 미완료 경계·슬롯 집계·동률 기준·RBAC)
- * 3) F12 복약 이력 CSV/JSON 백업 내보내기(UTF-8 BOM·CSV Injection 방어·includePrn·366일 경계·RBAC)
+ * Phase 11(TASK-P11-DEV-01~02) 리포트·인사이트·데이터 백업 통합 테스트이다.
+ *
+ * <p>아래 3가지 사용자 기능을 End-to-End로 검증한다.
+ * 1) F4 병원·약국 제출용 통합 복약 요약 리포트가 활성 약물·양방향 DUR 교차경고 중복 제거·PRN·이상반응·{@code days} 경계 및 RBAC를 충족한다.
+ * 2) F10 복약 스트릭 및 취약 시간대 패턴 인사이트가 오늘 미완료 경계·최장 스트릭·슬롯별 순응도 집계 및 RBAC를 충족한다.
+ * 3) F12 복약 이력 CSV/JSON 백업 내보내기가 UTF-8 BOM·CSV Injection 방어·{@code includePrn} 필터·366일 경계 및 RBAC를 충족한다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -196,6 +198,10 @@ class Phase11ReportInsightsExportIntegrationTest {
 		outsiderToken = jwtTokenProvider.createAccessToken(outsider.getId(), outsider.getEmail());
 	}
 
+	/**
+	 * F4 병원·약국 제출용 복약 요약 리포트가 양방향 병용금기 DUR 경고 중복 제거, 활성 약물·스케줄 요약,
+	 * 복약률·PRN·이상반응 집계, 조회 기간(days) 상한 경계 및 RBAC를 충족하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("F4 병원·약국 제출용 복약 요약 리포트 E2E: 교차 DUR 중복 제거, PRN/이상반응 집계, days 경계 및 RBAC를 검증한다")
 	void medicalSummaryReportEndToEnd() throws Exception {
@@ -210,6 +216,7 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.mainIngredient("와파린")
 				.build());
 
+		// A->B, B->A 양방향 병용금기를 모두 적재해 리포트 집계 시 중복 경고가 1건으로 병합되는지 검증한다(노인주의 1건 포함 총 2건).
 		drugDurCacheRepository.save(DrugDurCache.builder()
 				.itemSeq("P11-ITEM-A")
 				.elderlyCautionContent("고령자 출혈 주의")
@@ -266,7 +273,7 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.occurredAt(OffsetDateTime.now(KST).minusHours(1))
 				.severity(SymptomSeverity.MILD).symptoms(List.of("속쓰림")).memo("식전 복용 후 속쓰림").build());
 
-		// VIEWER 권한 조회 성공
+		// 1. VIEWER 권한으로 30일 요약 리포트를 조회해 교차 DUR 중복 제거, 복약률, PRN·증상 집계를 검증한다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/reports/medical-summary", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken)
 						.param("days", "30"))
@@ -288,20 +295,24 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.andExpect(jsonPath("$.data.recentSymptoms.length()").value(1))
 				.andExpect(jsonPath("$.data.recentSymptoms[0].symptoms[0]").value("속쓰림"));
 
-		// days 경계 이탈 400
+		// 2. 조회 기간이 허용 상한(365일)을 초과하면 400(COMMON_INVALID_INPUT)을 반환한다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/reports/medical-summary", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.param("days", "366"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("COMMON_INVALID_INPUT"));
 
-		// 외부인 403
+		// 3. 공유 관계가 없는 외부인의 조회 요청은 403(PROFILE_ACCESS_DENIED)으로 차단한다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/reports/medical-summary", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + outsiderToken))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("PROFILE_ACCESS_DENIED"));
 	}
 
+	/**
+	 * F10 복약 스트릭 및 취약 시간대 패턴 인사이트가 당일 PENDING 미완료 로그를 연속 달성 중단으로 보지 않는 경계 규칙,
+	 * 최장 스트릭, 시간대별 순응도 최저 슬롯 판별 및 외부인 RBAC 차단을 충족하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("F10 복약 스트릭 및 취약 시간대 패턴 인사이트 E2E: 오늘 미완료 경계, 최장 스트릭, 슬롯별 집계 및 RBAC를 검증한다")
 	void statisticsInsightsEndToEnd() throws Exception {
@@ -321,8 +332,8 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.mealTiming(MealTiming.AFTER_MEAL).plannedTime(LocalTime.of(19, 0))
 				.startDate(today.minusDays(10)).active(true).build());
 
-		// D-2, D-1 모두 TAKEN → 2일 연속 달성, 오늘 PENDING → currentStreakDays = 2
-		// MORNING: 2 TAKEN + 1 PENDING (66.7%), DINNER: 1 TAKEN + 1 MISSED (50.0%) → weakestTimeSlot = DINNER
+		// D-2와 D-1을 모두 완료(TAKEN)하고 오늘은 진행 중(PENDING)이므로 currentStreakDays와 longestStreakDays는 모두 2로 계산된다.
+		// MORNING(66.7%)보다 DINNER(50.0%)의 순응도가 낮으므로 weakestTimeSlot은 DINNER로 산출된다.
 		intakeLogRepository.save(IntakeLog.builder()
 				.profile(profile).medication(med).schedule(morning)
 				.scheduledDate(today.minusDays(2))
@@ -366,6 +377,10 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.andExpect(jsonPath("$.code").value("PROFILE_ACCESS_DENIED"));
 	}
 
+	/**
+	 * F12 복약 이력 백업 내보내기가 CSV UTF-8 BOM 헤더·Excel 수식 인젝션 방어 이스케이프·쉼표 필드 인용,
+	 * JSON includePrn=false 필터링, 366일 초과 범위 차단 및 외부인 RBAC 차단을 충족하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("F12 복약 이력 CSV/JSON 백업 내보내기 E2E: UTF-8 BOM, CSV Injection 방어, includePrn, 366일 경계 및 RBAC를 검증한다")
 	void exportIntakeLogsEndToEnd() throws Exception {
@@ -394,7 +409,7 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.takenAt(targetDate.atTime(15, 0).atZone(KST).toOffsetDateTime())
 				.dosageAmount(new BigDecimal("1.00")).note("두통, 식후").build());
 
-		// 1) CSV (bom=true, includePrn=true)
+		// 1. CSV 내보내기(bom=true, includePrn=true) 응답의 UTF-8 BOM, CSV Injection 방어 이스케이프, 정기·PRN 병합 출력을 검증한다.
 		MvcResult csvResult = mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs/export", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken)
 						.param("startDate", "2026-11-01")
@@ -420,7 +435,7 @@ class Phase11ReportInsightsExportIntegrationTest {
 		assertThat(csvBody).contains("REGULAR,2026-11-10");
 		assertThat(csvBody).contains("PRN,2026-11-10");
 
-		// 2) JSON (includePrn=false)
+		// 2. JSON 내보내기(includePrn=false)에서는 PRN 이력이 제외되고 정기 복약 기록만 반환되는지 확인한다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs/export", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.param("startDate", "2026-11-01")
@@ -438,7 +453,7 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.andExpect(jsonPath("$.data.totalCount").value(1))
 				.andExpect(jsonPath("$.data.items[0].type").value("REGULAR"));
 
-		// 3) 366일 초과 400
+		// 3. 조회 기간이 366일을 초과하면 400(COMMON_INVALID_INPUT)으로 차단한다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs/export", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.param("startDate", "2025-11-01")
@@ -447,7 +462,7 @@ class Phase11ReportInsightsExportIntegrationTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("COMMON_INVALID_INPUT"));
 
-		// 4) 외부인 403
+		// 4. 권한이 없는 외부인의 내보내기 요청은 403(PROFILE_ACCESS_DENIED)으로 차단한다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs/export", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + outsiderToken)
 						.param("startDate", "2026-11-01")

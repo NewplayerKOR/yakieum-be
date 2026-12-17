@@ -11,7 +11,11 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 /**
- * 프로필별 복용 약물 등록 요청 DTO (API_SPEC.md 7.1절, 12절 Phase 10 하위 호환 확장).
+ * 프로필별 복용 약물 등록 요청 DTO이다 (API_SPEC.md 7.1절, 12절).
+ *
+ * <p>{@code itemSeq}를 생략하면 수기 등록 약물·영양제로 저장되며, {@code administrationRoute} 미지정 시
+ * 엔티티 기본값 {@link AdministrationRoute#ORAL}이 적용된다. PRN 안전 가드({@code minIntervalHours} 1~72시간,
+ * {@code maxDailyDoses} 1~24회)는 Bean Validation으로 범위를 검증한다.
  */
 public record MedicationCreateRequest(
 		@Size(max = 50, message = "식약처 품목기준코드는 50자 이하여야 합니다.")
@@ -54,7 +58,8 @@ public record MedicationCreateRequest(
 ) {
 
 	/**
-	 * Phase 01~09 하위 호환용 생성자(PRN·투여경로 필드 미지정 시 기본값 적용).
+	 * PRN 설정과 투여경로 필드를 생략하는 기존 호출부 호환용 보조 생성자이다.
+	 * {@code prn}은 {@code false}, PRN 가드·투여경로 필드는 {@code null}로 위임한다.
 	 */
 	public MedicationCreateRequest(
 			String itemSeq,
@@ -83,7 +88,8 @@ public record MedicationCreateRequest(
 	}
 
 	/**
-	 * Phase 10~12 하위 호환용 생성자(투여경로 미지정 시 기본값 ORAL 적용).
+	 * 투여경로 필드를 생략하는 기존 호출부 호환용 보조 생성자이다.
+	 * {@code administrationRoute}를 {@code null}로 위임해 엔티티 기본값 {@link AdministrationRoute#ORAL}을 적용한다.
 	 */
 	public MedicationCreateRequest(
 			String itemSeq,

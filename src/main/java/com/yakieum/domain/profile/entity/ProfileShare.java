@@ -22,7 +22,11 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 보호자 간 프로필 공유 및 권한 위임 정보를 관리하는 엔티티.
+ * 보호자 간 프로필 공유 초대 코드, 위임 권한(ShareRole), 상태(ShareStatus) 및 미복용 알림 설정을 관리하는 엔티티이다.
+ *
+ * <p>초대 발급 직후에는 {@code sharedUser}가 {@code null}인 {@link ShareStatus#PENDING} 상태로 저장되며,
+ * 보호자가 초대 코드를 수락하면 {@code sharedUser}가 연결되고 {@link ShareStatus#ACCEPTED}로 전환된다.
+ * {@code invite_code}와 {@code (profile_id, shared_user_id)} 유니크 제약으로 중복 코드와 중복 공유를 방지한다.
  */
 @Getter
 @Entity
@@ -88,7 +92,7 @@ public class ProfileShare extends BaseTimeEntity {
 	}
 
 	/**
-	 * 초대 코드를 수락하여 공유 대상 회원과 ACCEPTED 상태를 설정한다.
+	 * 대기(PENDING) 중인 초대에 수락 보호자 회원을 연결하고 상태를 ACCEPTED로 전환한다.
 	 */
 	public void accept(User acceptingUser) {
 		this.sharedUser = acceptingUser;
@@ -96,7 +100,7 @@ public class ProfileShare extends BaseTimeEntity {
 	}
 
 	/**
-	 * 공유 권한 및 미복용 알림 수신 설정을 수정한다.
+	 * 전달된 non-null 항목에 한해 공유 권한 등급과 미복용 알림 수신 여부를 부분 수정한다.
 	 */
 	public void updateShareSettings(ShareRole shareRole, Boolean receiveMissedAlert) {
 		if (shareRole != null) {
@@ -108,7 +112,7 @@ public class ProfileShare extends BaseTimeEntity {
 	}
 
 	/**
-	 * 공유 권한을 회수(REVOKED) 상태로 전환한다.
+	 * 공유 상태를 REVOKED로 전환하여 해당 보호자의 프로필 접근과 알림 수신 자격을 비활성화한다.
 	 */
 	public void revoke() {
 		this.status = ShareStatus.REVOKED;

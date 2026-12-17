@@ -1,3 +1,4 @@
+# main·develop 브랜치 푸시 및 PR 검증 시 빌드, Checkstyle, 테스트, JaCoCo 커버리지, Docker 이미지 빌드를 자동 수행하는 CI 워크플로우이다.
 name: Backend CI
 
 on:
@@ -7,19 +8,23 @@ on:
     branches: [ "main", "develop" ]
   workflow_dispatch:
 
+# 최소 권한 원칙에 따라 저장소 읽기 권한만 부여한다.
 permissions:
   contents: read
 
+# 동일 브랜치·PR에 새 커밋이 연속 푸시되면 이전 CI 실행을 취소해 최신 커밋 검증을 우선하고 러너 자원을 절약한다.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# 외부 컨테이너 의존성을 배제한 test 프로파일과 Java 25(Temurin) 런타임을 고정한다.
 env:
   SPRING_PROFILES_ACTIVE: test
   JAVA_VERSION: "25"
   JAVA_DISTRIBUTION: "temurin"
 
 jobs:
+  # 1단계: 컴파일, Checkstyle(maxWarnings=0), 전체 테스트 및 JaCoCo 커버리지 리포트를 검증한다.
   build-and-test:
     name: Build, Static Analysis & Coverage (Java 25)
     runs-on: ubuntu-latest
@@ -41,9 +46,11 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # 테스트, Checkstyle 정적 분석, JaCoCo 리포트 생성을 단일 명령으로 실행한다.
       - name: Run Gradle check, Checkstyle & JaCoCo coverage
         run: ./gradlew clean check jacocoTestReport --no-daemon
 
+      # 검증 실패 시에도 테스트·정적 분석 원인을 추적할 수 있도록 if: always() 조건으로 리포트를 7일간 보관한다.
       - name: Upload test, Checkstyle & JaCoCo reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -57,6 +64,7 @@ jobs:
             build/reports/jacoco/test/jacocoTestReport.xml
           retention-days: 7
 
+  # 2단계: 코드 품질 검증(build-and-test)을 통과한 경우에만 멀티스테이지 Dockerfile 빌드 정합성을 확인한다.
   docker-build-verify:
     name: Docker Multistage Image Build Check
     runs-on: ubuntu-latest

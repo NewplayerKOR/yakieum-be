@@ -15,10 +15,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Gemini / OpenAI 등 Vision LLM 기반 처방전·약봉투 OCR 공용 프롬프트 및 JSON 응답 파서.
+ * Gemini·OpenAI 등 Vision LLM 기반 처방전·약봉투 OCR 공용 프롬프트 및 방어적 JSON 응답 파서이다.
+ *
+ * <p>출력 JSON 스키마와 허용 Enum 값을 프롬프트에 명시하고, LLM 응답에 섞이는 마크다운 코드펜스·
+ * 문자열화된 숫자·미정의 Enum 값을 관용적으로 정규화해 파싱 실패를 최소화한다.
  */
 final class VisionOcrPromptSupport {
 
+	// 처방전·약봉투 이미지에서 정해진 JSON 스키마만 추출하도록 지시하는 공용 Vision 프롬프트이다.
 	static final String PRESCRIPTION_OCR_PROMPT = """
 			당신은 한국 처방전·약봉투 OCR 분석 전문가입니다.
 			첨부된 이미지에서 복용 약품 목록을 추출해 반드시 아래 JSON 객체 형식만 반환하세요(마크다운 설명 금지).
@@ -46,7 +50,12 @@ final class VisionOcrPromptSupport {
 	}
 
 	/**
-	 * Vision LLM이 반환한 JSON 문자열(선택적 마크다운 코드펜스 포함)을 OcrExtractionResult로 변환한다.
+	 * Vision LLM이 반환한 JSON 문자열(선택적 마크다운 코드펜스 포함)을 {@link OcrExtractionResult}로 변환한다.
+	 *
+	 * <p>최상위 JSON 객체와 {@code items} 배열은 필수로 검증하되, 개별 항목의 숫자·Enum 필드 오류는
+	 * {@code null} 또는 기본값으로 폴백해 부분 OCR 오인식으로 전체 초안이 폐기되지 않도록 한다.
+	 *
+	 * @throws BusinessException 응답이 비어 있거나 JSON 객체·{@code items} 배열 구조가 손상된 경우 {@link ErrorCode#OCR_EXTERNAL_API_ERROR}를 발생시킨다.
 	 */
 	static OcrExtractionResult parseStructuredResult(
 			JsonMapper jsonMapper,
@@ -71,6 +80,7 @@ final class VisionOcrPromptSupport {
 				if (itemNode == null || !itemNode.isObject()) {
 					continue;
 				}
+				// 약품명이 비어 있는 항목은 식약처 매칭과 초안 표시가 불가능하므로 건너뛴다.
 				String rawName = textOrNull(itemNode.get("rawMedicationName"));
 				if (rawName == null) {
 					continue;
@@ -93,6 +103,9 @@ final class VisionOcrPromptSupport {
 		}
 	}
 
+	/**
+	 * JSON 출력 모드에서도 LLM이 간헐적으로 덧붙이는 마크다운 코드펜스({@code ```json ... ```})를 제거한다.
+	 */
 	static String stripMarkdownCodeFence(String raw) {
 		String trimmed = raw.trim();
 		if (trimmed.startsWith("```")) {
@@ -115,6 +128,7 @@ final class VisionOcrPromptSupport {
 		return text.isEmpty() ? null : text;
 	}
 
+	// LLM이 숫자를 JSON 문자열("1.0")로 반환하는 경우도 수용하며, 숫자 변환 실패 시 null로 폴백한다.
 	private static BigDecimal decimalOrNull(JsonNode node) {
 		if (node == null || node.isNull() || node.isMissingNode()) {
 			return null;
@@ -169,6 +183,7 @@ final class VisionOcrPromptSupport {
 		}
 	}
 
+	// 단위가 비어 있으면 기본값 TABLET으로, 미정의 문자열이면 OTHER로 정규화한다.
 	private static DosageUnit parseDosageUnit(String rawUnit) {
 		if (rawUnit == null || rawUnit.isBlank()) {
 			return DosageUnit.TABLET;
@@ -180,6 +195,7 @@ final class VisionOcrPromptSupport {
 		}
 	}
 
+	// 추천 복용 시간대 배열에서 중복을 제거하고 정의되지 않은 슬롯 문자열은 안전하게 건너뛴다.
 	private static List<TimeSlot> parseTimeSlots(JsonNode slotsNode) {
 		if (slotsNode == null || !slotsNode.isArray()) {
 			return List.of();
@@ -196,7 +212,7 @@ final class VisionOcrPromptSupport {
 					result.add(slot);
 				}
 			} catch (IllegalArgumentException ignored) {
-				// 알 수 없는 슬롯은 무시
+				// 정의되지 않은 시간대 슬롯 문자열은 무시한다.
 			}
 		}
 		return List.copyOf(result);

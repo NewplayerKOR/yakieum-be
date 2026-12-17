@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 프로필별 복용 약물(Medication) CRUD, 그룹 목록, 잔여 수량 관리 및 일괄 DUR 사전 점검 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 7.1~7.4절).
+ * 프로필별 복용 약물(Medication) CRUD, 그룹 목록, 잔여 수량 관리 및 일괄 DUR 사전 점검 엔드포인트를 제공하는 컨트롤러이다 (API_SPEC.md 7.1~7.4절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/medications")
@@ -35,7 +35,7 @@ public class MedicationController {
 	private final MedicationService medicationService;
 
 	/**
-	 * 다건 약물 등록 전 DUR·병용금기·효능군중복 일괄 사전 체크 (POST /api/v1/profiles/{profileId}/medications/dur-check).
+	 * VIEWER 이상 권한으로 다건 약물 등록 전 DUR·병용금기·효능군중복을 일괄 사전 점검한다 (POST /api/v1/profiles/{profileId}/medications/dur-check).
 	 */
 	@PostMapping("/dur-check")
 	public ResponseEntity<ApiResponse<MedicationDurCheckResponse>> checkDurSafety(
@@ -52,7 +52,7 @@ public class MedicationController {
 	}
 
 	/**
-	 * 복용 약물 등록 (POST /api/v1/profiles/{profileId}/medications).
+	 * EDITOR 이상 권한으로 복용 약물을 등록하고 201 Created로 응답한다 (POST /api/v1/profiles/{profileId}/medications).
 	 */
 	@PostMapping
 	public ResponseEntity<ApiResponse<MedicationResponse>> createMedication(
@@ -70,7 +70,7 @@ public class MedicationController {
 	}
 
 	/**
-	 * 프로필별 복용 약물 목록 조회 (GET /api/v1/profiles/{profileId}/medications?activeOnly=true&groupName=...).
+	 * VIEWER 이상 권한으로 프로필별 복용 약물 목록을 활성 여부·그룹명 필터와 함께 조회한다 (GET /api/v1/profiles/{profileId}/medications).
 	 */
 	@GetMapping
 	public ResponseEntity<ApiResponse<List<MedicationResponse>>> getMedications(
@@ -89,7 +89,7 @@ public class MedicationController {
 	}
 
 	/**
-	 * 프로필별 약물 고유 그룹명 목록 조회 (GET /api/v1/profiles/{profileId}/medications/groups?activeOnly=true).
+	 * VIEWER 이상 권한으로 프로필별 약물 고유 그룹명 목록을 조회한다 (GET /api/v1/profiles/{profileId}/medications/groups).
 	 */
 	@GetMapping("/groups")
 	public ResponseEntity<ApiResponse<List<String>>> getMedicationGroups(
@@ -106,7 +106,7 @@ public class MedicationController {
 	}
 
 	/**
-	 * 복용 약물 상세 조회 (GET /api/v1/profiles/{profileId}/medications/{medicationId}).
+	 * VIEWER 이상 권한으로 복용 약물 상세 정보와 DUR 경고·소진 예측을 조회한다 (GET /api/v1/profiles/{profileId}/medications/{medicationId}).
 	 */
 	@GetMapping("/{medicationId}")
 	public ResponseEntity<ApiResponse<MedicationResponse>> getMedicationDetail(
@@ -123,7 +123,7 @@ public class MedicationController {
 	}
 
 	/**
-	 * 복용 약물 부분 수정 (PATCH /api/v1/profiles/{profileId}/medications/{medicationId}).
+	 * EDITOR 이상 권한으로 복용 약물 정보를 부분 수정한다 (PATCH /api/v1/profiles/{profileId}/medications/{medicationId}).
 	 */
 	@PatchMapping("/{medicationId}")
 	public ResponseEntity<ApiResponse<MedicationResponse>> updateMedication(
@@ -142,7 +142,7 @@ public class MedicationController {
 	}
 
 	/**
-	 * 복용 약물 비활성화/중단 (DELETE /api/v1/profiles/{profileId}/medications/{medicationId}).
+	 * EDITOR 이상 권한으로 복용 약물과 연결된 스케줄을 비활성화(Soft Delete)한다 (DELETE /api/v1/profiles/{profileId}/medications/{medicationId}).
 	 */
 	@DeleteMapping("/{medicationId}")
 	public ResponseEntity<ApiResponse<Void>> deactivateMedication(

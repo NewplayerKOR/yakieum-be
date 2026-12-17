@@ -26,7 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 약물 재처방·리필 등록 및 이력 조회 서비스 (SRS.md 5.12.3절, API_SPEC.md 12.4~12.5절).
+ * 약물 재처방·리필 수량 가산, 감사 이력 기록 및 소진 예측 재계산을 담당하는 서비스이다 (SRS.md 5.12.3절, API_SPEC.md 12.4~12.5절).
  */
 @Service
 @RequiredArgsConstructor
@@ -43,7 +43,17 @@ public class MedicationRefillService {
 	private final MedicationDepletionCalculator depletionCalculator;
 
 	/**
-	 * 약물 재처방·리필 수량을 가산하고 이력을 기록한다 (POST /api/v1/profiles/{profileId}/medications/{medicationId}/refill).
+	 * 약물 재처방·리필 수량을 가산하고 감사 이력을 기록한다 (POST /api/v1/profiles/{profileId}/medications/{medicationId}/refill).
+	 *
+	 * <p>리필 반영 시 {@link Medication#applyRefill}이 잔여 수량(및 선택적으로 보유 총량)을 갱신하고
+	 * {@code lastLowStockAlertDate}를 초기화하여 다음 소진 주기에 저재고 알림이 정상 발송되도록 한다.
+	 *
+	 * @param userId 리필을 기록하는 인증 회원 ID
+	 * @param profileId 대상 프로필 ID
+	 * @param medicationId 리필 대상 약물 ID
+	 * @param request 추가 수량, 보유 총량 동반 가산 여부, 메모를 담은 요청 DTO
+	 * @return 저장된 리필 이력과 갱신된 예상 소진일을 포함한 응답 DTO
+	 * @throws BusinessException 편집 권한이 없거나 약물 또는 기록 회원을 찾을 수 없으면 예외를 발생시킨다.
 	 */
 	@Transactional
 	public MedicationRefillLogResponse refillMedication(
@@ -52,6 +62,7 @@ public class MedicationRefillService {
 			Long medicationId,
 			MedicationRefillRequest request
 	) {
+		// 1. 프로필 편집 권한, 대상 약물 및 기록 회원의 존재 여부를 검증한다.
 		Profile profile = profileAccessValidator.validateEditorOrAbove(profileId, userId).profile();
 		Medication medication = medicationRepository.findWithDrugCacheByIdAndProfileId(medicationId, profileId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.MEDICATION_NOT_FOUND));
@@ -59,12 +70,14 @@ public class MedicationRefillService {
 		User recorder = userRepository.findById(userId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
+		// 2. 감사 이력용 변경 전 잔여 수량을 보존한 뒤 리필 수량을 가산하고 저재고 알림 발송 일자를 초기화한다.
 		BigDecimal previousRemaining = medication.getRemainingQuantity();
 		BigDecimal newRemaining = medication.applyRefill(
 				request.addedQuantity(),
 				request.resolveUpdateTotalQuantity()
 		);
 
+		// 3. 프로필 소유자 타임존 기준 시각으로 MedicationRefillLog 감사 이력을 저장한다.
 		ZoneId zoneId = resolveZoneId(profile);
 		OffsetDateTime refilledAt = OffsetDateTime.now(zoneId);
 
@@ -79,6 +92,7 @@ public class MedicationRefillService {
 				.memo(normalizeMemo(request.memo()))
 				.build());
 
+		// 4. 갱신된 잔여 수량과 활성 스케줄을 바탕으로 예상 소진일을 재계산해 반환한다.
 		List<IntakeSchedule> activeSchedules = intakeScheduleRepository.findByMedicationIdAndActiveTrue(medicationId);
 		DepletionEstimate estimate = depletionCalculator.estimate(
 				medication,
@@ -91,6 +105,12 @@ public class MedicationRefillService {
 
 	/**
 	 * 특정 약물의 리필 이력을 최신순(refilledAt DESC, id DESC)으로 조회한다 (GET /api/v1/profiles/{profileId}/medications/{medicationId}/refills).
+	 *
+	 * @param userId 요청을 수행하는 인증 회원 ID
+	 * @param profileId 대상 프로필 ID
+	 * @param medicationId 조회 대상 약물 ID
+	 * @return 현재 시점 소진 예측치가 함께 반영된 리필 이력 목록
+	 * @throws BusinessException 조회 권한이 없거나 대상 약물이 존재하지 않으면 예외를 발생시킨다.
 	 */
 	public List<MedicationRefillLogResponse> getRefillLogs(
 			Long userId,
@@ -120,6 +140,7 @@ public class MedicationRefillService {
 		return (memo != null && !memo.isBlank()) ? memo.trim() : null;
 	}
 
+	// 프로필 소유자 타임존 미설정 또는 유효하지 않은 ZoneId 문자열이면 기본값 Asia/Seoul로 폴백한다.
 	private ZoneId resolveZoneId(Profile profile) {
 		if (profile != null
 				&& profile.getOwnerUser() != null

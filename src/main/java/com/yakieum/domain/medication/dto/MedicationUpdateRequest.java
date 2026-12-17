@@ -9,7 +9,10 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 /**
- * 프로필별 복용 약물 부분 수정 요청 DTO (API_SPEC.md 7.2절, 12절 Phase 10 하위 호환 확장).
+ * 프로필별 복용 약물 부분 수정 요청 DTO이다 (API_SPEC.md 7.2절, 12절).
+ *
+ * <p>{@code null} 필드는 기존 값을 유지하며, {@code groupName}만 빈·공백 문자열 전달 시 그룹 지정을 해제한다.
+ * PRN 안전 가드({@code minIntervalHours} 1~72시간, {@code maxDailyDoses} 1~24회)는 전달된 경우에만 범위를 검증한다.
  */
 public record MedicationUpdateRequest(
 		@Size(max = 200, message = "표시 약품명은 200자 이하여야 합니다.")
@@ -48,7 +51,8 @@ public record MedicationUpdateRequest(
 ) {
 
 	/**
-	 * Phase 01~09 하위 호환용 생성자(PRN·투여경로 필드 미지정 시 기존 값 유지).
+	 * PRN 설정과 투여경로 필드를 생략하는 기존 호출부 호환용 보조 생성자이다.
+	 * 생략된 필드는 {@code null}로 위임해 기존 값을 유지한다.
 	 */
 	public MedicationUpdateRequest(
 			String displayName,
@@ -77,7 +81,8 @@ public record MedicationUpdateRequest(
 	}
 
 	/**
-	 * Phase 10~12 하위 호환용 생성자(투여경로 미지정 시 기존 값 유지).
+	 * 투여경로 필드를 생략하는 기존 호출부 호환용 보조 생성자이다.
+	 * {@code administrationRoute}를 {@code null}로 위임해 기존 값을 유지한다.
 	 */
 	public MedicationUpdateRequest(
 			String displayName,

@@ -10,7 +10,10 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 /**
- * 복용 대상자 프로필 부분 수정(PATCH) 요청 DTO (API_SPEC.md 5.3절).
+ * 복용 대상자 프로필 부분 수정(PATCH) 요청 DTO이다 (API_SPEC.md 5.3절).
+ *
+ * <p>{@code null}로 전달된 항목은 기존 값을 유지하며, 생활 시간대 슬롯이나 미복용 유예 시간이 포함되면
+ * 스케줄러 Smart Gate 캐시 무효화 이벤트 발행 대상이 된다.
  */
 public record ProfileUpdateRequest(
 		@Size(max = 100, message = "프로필 이름은 100자 이하여야 합니다.")

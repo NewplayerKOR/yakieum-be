@@ -5,7 +5,9 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 
 /**
- * 보호자 공유 초대 코드 발급 요청 DTO (API_SPEC.md 5.4절).
+ * 보호자 공유 초대 코드 발급 요청 DTO이다 (API_SPEC.md 5.4절).
+ *
+ * <p>모든 필드는 선택 입력이며 생략 시 서비스에서 기본값(CAREGIVER_EDITOR, 미복용 알림 수신 true, 유효 시간 24시간)을 적용한다.
  */
 public record ProfileShareInviteRequest(
 		ShareRole shareRole,

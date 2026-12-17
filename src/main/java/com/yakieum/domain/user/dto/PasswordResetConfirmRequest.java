@@ -4,7 +4,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /**
- * 이메일 비밀번호 재설정 확정 요청 DTO (API_SPEC.md 14.3절).
+ * 이메일 비밀번호 재설정 확정({@code POST /api/v1/auth/password-reset/confirm}) 요청 본문을 전달한다 (API_SPEC.md 14.3절).
+ *
+ * <p>안내 메일로 발급받은 1회용 재설정 토큰과 새 비밀번호를 전달하며, 서비스 계층이 토큰을
+ * 원자적으로 소비한 뒤 {@code LOCAL} 계정의 비밀번호를 갱신한다.
  */
 public record PasswordResetConfirmRequest(
 		@NotBlank(message = "비밀번호 재설정 토큰은 필수입니다.")

@@ -22,11 +22,12 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * 식품의약품안전처 'e약은요(의약품개요정보)' 및 제품 허가정보 공공데이터 로컬 캐시 엔티티.
+ * 식품의약품안전처 e약은요(DrbEasyDrugInfoService)와 제품 허가정보(DrugPrdtPrmsnInfoService08) 공공데이터를
+ * 통합 보관하는 L2 PostgreSQL 로컬 캐시 엔티티이다.
  *
- * <p>참고: PostgreSQL 운영/로컬 환경에서 {@code item_name} 부분 문자열 폴백 검색({@code LIKE '%keyword%'})을
- * 인덱스로 가속하기 위해 {@code src/main/resources/db/postgres/drug_caches_pg_trgm_index.sql}의
- * {@code pg_trgm} GIN 인덱스를 적용한다(향후 TASK-P09-QA-02 Flyway 마이그레이션으로 편입 예정).
+ * <p>PostgreSQL 환경에서 외부 API 장애 시 {@code item_name} 부분 문자열 폴백 검색({@code LIKE '%keyword%'})
+ * 성능을 보장하기 위해 {@code V2__add_drug_caches_pg_trgm_index.sql} Flyway 마이그레이션으로 {@code pg_trgm} 확장과
+ * GIN 인덱스({@code idx_drug_caches_item_name_trgm}, {@code idx_drug_caches_item_name_lower_trgm})가 적용되어 있다.
  */
 @Getter
 @Entity
@@ -161,7 +162,7 @@ public class DrugCache extends BaseTimeEntity {
 	}
 
 	/**
-	 * 공공데이터 재동기화 시 의약품 상세 정보를 최신화한다.
+	 * e약은요 단일 출처 재동기화 시 의약품 상세 문구와 원본 JSON을 최신화하고 동기화 시각을 갱신한다.
 	 */
 	public void updateSyncedData(
 			String itemName,
@@ -192,6 +193,7 @@ public class DrugCache extends BaseTimeEntity {
 
 	/**
 	 * 제품 허가정보(DrugPrdtPrmsnInfoService08)와 e약은요(DrbEasyDrugInfoService) 하이브리드 동기화 결과를 반영한다.
+	 * 부분 응답이나 한쪽 출처 누락 시 기존 원본 JSON과 허가 동기화 시각이 유실되지 않도록 non-null 값만 덮어쓴다.
 	 */
 	public void updateHybridSyncedData(
 			String itemName,
@@ -244,7 +246,8 @@ public class DrugCache extends BaseTimeEntity {
 	}
 
 	/**
-	 * Tier 1(검색) 또는 Tier 2(dur-check/약물 등록)에서 적재된 경량 요약 상태(상세 본문 미동기화)인지 판별한다.
+	 * Tier 1(검색) 또는 Tier 2(DUR 사전 점검·약물 등록)에서 식별 메타데이터만 적재되어 상세 본문과 원본 payload가
+	 * 아직 동기화되지 않은 경량 요약 상태인지 판별한다. Tier 3 상세 조회 시 외부 병렬 동기화 여부를 결정하는 기준이 된다.
 	 */
 	public boolean isLightweightSummary() {
 		return permitSyncedAt == null
@@ -261,7 +264,8 @@ public class DrugCache extends BaseTimeEntity {
 	}
 
 	/**
-	 * 허가 목록(Tier 1/2)에서 수신한 경량 식별 메타데이터를 기존 상세/e약은요 필드를 훼손하지 않고 보강한다.
+	 * 허가 목록(Tier 1/2)에서 수신한 경량 식별 메타데이터를 반영한다.
+	 * 이미 상세 동기화나 e약은요로 채워진 정보를 훼손하지 않도록, {@code itemName}을 제외한 속성은 기존 값이 비어 있을 때만 보강한다.
 	 */
 	public void updateLightweightSummary(
 			String itemName,

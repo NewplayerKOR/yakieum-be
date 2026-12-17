@@ -37,7 +37,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 필요시 복용(PRN) 기록 생성(최소 간격·1일 최대 횟수 안전 가드), 기간 조회 및 삭제(잔여 수량 복원) 서비스 (SRS.md 5.12.2절, API_SPEC.md 12.1~12.3절).
+ * 필요시 복용(PRN) 기록 생성, 기간별 조회 및 삭제를 담당하는 서비스이다 (SRS.md 5.12.2절, API_SPEC.md 12.1~12.3절).
+ *
+ * <p>최소 복용 간격 또는 1일 최대 복용 횟수 안전 가드에 위반되면 기본적으로 {@code 409 Conflict}
+ * ({@code PRN_SAFETY_GUARD_TRIGGERED}) 예외로 생성을 차단하며, 사용자가 경고를 확인하고
+ * {@code force = true}로 재요청한 경우에만 {@code safetyOverride = true}를 기록해 저장을 허용한다.
+ * 생성 시 실제 복용량만큼 약물 잔여 수량을 차감하고 삭제 시 복원하며, 생성 메서드에는
+ * {@link AwaitWebPushDispatch}를 부착해 트랜잭션 커밋 이후 보호자 Web Push 발송 완료를 대기한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -54,7 +60,18 @@ public class PrnIntakeLogService {
 	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
-	 * 필요시 복용(PRN) 기록을 생성한다 (POST /api/v1/profiles/{profileId}/intake-logs/prn).
+	 * 필요시 복용(PRN) 기록을 생성한다 ({@code POST /api/v1/profiles/{profileId}/intake-logs/prn}).
+	 *
+	 * <p>{@code EDITOR} 이상 권한과 대상 약물의 PRN 여부를 검증한다. {@code takenAt}이 생략되면 프로필 소유자
+	 * 타임존 기준 현재 시각을, {@code dosageAmount}가 생략되면 약물의 기본 1회 복용량을 적용한다.
+	 * 안전 가드 위반 시 {@code force != true}이면 예외로 차단하고, {@code force == true}이면 오버라이드 플래그를
+	 * 기록한 뒤 잔여 수량을 차감하고 체크 본인을 제외한 소유자·수신 동의 보호자에게 {@code CAREGIVER_TAKEN_ALERT}를 발행한다.
+	 *
+	 * @param userId 기록을 생성하는 인증 회원 ID
+	 * @param profileId 대상 프로필 ID
+	 * @param request PRN 복용 기록 생성 요청 DTO
+	 * @return 저장된 PRN 복용 기록 응답 DTO
+	 * @throws BusinessException PRN 약물이 아니거나 안전 가드 위반 상태에서 {@code force != true}이면 예외를 발생시킨다.
 	 */
 	@AwaitWebPushDispatch
 	@Transactional
@@ -63,6 +80,7 @@ public class PrnIntakeLogService {
 			Long profileId,
 			PrnIntakeCreateRequest request
 	) {
+		// 1. 편집 권한 및 대상 약물의 PRN 여부를 검증한다.
 		Profile profile = profileAccessValidator.validateEditorOrAbove(profileId, userId).profile();
 		Medication medication = medicationRepository.findWithDrugCacheByIdAndProfileId(
 						request.medicationId(),
@@ -74,6 +92,7 @@ public class PrnIntakeLogService {
 			throw new BusinessException(ErrorCode.MEDICATION_NOT_PRN);
 		}
 
+		// 2. 복용 시각·복용량 기본값을 보정하고 최소 간격·1일 최대 횟수 안전 가드를 평가한다(위반 시 force=true만 통과).
 		ZoneId zoneId = resolveZoneId(profile);
 		OffsetDateTime effectiveTakenAt = request.takenAt() != null
 				? request.takenAt()
@@ -92,6 +111,7 @@ public class PrnIntakeLogService {
 			safetyOverride = true;
 		}
 
+		// 3. 실제 복용량만큼 잔여 수량을 차감하고 PRN 기록 저장 후 보호자 Web Push 알림을 발행한다.
 		User checker = userRepository.findById(userId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
@@ -112,7 +132,19 @@ public class PrnIntakeLogService {
 	}
 
 	/**
-	 * 특정 프로필의 기간별 필요시 복용(PRN) 이력을 최신순(takenAt DESC, id DESC)으로 조회한다 (GET /api/v1/profiles/{profileId}/intake-logs/prn).
+	 * 특정 프로필의 기간별 필요시 복용(PRN) 이력을 최신순({@code takenAt DESC, id DESC})으로 조회한다
+	 * ({@code GET /api/v1/profiles/{profileId}/intake-logs/prn}).
+	 *
+	 * <p>{@code VIEWER} 이상 권한을 검증하며, {@code startDate} 생략 시 프로필 소유자 타임존 기준 오늘,
+	 * {@code endDate} 생략 시 {@code startDate}와 동일 일자로 처리한다. 타임존 일자 경계를 정확히 반영하기 위해
+	 * 반개구간 {@code [startDate 00:00, (endDate + 1) 00:00)}으로 조회한다.
+	 *
+	 * @param userId 조회를 요청하는 인증 회원 ID
+	 * @param profileId 대상 프로필 ID
+	 * @param startDate 조회 시작일({@code null}이면 프로필 타임존 기준 오늘)
+	 * @param endDate 조회 종료일({@code null}이면 시작일과 동일)
+	 * @return 최신순 정렬된 PRN 복용 이력 응답 목록
+	 * @throws BusinessException 종료일이 시작일보다 앞서면 예외를 발생시킨다.
 	 */
 	public List<PrnIntakeLogResponse> getPrnIntakeLogs(
 			Long userId,
@@ -142,7 +174,13 @@ public class PrnIntakeLogService {
 	}
 
 	/**
-	 * 필요시 복용(PRN) 기록을 삭제하고 차감했던 복용량을 잔여 수량에 복원한다 (DELETE /api/v1/profiles/{profileId}/intake-logs/prn/{prnLogId}).
+	 * {@code EDITOR} 이상 권한으로 필요시 복용(PRN) 기록을 삭제하고, 생성 시 차감했던 복용량({@code dosageAmount})을
+	 * 약물 잔여 수량에 복원한다 ({@code DELETE /api/v1/profiles/{profileId}/intake-logs/prn/{prnLogId}}).
+	 *
+	 * @param userId 삭제를 요청하는 인증 회원 ID
+	 * @param profileId 대상 프로필 ID
+	 * @param prnLogId 삭제할 PRN 기록 ID
+	 * @throws BusinessException 대상 기록이 없거나 타 프로필 소속이면 예외를 발생시킨다.
 	 */
 	@Transactional
 	public void deletePrnIntakeLog(Long userId, Long profileId, Long prnLogId) {
@@ -155,6 +193,12 @@ public class PrnIntakeLogService {
 		prnIntakeLogRepository.delete(prnLog);
 	}
 
+	/**
+	 * 최소 복용 간격({@code minIntervalHours})과 1일 최대 복용 횟수({@code maxDailyDoses}) 안전 가드를 순차 평가한다.
+	 *
+	 * <p>최소 복용 간격 위반 검사가 우선하며, 위반이 감지되면 사용자 안내 사유 문자열을 반환하고 모두 통과하면 {@code null}을 반환한다.
+	 * 1일 최대 횟수는 {@code takenAt}을 프로필 소유자 타임존의 로컬 일자로 환산한 반개구간 {@code [dayStart, nextDayStart)} 기준으로 집계한다.
+	 */
 	private String evaluateSafetyGuard(
 			Medication medication,
 			OffsetDateTime takenAt,
@@ -199,6 +243,12 @@ public class PrnIntakeLogService {
 		return null;
 	}
 
+	/**
+	 * PRN 복용 기록 저장 시 체크 본인을 제외한 프로필 소유자와 알림 수신 동의 보호자에게
+	 * {@code CAREGIVER_TAKEN_ALERT} Web Push 이벤트를 발행한다.
+	 *
+	 * <p>비경구 투여경로({@link AdministrationRoute#isNonOral}) 약물은 {@code 사용}, 경구 약물은 {@code 복용}으로 본문을 분기한다.
+	 */
 	private void publishCaregiverTakenAlert(Profile profile, User checker, PrnIntakeLog prnLog) {
 		if (profile == null || checker == null) {
 			return;
@@ -267,6 +317,9 @@ public class PrnIntakeLogService {
 		return (note != null && !note.isBlank()) ? note.trim() : null;
 	}
 
+	/**
+	 * 프로필 소유자의 타임존을 해석하며, 미설정 또는 유효하지 않은 값이면 기본값({@code Asia/Seoul})으로 폴백한다.
+	 */
 	private ZoneId resolveZoneId(Profile profile) {
 		if (profile != null
 				&& profile.getOwnerUser() != null

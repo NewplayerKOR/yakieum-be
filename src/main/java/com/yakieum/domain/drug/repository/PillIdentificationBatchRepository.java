@@ -21,8 +21,12 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 식약처 낱알식별 마스터 카탈로그 고속 멱등 배치 Upsert 저장소.
- * PostgreSQL에서는 ON CONFLICT DO UPDATE, H2 테스트 환경에서는 MERGE INTO 구문을 사용한다.
+ * 식약처 낱알식별 마스터 카탈로그를 대량 적재하기 위한 고속 멱등 JDBC Batch Upsert 저장소이다.
+ *
+ * <p>수만 건 규모의 마스터 카탈로그를 100건 페이지 단위로 적재할 때 JPA {@code IDENTITY} 전략의 배치 삽입 제약과
+ * 1차 캐시·조회 오버헤드를 피하기 위해 {@link JdbcTemplate#batchUpdate}를 직접 사용한다.
+ * 운영 PostgreSQL에서는 {@code created_at}을 유지하면서 최신 컬럼만 갱신하는 {@code ON CONFLICT (item_seq) DO UPDATE}를
+ * 실행하고, H2 테스트 환경에서는 {@code ON CONFLICT} 호환성 차이를 흡수하기 위해 {@code MERGE INTO} 구문으로 폴백한다.
  */
 @Slf4j
 @Repository
@@ -62,8 +66,10 @@ public class PillIdentificationBatchRepository {
 	private volatile Boolean postgresDialect;
 
 	/**
-	 * 수신된 낱알 항목 목록을 item_seq 기준 중복 제거 후 배치 Upsert한다.
+	 * 수신된 낱알 항목 목록을 {@code item_seq} 기준으로 중복 제거한 뒤 단일 JDBC 배치로 Upsert한다.
 	 *
+	 * @param rawItems 식약처 API에서 수집한 원본 낱알 항목 목록
+	 * @param syncedAt 배치 동기화 기준 시각(null이면 현재 시각 사용)
 	 * @return 실제로 Upsert 대상에 포함된 유효 항목 수
 	 */
 	@Transactional
@@ -71,6 +77,8 @@ public class PillIdentificationBatchRepository {
 		if (rawItems == null || rawItems.isEmpty()) {
 			return 0;
 		}
+		// 동일 배치 안에 중복 item_seq가 있으면 PostgreSQL ON CONFLICT DO UPDATE가
+		// "cannot affect row a second time" 오류를 발생시키므로 사전 중복 제거한다.
 		Map<String, PillIdentifyItemResponse> deduplicated = new LinkedHashMap<>();
 		for (PillIdentifyItemResponse item : rawItems) {
 			if (item == null || isBlank(item.itemSeq()) || isBlank(item.itemName())) {
@@ -88,6 +96,7 @@ public class PillIdentificationBatchRepository {
 		Timestamp timestamp = Timestamp.from(effectiveSyncedAt.toInstant());
 		String sql = isPostgreSql() ? POSTGRES_UPSERT_SQL : H2_MERGE_SQL;
 
+		// 식약처 비정형 장문 값으로 인해 전체 페이지 배치가 롤백되지 않도록 컬럼 최대 길이에 맞춰 절단한다.
 		jdbcTemplate.batchUpdate(sql, new BatchPreparedStatementSetter() {
 			@Override
 			public void setValues(PreparedStatement ps, int index) throws SQLException {
@@ -116,6 +125,10 @@ public class PillIdentificationBatchRepository {
 		return batch.size();
 	}
 
+	/**
+	 * JDBC 메타데이터로 PostgreSQL 여부를 최초 1회 판별해 캐싱한다.
+	 * 메타데이터 조회에 실패하면 테스트 호환성을 우선해 H2 {@code MERGE INTO} 구문으로 폴백한다.
+	 */
 	private boolean isPostgreSql() {
 		Boolean cached = this.postgresDialect;
 		if (cached != null) {

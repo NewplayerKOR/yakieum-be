@@ -72,10 +72,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Phase 10(TASK-P10-DEV-01~03) 통합 테스트:
- * 1) PRN 필요시 복용 안전 가드(409/force=true), 비-PRN 차단(400), 수량 차감/복원, RBAC, 대리 복약 알림
- * 2) 약물 리필, 소진 D-Day 예측, 09:00 KST LOW_STOCK_ALERT 중복 방지 및 receiveLowStockAlert 토글 필터링
- * 3) 복약 이상반응·증상 메모 CRUD·필터·소속 검증·RBAC 및 회원탈퇴 Phase 10 FK 연쇄 정리
+ * Phase 10(TASK-P10-DEV-01~03) PRN·리필·이상반응 도메인 통합 테스트이다.
+ *
+ * <p>아래 3가지 핵심 도메인 흐름을 End-to-End로 검증한다.
+ * 1) PRN 필요시 복용의 비-PRN 차단(400), 안전 가드(409/{@code force=true}), 수량 차감·복원, RBAC 및 대리 복약 알림이 동작한다.
+ * 2) 약물 리필, 소진 D-Day 예측, 09:00 KST {@code LOW_STOCK_ALERT} 중복 방지 및 {@code receiveLowStockAlert} 수신 토글 필터링이 동작한다.
+ * 3) 복약 이상반응·증상 메모 CRUD·필터·소속 검증·RBAC 및 회원탈퇴 시 Phase 10 3개 테이블의 FK 연쇄 정리가 동작한다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -159,6 +161,10 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.thenReturn(false);
 	}
 
+	/**
+	 * PRN 필요시 복용 기록의 전체 생명주기(비-PRN 차단, 보호자 대리 복약 알림, 최소 복용 간격·1일 최대 횟수
+	 * 안전 가드 및 force=true 우회, VIEWER RBAC 차단, 삭제 시 잔여 수량 복원)를 검증한다.
+	 */
 	@Test
 	@DisplayName("PRN 필요시 복용: 비-PRN 차단(400), 안전 가드(409/force=true), 수량 차감·복원, RBAC 및 대리 알림이 정상 동작한다")
 	void prnLifecycleSafetyGuardRbacAndCaregiverAlert() throws Exception {
@@ -173,7 +179,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 		String caregiverToken = bearerToken(caregiver);
 		String viewerToken = bearerToken(viewer);
 
-		// 정기 약물(prn=false) & PRN 약물(prn=true, minIntervalHours=4, maxDailyDoses=2) 등록
+		// 정기 약물(prn=false)과 최소 간격 4시간·일 최대 2회 제한을 둔 PRN 약물을 각각 등록한다.
 		MvcResult regularRes = mockMvc.perform(post("/api/v1/profiles/{profileId}/medications", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -214,7 +220,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andReturn();
 		long prnMedId = extractLong(prnMedRes, "medicationId");
 
-		// 1) 비-PRN 약물 차단 (400 MEDICATION_NOT_PRN)
+		// 1. 비-PRN 약물에 대한 PRN 복용 기록 요청은 400(MEDICATION_NOT_PRN)으로 차단한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/intake-logs/prn", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -227,7 +233,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("MEDICATION_NOT_PRN"));
 
-		// 2) 첫 번째 PRN 복용 (보호자 대리 기록 -> 소유자에게 CAREGIVER_TAKEN_ALERT 적재)
+		// 2. 보호자가 첫 번째 PRN 복용을 대리 기록하면 잔여 수량이 차감되고 소유자에게 CAREGIVER_TAKEN_ALERT가 적재된다.
 		MvcResult firstLogRes = mockMvc.perform(post("/api/v1/profiles/{profileId}/intake-logs/prn", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, caregiverToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -251,7 +257,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.toList();
 		assertThat(ownerAlerts).hasSize(1);
 
-		// 3) 2시간 뒤 재복용(force=false) -> 409 PRN_SAFETY_GUARD_TRIGGERED
+		// 3. 최소 간격(4시간) 이내인 2시간 뒤 재복용은 force=false일 때 409(PRN_SAFETY_GUARD_TRIGGERED)로 차단한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/intake-logs/prn", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -265,7 +271,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("PRN_SAFETY_GUARD_TRIGGERED"));
 
-		// 4) 2시간 뒤 재복용(force=true) -> 201 Created, safetyOverride=true, remainingQuantity=8.0
+		// 4. 동일 시점이라도 force=true로 강제 기록하면 201로 저장되며 safetyOverride=true와 수량 차감이 반영된다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/intake-logs/prn", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -280,7 +286,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andExpect(jsonPath("$.data.safetyOverride").value(true))
 				.andExpect(jsonPath("$.data.remainingQuantity").value(8.0));
 
-		// 5) 5시간 뒤 3회차 복용(force=false, maxDailyDoses=2 초과) -> 409 PRN_SAFETY_GUARD_TRIGGERED
+		// 5. 최소 간격을 넘겼더라도 일 최대 횟수(2회)를 초과한 3회차 복용은 force=false일 때 409로 차단한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/intake-logs/prn", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -294,7 +300,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("PRN_SAFETY_GUARD_TRIGGERED"));
 
-		// 6) VIEWER RBAC 검증 (조회 200, 쓰기/삭제 403)
+		// 6. VIEWER 권한은 PRN 목록 조회만 허용하고 복용 기록 생성은 403(PROFILE_ACCESS_DENIED)으로 차단한다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs/prn", profile.getId())
 						.param("startDate", "2026-11-19")
 						.param("endDate", "2026-11-19")
@@ -313,7 +319,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("PROFILE_ACCESS_DENIED"));
 
-		// 7) PRN 기록 삭제 시 잔여 수량 복원 (8.00 -> 9.00)
+		// 7. 기존 PRN 복용 기록을 삭제하면 차감했던 잔여 수량이 8.00에서 9.00으로 복원된다.
 		mockMvc.perform(delete("/api/v1/profiles/{profileId}/intake-logs/prn/{prnLogId}",
 						profile.getId(), firstLogId)
 						.header(HttpHeaders.AUTHORIZATION, ownerToken))
@@ -323,6 +329,10 @@ class Phase10PrnRefillSymptomIntegrationTest {
 		assertThat(reloaded.getRemainingQuantity()).isEqualByComparingTo("9.00");
 	}
 
+	/**
+	 * 활성 스케줄 기반 소진 D-Day 예측 전파, 09:00 KST 소진 임박 알림(LOW_STOCK_ALERT)의 수신 토글 필터링과
+	 * 동일 일자 중복 방지, 그리고 약물 리필 시 재고 가산 및 알림 일자 초기화를 검증한다.
+	 */
 	@Test
 	@DisplayName("약물 리필·소진 D-Day 예측 및 09:00 KST LOW_STOCK_ALERT 중복 방지·수신 토글 필터링이 정상 동작한다")
 	void refillDepletionEstimateAndLowStockAlertScheduler() throws Exception {
@@ -358,7 +368,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 
 		String ownerToken = bearerToken(owner);
 
-		// 1) MedicationResponse에 D-Day 예측 전파 확인
+		// 1. 약물 목록 조회 응답에 일일 예상 소모량과 잔여 소진 일수(D-Day)가 계산되어 반환된다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/medications", profile.getId())
 						.header(HttpHeaders.AUTHORIZATION, ownerToken))
 				.andExpect(status().isOk())
@@ -366,7 +376,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andExpect(jsonPath("$.data[0].daysRemaining").value(2))
 				.andExpect(jsonPath("$.data[0].estimatedDepletionDate").isNotEmpty());
 
-		// 2) 09:00 KST 소진 임박 배치 1차 실행 -> 소유자 + 보호자ON 수신, 보호자OFF 제외
+		// 2. 09:00 KST 소진 임박 배치 1차 실행 시 수신 동의한 소유자와 보호자ON에게만 발송하고 보호자OFF는 제외한다.
 		OffsetDateTime nineAmKst = OffsetDateTime.parse("2026-11-19T09:00:00+09:00");
 		int firstBatchCount = intakeNotificationBatchService.processLowStockAlerts(nineAmKst);
 		assertThat(firstBatchCount).isEqualTo(1);
@@ -378,11 +388,11 @@ class Phase10PrnRefillSymptomIntegrationTest {
 		assertThat(notifiedUserIds).containsExactlyInAnyOrder(owner.getId(), caregiverEnabled.getId());
 		assertThat(notifiedUserIds).doesNotContain(caregiverDisabled.getId());
 
-		// 3) 동일 일자 2차 실행 -> lastLowStockAlertDate 중복 방지(0건)
+		// 3. 같은 날짜에 배치를 다시 실행하면 lastLowStockAlertDate 중복 방지 가드로 0건 처리된다.
 		int secondBatchCount = intakeNotificationBatchService.processLowStockAlerts(nineAmKst.plusMinutes(5));
 		assertThat(secondBatchCount).isZero();
 
-		// 4) 약물 리필 등록 -> remainingQuantity 가산(2 -> 32), lastLowStockAlertDate 리셋
+		// 4. 약물 리필을 등록하면 잔여 수량과 총 수량이 가산되고 lastLowStockAlertDate가 초기화된다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/medications/{medicationId}/refill",
 						profile.getId(), regularMed.getId())
 						.header(HttpHeaders.AUTHORIZATION, ownerToken)
@@ -403,7 +413,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 		assertThat(refilledMed.getLastLowStockAlertDate()).isNull();
 		assertThat(refilledMed.getTotalQuantity()).isEqualByComparingTo("60.00");
 
-		// 5) 리필 이력 조회
+		// 5. 리필 이력 조회 API에서 방금 등록한 리필 내역과 메모가 정상 조회된다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/medications/{medicationId}/refills",
 						profile.getId(), regularMed.getId())
 						.header(HttpHeaders.AUTHORIZATION, ownerToken))
@@ -412,6 +422,11 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andExpect(jsonPath("$.data[0].memo").value("내과 정기 재처방 30일분"));
 	}
 
+	/**
+	 * 복약 이상반응·증상 메모의 타 프로필 약물 소속 검증, CRUD·필터 조회·VIEWER 쓰기 차단을 확인하고,
+	 * Phase 10 3개 테이블 데이터를 보유한 회원 탈퇴 시 본인 소유 데이터 연쇄 삭제와 타인 프로필 대리 기록의
+	 * 작성자 FK NULL 해제 보존을 검증한다.
+	 */
 	@Test
 	@DisplayName("이상반응·증상 메모 CRUD·필터·소속 검증 및 Phase 10 3개 테이블 보유 회원탈퇴 FK 연쇄 정리가 정상 동작한다")
 	void symptomCrudAndWithdrawalPhase10FkCascadeCleanup() throws Exception {
@@ -466,7 +481,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 		String tokenA = bearerToken(userA);
 		String viewerToken = bearerToken(viewer);
 
-		// 1) 타 프로필 medicationId로 증상 등록 차단 (404 MEDICATION_NOT_FOUND)
+		// 1. 다른 프로필 소속 약물 ID로 증상 메모를 등록하려 하면 404(MEDICATION_NOT_FOUND)로 차단한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/symptoms", profileA.getId())
 						.header(HttpHeaders.AUTHORIZATION, tokenA)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -480,7 +495,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("MEDICATION_NOT_FOUND"));
 
-		// 2) 이상반응 등록 -> 조회(필터/페이징) -> 수정 -> VIEWER 쓰기 차단
+		// 2. 증상 메모를 등록·필터 조회·수정한 뒤 VIEWER 권한의 삭제 요청이 403으로 거부되는지 확인한다.
 		MvcResult createdSymptom = mockMvc.perform(post("/api/v1/profiles/{profileId}/symptoms", profileA.getId())
 						.header(HttpHeaders.AUTHORIZATION, tokenA)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -529,7 +544,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("PROFILE_ACCESS_DENIED"));
 
-		// 3) 회원 A 소유 프로필 + 회원 B 공유 프로필 양쪽에 Phase 10 3개 테이블 데이터 적재
+		// 3. 회원 A 소유 프로필과 회원 B 공유 프로필 양쪽에 Phase 10 3개 테이블(PRN·리필·증상) 데이터를 적재한다.
 		prnIntakeLogRepository.save(PrnIntakeLog.builder()
 				.profile(profileA)
 				.medication(medA)
@@ -573,7 +588,7 @@ class Phase10PrnRefillSymptomIntegrationTest {
 				.memo("보호자 대리 기록")
 				.build());
 
-		// 4) 회원 A 탈퇴 실행 -> 본인 소유 Phase 10 데이터 삭제 + 회원 B 프로필 이력 보존(FK NULL 해제)
+		// 4. 회원 A 탈퇴 시 본인 소유 데이터는 연쇄 삭제되고, 회원 B 프로필에 남긴 대리 기록은 작성자 FK만 NULL로 해제되어 보존된다.
 		mockMvc.perform(delete("/api/v1/users/me")
 						.header(HttpHeaders.AUTHORIZATION, tokenA)
 						.contentType(MediaType.APPLICATION_JSON)

@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 복약 이상반응·증상 메모 CRUD 엔드포인트 컨트롤러 (API_SPEC.md 12.6~12.9절).
+ * 복약 이상반응·증상 메모 CRUD 엔드포인트를 제공하는 컨트롤러이다 (API_SPEC.md 12.6~12.9절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/symptoms")
@@ -35,7 +35,7 @@ public class SymptomLogController {
 	private final SymptomLogService symptomLogService;
 
 	/**
-	 * 복약 이상반응·증상 메모 등록 (POST /api/v1/profiles/{profileId}/symptoms).
+	 * EDITOR 이상 권한으로 복약 이상반응·증상 메모를 등록하고 201 Created로 응답한다 (POST /api/v1/profiles/{profileId}/symptoms).
 	 */
 	@PostMapping
 	public ResponseEntity<ApiResponse<SymptomLogResponse>> createSymptomLog(
@@ -53,7 +53,7 @@ public class SymptomLogController {
 	}
 
 	/**
-	 * 복약 이상반응·증상 메모 목록 조회 (GET /api/v1/profiles/{profileId}/symptoms).
+	 * VIEWER 이상 권한으로 기간·약물 필터를 적용해 증상 메모 목록을 최신순 페이징 조회한다 (GET /api/v1/profiles/{profileId}/symptoms).
 	 */
 	@GetMapping
 	public ResponseEntity<ApiResponse<PageResponse<SymptomLogResponse>>> getSymptomLogs(
@@ -80,7 +80,7 @@ public class SymptomLogController {
 	}
 
 	/**
-	 * 복약 이상반응·증상 메모 부분 수정 (PATCH /api/v1/profiles/{profileId}/symptoms/{symptomLogId}).
+	 * EDITOR 이상 권한으로 기존 증상 메모의 전달된 필드만 부분 수정한다 (PATCH /api/v1/profiles/{profileId}/symptoms/{symptomLogId}).
 	 */
 	@PatchMapping("/{symptomLogId}")
 	public ResponseEntity<ApiResponse<SymptomLogResponse>> updateSymptomLog(
@@ -99,7 +99,7 @@ public class SymptomLogController {
 	}
 
 	/**
-	 * 복약 이상반응·증상 메모 삭제 (DELETE /api/v1/profiles/{profileId}/symptoms/{symptomLogId}).
+	 * EDITOR 이상 권한으로 증상 메모를 삭제한다 (DELETE /api/v1/profiles/{profileId}/symptoms/{symptomLogId}).
 	 */
 	@DeleteMapping("/{symptomLogId}")
 	public ResponseEntity<ApiResponse<Void>> deleteSymptomLog(

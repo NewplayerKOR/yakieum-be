@@ -1,21 +1,28 @@
+# 약이음 백엔드(yakieum-back)의 공통 및 프로파일별(local, prod, test) 런타임 설정을 정의한다.
+# 기본 문서는 로컬 개발(local) 기준값을 선언하고, 하단 멀티 도큐먼트로 운영(prod)과 테스트(test) 오버라이드를 분리한다.
 spring:
   application:
     name: yakieum-back
+  # 로컬 .env와 컨테이너 마운트 시크릿 파일을 선택적으로 읽어 민감 정보를 저장소 외부로 분리한다.
   config:
     import:
       - optional:file:.env[.properties]
       - optional:file:/secrets/.env[.properties]
   profiles:
     default: local
+  # Java 25 Virtual Threads를 활성화해 외부 OpenAPI와 Web Push 같은 블로킹 I/O 구간의 동시 처리량을 확보한다.
   threads:
     virtual:
       enabled: true
+  # Graceful Shutdown 시 진행 중인 HTTP 요청과 비동기 작업이 안전하게 완료되도록 20초 유예 시간을 둔다.
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  # 처방전 OCR 및 프로필 이미지 업로드 한도를 제한해 대용량 멀티파트 요청으로 인한 메모리 고갈을 예방한다.
   servlet:
     multipart:
       max-file-size: 12MB
       max-request-size: 15MB
+  # 서버리스 DB(Neon) 동시 연결 한도를 넘지 않도록 HikariCP 풀 상한을 5로 제한하고 수명을 짧게 유지한다.
   datasource:
     url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:yakieum}}
     driver-class-name: org.postgresql.Driver
@@ -26,12 +33,14 @@ spring:
       minimum-idle: ${DB_POOL_MIN_IDLE:1}
       idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:180000}
       max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:300000}
+  # 운영 스키마 변경을 Flyway 버전 스크립트로 일원화하고 기동 시 마이그레이션 무결성을 검증한다.
   flyway:
     enabled: ${FLYWAY_ENABLED:true}
     baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:true}
     baseline-version: 1
     locations: classpath:db/migration
     validate-on-migrate: true
+  # open-in-view를 비활성화해 뷰 렌더링 구간까지 DB 커넥션을 점유하지 않도록 차단하고, 배치 조회·쓰기 효율과 서울 타임존을 고정한다.
   jpa:
     open-in-view: false
     hibernate:
@@ -45,6 +54,7 @@ spring:
         jdbc:
           time_zone: Asia/Seoul
           batch_size: 50
+  # Redis 장애 시 요청 지연을 최소화하고 Fail-Open 경로로 빠르게 전환하도록 짧은 연결·응답 타임아웃을 강제한다.
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -54,6 +64,7 @@ spring:
       timeout: 1000ms
       ssl:
         enabled: ${REDIS_SSL_ENABLED:false}
+  # 외부 SMTP 지연이 요청 스레드를 장시간 점유하지 않도록 5초 타임아웃과 STARTTLS 암호화를 강제한다.
   mail:
     host: ${SPRING_MAIL_HOST:}
     port: ${SPRING_MAIL_PORT:587}
@@ -71,11 +82,13 @@ spring:
             enable: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE:true}
             required: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED:true}
 
+# Cloud Run이 주입하는 PORT를 우선 바인딩하며, 프록시 경유 클라이언트 IP·프로토콜 복원과 Graceful Shutdown을 활성화한다.
 server:
   port: ${PORT:${SERVER_PORT:8080}}
   shutdown: graceful
   forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:framework}
 
+# Actuator 헬스 프로브와 Prometheus 메트릭을 노출하며, 외부 SMTP 장애가 컨테이너 재기동 루프를 유발하지 않도록 메일 헬스체크는 기본 비활성화한다.
 management:
   endpoints:
     web:
@@ -93,12 +106,14 @@ management:
     tags:
       application: ${spring.application.name}
 
+# HMAC-SHA256 서명 키(최소 32바이트)와 Access/Refresh 토큰 만료 및 Refresh 쿠키 Secure 속성을 정의한다.
 jwt:
   secret: ${JWT_SECRET:change_me_to_at_least_32_bytes_secret_key_for_hmac_sha256}
   access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:3600000}
   refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:1209600000}
   cookie-secure: ${JWT_COOKIE_SECURE:false}
 
+# 카카오·구글 OAuth2 인가 코드 교환 및 프로필 조회 엔드포인트를 정의한다.
 oauth2:
   kakao:
     client-id: ${KAKAO_CLIENT_ID:local-kakao-client-id}
@@ -113,6 +128,8 @@ oauth2:
     token-uri: https://oauth2.googleapis.com/token
     user-info-uri: https://www.googleapis.com/oauth2/v3/userinfo
 
+# 식약처 4종 OpenAPI(e약은요·허가정보·DUR 8종·낱알 식별) 연동 및 캐시·동기화 정책을 정의한다.
+# 외부 응답 지연이 서비스 전체로 전파되지 않도록 연결 2초·읽기 3.5초 타임아웃과 장기 캐시 TTL(168시간)을 기본 적용한다.
 mfds:
   easy-drug:
     base-url: ${MFDS_API_BASE_URL:https://apis.data.go.kr/1471000/DrbEasyDrugInfoService}
@@ -146,6 +163,7 @@ mfds:
     sync-concurrency: ${MFDS_PILL_ID_SYNC_CONCURRENCY:8}
     sync-read-timeout-ms: ${MFDS_PILL_ID_SYNC_READ_TIMEOUT_MS:10000}
 
+# VAPID 기반 서버리스 Web Push 발송 설정과 배치 종료 전 전송 완료 대기 상한을 정의한다.
 web-push:
   vapid:
     enabled: ${VAPID_ENABLED:false}
@@ -155,19 +173,24 @@ web-push:
     ttl-seconds: ${VAPID_TTL_SECONDS:3600}
     await-dispatch-timeout-ms: ${VAPID_AWAIT_DISPATCH_TIMEOUT_MS:8000}
 
+# 약이음 애플리케이션 전용 운영 정책(스케줄링, CORS, 보안, Rate Limit, 메일 인증, OCR, SWR, R2 스토리지)을 정의한다.
 yakieum:
+  # 내장 스케줄러 활성 여부, Cloud Scheduler 외부 트리거 인증 시크릿, 분 단위 조회 캐시(Redis) 사용 여부를 제어한다.
   scheduling:
     enabled: ${SCHEDULING_ENABLED:true}
     trigger-secret: ${SCHEDULER_TRIGGER_SECRET:}
     due-cache-enabled: ${SCHEDULER_DUE_CACHE_ENABLED:true}
+  # 쿠키 인증을 허용할 프론트엔드 Origin 목록과 프리플라이트 캐시 시간을 정의한다.
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
     max-age-seconds: ${CORS_MAX_AGE_SECONDS:3600}
+  # Redis 일시 장애 시 토큰 무효화 검사 Fail-Open 정책과 Actuator 메트릭 접근 허용 내부망 CIDR을 정의한다.
   security:
     token-revocation:
       fail-open: ${TOKEN_REVOCATION_FAIL_OPEN:true}
     actuator:
       allowed-cidrs: ${ACTUATOR_ALLOWED_CIDRS:127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+  # 무차별 대입·남용 방지를 위해 인증·검색·푸시 테스트·이미지 업로드·이메일 인증 엔드포인트별 요청 상한을 설정한다.
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     login-max-requests: ${RATE_LIMIT_LOGIN_MAX_REQUESTS:20}
@@ -186,12 +209,14 @@ yakieum:
     email-verification-request-window-seconds: ${RATE_LIMIT_EMAIL_VERIFICATION_REQUEST_WINDOW_SECONDS:60}
     email-verification-confirm-max-requests: ${RATE_LIMIT_EMAIL_VERIFICATION_CONFIRM_MAX_REQUESTS:10}
     email-verification-confirm-window-seconds: ${RATE_LIMIT_EMAIL_VERIFICATION_CONFIRM_WINDOW_SECONDS:60}
+  # 비밀번호 재설정 1회용 토큰(15분 TTL)과 발송 메일 속성을 정의한다.
   password-reset:
     mail-enabled: ${PASSWORD_RESET_MAIL_ENABLED:false}
     token-ttl-minutes: ${PASSWORD_RESET_TOKEN_TTL_MINUTES:15}
     reset-url-base: ${PASSWORD_RESET_URL_BASE:http://localhost:5173/reset-password}
     mail-from: ${PASSWORD_RESET_MAIL_FROM:no-reply@yakieum.com}
     mail-from-name: ${PASSWORD_RESET_MAIL_FROM_NAME:약이음}
+  # 회원가입 사전 6자리 OTP(5분 TTL), 검증 완료 토큰(15분 TTL), 재발송 쿨다운(60초), 오입력 5회·일일 10회 상한을 정의한다.
   email-verification:
     required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:false}
     mail-enabled: ${EMAIL_VERIFICATION_MAIL_ENABLED:${PASSWORD_RESET_MAIL_ENABLED:false}}
@@ -202,6 +227,7 @@ yakieum:
     daily-send-limit: ${SIGNUP_EMAIL_VERIFICATION_DAILY_LIMIT:10}
     mail-from: ${EMAIL_VERIFICATION_MAIL_FROM:${PASSWORD_RESET_MAIL_FROM:no-reply@yakieum.com}}
     mail-from-name: ${EMAIL_VERIFICATION_MAIL_FROM_NAME:${PASSWORD_RESET_MAIL_FROM_NAME:약이음}}
+  # 처방전·약봉투 Vision OCR 프로바이더 선택과 추론 지연에 맞춘 20초 읽기 타임아웃을 설정한다.
   ocr:
     provider: ${OCR_PROVIDER:}
     enabled: ${OCR_ENABLED:false}
@@ -214,10 +240,12 @@ yakieum:
     gemini-model: ${OCR_GEMINI_MODEL:gemini-2.5-flash}
     openai-base-url: ${OCR_OPENAI_BASE_URL:https://api.openai.com/v1}
     openai-model: ${OCR_OPENAI_MODEL:gpt-4o-mini}
+  # 만료 의약품 캐시 백그라운드 갱신(SWR)의 동시 실행 상한과 종료 시 유예 대기 시간을 제한한다.
   drug:
     swr:
       max-concurrency: ${DRUG_SWR_MAX_CONCURRENCY:8}
       shutdown-await-seconds: ${DRUG_SWR_SHUTDOWN_AWAIT_SECONDS:20}
+  # 프로필 이미지 업로드용 Cloudflare R2(S3 호환) 오브젝트 스토리지 연동 설정을 정의한다.
   storage:
     r2:
       enabled: ${STORAGE_R2_ENABLED:false}
@@ -231,14 +259,17 @@ yakieum:
       socket-timeout-ms: ${STORAGE_R2_SOCKET_TIMEOUT_MS:10000}
 
 ---
+# 운영(prod) 프로파일은 Cloud Run + Neon 서버리스 절전(Scale-to-Zero)과 보안 하드닝 Fail-Safe 기본값을 강제한다.
 spring:
   config:
     activate:
       on-profile: prod
+  # 유휴 DB 커넥션을 0으로 비우고 30초 내 반납해 트래픽이 없을 때 Neon 컴퓨트가 자동 절전되도록 보장한다.
   datasource:
     hikari:
       minimum-idle: ${DB_POOL_MIN_IDLE:0}
       idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:30000}
+  # 운영 DB 스키마 자동 변경을 금지(validate)해 Flyway로만 마이그레이션하도록 강제하고, SQL 포맷팅 로그 부하를 끈다.
   jpa:
     hibernate:
       ddl-auto: validate
@@ -246,19 +277,23 @@ spring:
       hibernate:
         format_sql: false
 
+# 외부 헬스 응답에 내부 컴포넌트 상세 정보가 노출되지 않도록 기본 차단한다.
 management:
   endpoint:
     health:
       show-details: ${ACTUATOR_HEALTH_SHOW_DETAILS:never}
 
+# 운영 환경에서는 Access Token 수명을 30분으로 단축하고 HTTPS 전용 Refresh 쿠키(Secure=true)를 강제한다.
 jwt:
   access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:1800000}
   cookie-secure: ${JWT_COOKIE_SECURE:true}
 
+# 컨테이너 콜드 스타트 지연을 방지하기 위해 기동 시 낱알 식별 대량 동기화를 기본 비활성화한다.
 mfds:
   pill-identification:
     sync-on-startup: ${MFDS_PILL_ID_SYNC_ON_STARTUP:false}
 
+# 내장 스케줄러의 주기적 DB 깨우기(Scale-to-Zero 방해)를 막고 외부 Cloud Scheduler 트리거로 일원화하며, 회원가입 이메일 선인증을 기본 강제한다.
 yakieum:
   scheduling:
     enabled: ${SCHEDULING_ENABLED:false}
@@ -266,15 +301,18 @@ yakieum:
     required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:true}
 
 ---
+# 테스트(test) 프로파일은 외부 PostgreSQL·Redis 컨테이너 없이 H2 PostgreSQL 호환 모드로 독립 실행되도록 오버라이드한다.
 spring:
   config:
     activate:
       on-profile: test
+  # H2 인메모리 DB에 PostgreSQL 호환 옵션과 소문자 식별자·NULL 정렬 규칙을 적용해 운영 DB와 동작 차이를 줄인다.
   datasource:
     url: jdbc:h2:mem:yakieum_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     driver-class-name: org.h2.Driver
     username: sa
     password:
+  # PostgreSQL 전용 확장(pg_trgm 등)이 포함된 Flyway 대신 Hibernate create-drop으로 테스트 스키마를 구성한다.
   flyway:
     enabled: false
   jpa:
@@ -290,11 +328,13 @@ spring:
           time_zone: Asia/Seoul
           batch_size: 50
 
+# 로컬·CI 환경에 Redis 컨테이너가 없어도 Actuator 헬스체크가 UP을 유지하도록 Redis 헬스 인디케이터를 끈다.
 management:
   health:
     redis:
       enabled: false
 
+# 테스트 실행 중 백그라운드 배치나 낱알 동기화가 비결정적 부수효과를 일으키지 않도록 비활성화한다.
 yakieum:
   scheduling:
     enabled: false

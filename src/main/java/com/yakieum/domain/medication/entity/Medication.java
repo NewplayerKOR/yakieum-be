@@ -24,7 +24,11 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 
 /**
- * 특정 프로필이 복용 중인 개별 의약품/영양제 및 잔여 수량 엔티티.
+ * 특정 프로필이 복용 중인 개별 의약품·영양제의 용법, 투여경로, PRN 안전 가드 및 잔여 수량을 관리하는 엔티티이다.
+ *
+ * <p>식약처 공공데이터 연동 약품은 {@code drugCache}를 참조하고, 수기 입력 약물·영양제는 {@code drugCache}를
+ * {@code null}로 유지한다. 기존 복용 기록({@code IntakeLog}) 이력을 보존하기 위해 물리 삭제 대신
+ * {@code active = false} 비활성화(Soft Delete)로 복용 중단을 표현한다.
  */
 @Getter
 @Entity
@@ -46,6 +50,7 @@ public class Medication extends BaseTimeEntity {
 	@JoinColumn(name = "profile_id", nullable = false)
 	private Profile profile;
 
+	// 수기 등록 약물·영양제는 null을 허용하며, 연결된 경우 DUR 안전 경고 평가 기준으로 활용한다.
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "drug_cache_id")
 	private DrugCache drugCache;
@@ -77,6 +82,7 @@ public class Medication extends BaseTimeEntity {
 	@Column(name = "instructions_memo", length = 500)
 	private String instructionsMemo;
 
+	// PRN(필요시 복용) 여부와 과다 복용 방지를 위한 최소 복용 간격(시간)·1일 최대 복용 횟수 가드 값이다.
 	@ColumnDefault("false")
 	@Column(name = "prn", nullable = false)
 	private boolean prn = false;
@@ -87,6 +93,7 @@ public class Medication extends BaseTimeEntity {
 	@Column(name = "max_daily_doses")
 	private Integer maxDailyDoses;
 
+	// 동일 일자 소진 임박 알림(LOW_STOCK_ALERT) 중복 발송을 막는 마지막 발송 일자이며, 리필 시 초기화된다.
 	@Column(name = "last_low_stock_alert_date")
 	private LocalDate lastLowStockAlertDate;
 
@@ -129,14 +136,17 @@ public class Medication extends BaseTimeEntity {
 	}
 
 	/**
-	 * 복용 완료(TAKEN) 체크 시 1회 복용량만큼 잔여 수량을 차감한다 (최소 0 유지).
+	 * 복용 완료(TAKEN) 체크 시 1회 기본 복용량({@code dosageAmount})만큼 잔여 수량을 차감한다.
 	 */
 	public void deductQuantity() {
 		deductQuantity(this.dosageAmount);
 	}
 
 	/**
-	 * 지정된 복용량만큼 잔여 수량을 차감한다 (최소 0.00 유지).
+	 * 지정된 복용량만큼 잔여 수량을 차감한다.
+	 *
+	 * <p>잔여 수량을 추적하지 않는 약물({@code remainingQuantity == null})이나 {@code amount == null}이면
+	 * 변경하지 않으며, 차감 결과가 음수가 되면 재고 하한인 {@code 0.00}으로 보정한다.
 	 */
 	public void deductQuantity(BigDecimal amount) {
 		if (this.remainingQuantity != null && amount != null) {
@@ -148,14 +158,14 @@ public class Medication extends BaseTimeEntity {
 	}
 
 	/**
-	 * 복용 완료 취소(롤백) 시 차감했던 1회 복용량만큼 잔여 수량을 복원한다.
+	 * 복용 완료 취소(롤백) 시 차감했던 1회 기본 복용량({@code dosageAmount})만큼 잔여 수량을 복원한다.
 	 */
 	public void restoreQuantity() {
 		restoreQuantity(this.dosageAmount);
 	}
 
 	/**
-	 * 지정된 복용량만큼 잔여 수량을 복원한다.
+	 * 지정된 복용량만큼 잔여 수량을 복원한다(잔여 수량이 미설정이면 변경하지 않는다).
 	 */
 	public void restoreQuantity(BigDecimal amount) {
 		if (this.remainingQuantity != null && amount != null) {
@@ -164,7 +174,7 @@ public class Medication extends BaseTimeEntity {
 	}
 
 	/**
-	 * PRN(필요시 복용) 설정 및 안전 가드 파라미터를 부분 수정한다.
+	 * PRN(필요시 복용) 설정 및 안전 가드 파라미터를 부분 수정한다({@code null} 필드는 기존 값을 유지한다).
 	 */
 	public void updatePrnSettings(Boolean prn, Integer minIntervalHours, Integer maxDailyDoses) {
 		if (prn != null) {
@@ -179,7 +189,14 @@ public class Medication extends BaseTimeEntity {
 	}
 
 	/**
-	 * 약물 재처방·리필 수량을 잔여 수량(및 선택적으로 보유 총량)에 가산하고 소진 임박 알림 발송 이력을 리셋한다.
+	 * 약물 재처방·리필 수량을 잔여 수량(및 선택적으로 보유 총량)에 가산하고 소진 임박 알림 발송 이력을 초기화한다.
+	 *
+	 * <p>기존 잔여 수량이나 보유 총량이 {@code null}이면 {@code 0}에서 시작해 가산한다.
+	 * {@code lastLowStockAlertDate}를 {@code null}로 초기화하여 다음 소진 주기에서 알림이 다시 발송될 수 있게 한다.
+	 *
+	 * @param addedQuantity 리필로 추가할 양수 수량
+	 * @param updateTotalQuantity {@code true}이면 {@code totalQuantity}에도 동일 수량을 함께 가산한다.
+	 * @return 가산 후 갱신된 잔여 수량
 	 */
 	public BigDecimal applyRefill(BigDecimal addedQuantity, boolean updateTotalQuantity) {
 		BigDecimal baseRemaining = this.remainingQuantity != null ? this.remainingQuantity : BigDecimal.ZERO;
@@ -193,14 +210,14 @@ public class Medication extends BaseTimeEntity {
 	}
 
 	/**
-	 * 소진 임박 알림(LOW_STOCK_ALERT) 발송 일자를 기록한다.
+	 * 소진 임박 알림(LOW_STOCK_ALERT) 발송 일자를 기록해 같은 날 중복 발송을 방지한다.
 	 */
 	public void markLowStockAlertSent(LocalDate alertDate) {
 		this.lastLowStockAlertDate = alertDate;
 	}
 
 	/**
-	 * 복용 약물 정보를 수정한다.
+	 * 복용 약물의 핵심 정보를 부분 수정한다({@code null} 필드는 기존 값을 유지한다).
 	 */
 	public void updateMedication(
 			String displayName,
@@ -235,7 +252,7 @@ public class Medication extends BaseTimeEntity {
 	}
 
 	/**
-	 * 복용 약물 그룹명을 부분 수정한다(null이면 유지, 빈/공백 문자열이면 그룹 지정을 해제한다).
+	 * 복용 약물 그룹명을 부분 수정한다({@code null}이면 기존 값을 유지하고, 빈·공백 문자열이면 그룹 지정을 해제한다).
 	 */
 	public void patchGroupName(String rawGroupName) {
 		if (rawGroupName == null) {
@@ -245,7 +262,7 @@ public class Medication extends BaseTimeEntity {
 	}
 
 	/**
-	 * 복용 약물 투여경로를 부분 수정한다(null이면 기존 값을 유지한다).
+	 * 복용 약물 투여경로를 부분 수정한다({@code null}이면 기존 값을 유지한다).
 	 */
 	public void updateAdministrationRoute(AdministrationRoute administrationRoute) {
 		if (administrationRoute != null) {
@@ -254,7 +271,7 @@ public class Medication extends BaseTimeEntity {
 	}
 
 	/**
-	 * 약물 복용을 중단(비활성화) 처리한다.
+	 * 복용 기록 보존을 위해 약물을 비활성화(Soft Delete) 상태로 전환한다.
 	 */
 	public void deactivate() {
 		this.active = false;

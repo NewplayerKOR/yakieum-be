@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * 처방전·약봉투 OCR 초안 개별 약품 항목 응답 DTO (API_SPEC.md 14.4절).
+ * 처방전·약봉투 OCR 초안의 개별 약품 항목(추출 용법·신뢰도 및 식약처 매칭 결과)을 담는 응답 DTO이다 (API_SPEC.md 14.4절).
  */
 public record PrescriptionOcrDraftItemResponse(
 		String rawMedicationName,

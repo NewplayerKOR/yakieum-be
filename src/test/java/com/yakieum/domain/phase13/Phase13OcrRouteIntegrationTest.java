@@ -79,7 +79,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Phase 13 OCR 특수문자 정규화·3단계 폴백 매칭, 외용제 투여경로·단위 확장 및 Web Push 문구 맥락화 통합 E2E 테스트.
+ * Phase 13(TASK-P13-DEV-01~02) OCR 폴백 매칭 및 외용제 투여경로 확장 통합 E2E 테스트이다.
+ *
+ * <p>처방전 OCR 약물명의 특수문자 정규화·3단계 폴백 매칭 및 DUR 자동 점검, 외용제 투여경로({@link AdministrationRoute})와
+ * 확장 단위({@code APPLY}/{@code GRAM})의 CRUD·하위 호환 기본값·5종 DTO 전파, 그리고 투여경로 조합별 Web Push 문구 맥락화를 검증한다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -224,6 +227,10 @@ class Phase13OcrRouteIntegrationTest {
 		editorToken = jwtTokenProvider.createAccessToken(editorUser.getId(), editorUser.getEmail());
 	}
 
+	/**
+	 * TASK-P13-DEV-01 시나리오로, 특수문자·함량이 섞인 OCR 추출 약물명("타이레놀정_500mg")이
+	 * 1단계 정규화 검색 미스 후 2단계 함량 제거 폴백 검색으로 식약처 캐시에 매칭되고 DUR 점검까지 연계되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("TASK-P13-DEV-01: 특수문자·함량 포함 OCR 약물명 3단계 폴백 매칭 및 DUR 자동 점검 E2E 검증")
 	void ocrSpecialCharFallbackAndDurCheckEndToEnd() throws Exception {
@@ -250,6 +257,7 @@ class Phase13OcrRouteIntegrationTest {
 				))
 		));
 
+		// 1단계 특수문자 치환 검색은 빈 결과를 반환하도록 설정하고, 2단계 함량 제거 핵심 약물명 검색에서 매칭되도록 폴백 경로를 재현한다.
 		PageResponse<DrugSearchItemResponse> emptyPage = new PageResponse<>(List.of(), 0, 1, 0, 0, false);
 		when(drugService.searchDrugs(eq("타이레놀정 500mg"), eq("ALL"), eq(false), eq(0), eq(1)))
 				.thenReturn(emptyPage);
@@ -269,10 +277,14 @@ class Phase13OcrRouteIntegrationTest {
 				.andExpect(jsonPath("$.data.durCheck.checkedCount").value(1));
 	}
 
+	/**
+	 * TASK-P13-DEV-02 시나리오로, 투여경로 생략 시 하위 호환 기본값 ORAL 적용, 외용제(TOPICAL) 및 확장 단위(APPLY/GRAM)
+	 * 등록·부분 수정 보존, 그리고 5종 응답 DTO 전파와 보호자 대리 PRN 알림의 "사용" 문구 적용을 검증한다.
+	 */
 	@Test
 	@DisplayName("TASK-P13-DEV-02: 외용제 투여경로·단위(APPLY/GRAM) CRUD, 하위 호환 ORAL 기본값 및 5종 DTO 전파 검증")
 	void topicalMedicationRouteCrudAndDtoPropagation() throws Exception {
-		// 1. 투여경로 미전달 등록 -> 하위 호환 기본값 ORAL
+		// 1. 투여경로를 생략해 등록하면 기존 클라이언트 하위 호환을 위해 기본값 ORAL이 적용된다.
 		String oralCreateBody = """
 				{
 				  "displayName": "비타민C",
@@ -287,7 +299,7 @@ class Phase13OcrRouteIntegrationTest {
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.data.administrationRoute").value("ORAL"));
 
-		// 2. 외용제(TOPICAL + APPLY) PRN 등록
+		// 2. 외용제 투여경로(TOPICAL)와 바르기 단위(APPLY)를 지정해 PRN 약물을 등록한다.
 		String topicalCreateBody = """
 				{
 				  "displayName": "후시딘연고",
@@ -310,7 +322,7 @@ class Phase13OcrRouteIntegrationTest {
 				.andReturn().getResponse().getContentAsString();
 		long topicalMedId = jsonMapper.readTree(createdJson).path("data").path("medicationId").asLong();
 
-		// 3. PATCH 시 administrationRoute 생략 -> 기존 TOPICAL 유지 + dosageUnit GRAM 변경
+		// 3. PATCH 수정 시 administrationRoute를 생략하면 기존 TOPICAL 값을 보존하고 dosageUnit만 GRAM으로 변경한다.
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}/medications/{medicationId}",
 						ownerProfile.getId(), topicalMedId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
@@ -320,7 +332,7 @@ class Phase13OcrRouteIntegrationTest {
 				.andExpect(jsonPath("$.data.dosageUnit").value("GRAM"))
 				.andExpect(jsonPath("$.data.administrationRoute").value("TOPICAL"));
 
-		// 4. 스케줄 등록 -> IntakeScheduleResponse.administrationRoute 전파
+		// 4. 스케줄 등록 응답(IntakeScheduleResponse)에 약물의 administrationRoute가 전파된다.
 		String scheduleBody = String.format("""
 				{
 				  "medicationId": %d,
@@ -340,14 +352,14 @@ class Phase13OcrRouteIntegrationTest {
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.data.administrationRoute").value("TOPICAL"));
 
-		// 5. 일간 체크리스트 -> IntakeLogItemResponse.administrationRoute 전파
+		// 5. 일간 복약 체크리스트 응답(IntakeLogItemResponse)에 administrationRoute가 전파된다.
 		mockMvc.perform(get("/api/v1/profiles/{profileId}/intake-logs", ownerProfile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.param("date", LocalDate.now(KST).toString()))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.logs[0].administrationRoute").value("TOPICAL"));
 
-		// 6. PRN 기록 -> PrnIntakeLogResponse.administrationRoute 전파 + 대리 기록 Web Push "사용" 문구 검증
+		// 6. 보호자 대리 PRN 기록 응답(PrnIntakeLogResponse)에 TOPICAL이 전파되고 Web Push 본문에 "필요시 사용(PRN)" 문구가 적용된다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/intake-logs/prn", ownerProfile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + editorToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -358,7 +370,7 @@ class Phase13OcrRouteIntegrationTest {
 		assertThat(capturedPushPayloads)
 				.anySatisfy(payload -> assertThat(payload.body()).contains("필요시 사용(PRN)"));
 
-		// 7. 진료 요약 리포트 -> MedicalSummaryReportResponse.ActiveMedicationItem.administrationRoute 전파
+		// 7. 진료 요약 리포트의 활성 약물 항목(ActiveMedicationItem)에도 TOPICAL 투여경로가 전파된다.
 		String reportJson = mockMvc.perform(get("/api/v1/profiles/{profileId}/reports/medical-summary",
 						ownerProfile.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
@@ -376,13 +388,17 @@ class Phase13OcrRouteIntegrationTest {
 		assertThat(foundTopical).isTrue();
 	}
 
+	/**
+	 * TASK-P13-DEV-02 시나리오로, 정시 알림 묶음 발송 시 전원 비경구 약물 그룹에는 "사용 시간입니다."를,
+	 * 경구와 비경구 약물이 섞인 혼재 그룹에는 기존 "복용 시간입니다." 문구를 유지하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("TASK-P13-DEV-02: 비경구 단독·전원 비경구 그룹 Web Push '사용' 분기 및 경구·혼재 그룹 '복용' 유지 검증")
 	void webPushWordingContextualizesNonOralVsMixedGroups() {
 		OffsetDateTime now = OffsetDateTime.now(KST).withSecond(0).withNano(0);
 		LocalDate today = now.toLocalDate();
 
-		// 1. 전원 비경구 그룹 (TOPICAL + OPHTHALMIC) -> "사용"
+		// 1. 전원 비경구 약물(TOPICAL + OPHTHALMIC)로 묶인 그룹은 알림 문구가 "사용 시간입니다."로 분기된다.
 		Medication ointment = medicationRepository.save(Medication.builder()
 				.profile(ownerProfile)
 				.displayName("마데카솔연고")
@@ -400,7 +416,7 @@ class Phase13OcrRouteIntegrationTest {
 				.administrationRoute(AdministrationRoute.OPHTHALMIC)
 				.build());
 
-		// 2. 경구 + 비경구 혼재 그룹 (ORAL + TOPICAL) -> "복용" 유지
+		// 2. 경구와 비경구 약물이 함께 묶인 혼재 그룹(ORAL + TOPICAL)은 기존 "복용 시간입니다." 문구를 유지한다.
 		Medication oralMed = medicationRepository.save(Medication.builder()
 				.profile(ownerProfile)
 				.displayName("알레르기정")

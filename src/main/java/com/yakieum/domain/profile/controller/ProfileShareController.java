@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 보호자 간 프로필 공유(ProfileShare) 초대 코드 발급·수락 및 권한·알림 관리 컨트롤러 (API_SPEC.md 5.4~5.6절).
+ * 보호자 간 프로필 공유(ProfileShare) 초대 코드 발급·수락 및 권한·알림 관리를 처리하는 컨트롤러이다 (API_SPEC.md 5.4~5.6절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles")
@@ -35,7 +35,8 @@ public class ProfileShareController {
 	private final ProfileShareService profileShareService;
 
 	/**
-	 * 보호자 공유 초대 코드 발급 (POST /api/v1/profiles/{profileId}/shares/invite).
+	 * 보호자 공유 초대 코드를 발급하고 201 Created로 응답한다 (POST /api/v1/profiles/{profileId}/shares/invite).
+	 * 요청 본문을 생략하면 서비스 기본값(CAREGIVER_EDITOR, 미복용 알림 수신 활성, 유효 시간 24시간)을 적용한다.
 	 */
 	@PostMapping("/{profileId}/shares/invite")
 	public ResponseEntity<ApiResponse<ProfileShareInviteResponse>> createInvite(
@@ -53,7 +54,7 @@ public class ProfileShareController {
 	}
 
 	/**
-	 * 초대 코드로 프로필 공유 수락 (POST /api/v1/profiles/shares/accept).
+	 * 초대 코드를 검증해 프로필 공유를 수락한다 (POST /api/v1/profiles/shares/accept).
 	 */
 	@PostMapping("/shares/accept")
 	public ResponseEntity<ApiResponse<ProfileShareAcceptResponse>> acceptInvite(
@@ -68,7 +69,7 @@ public class ProfileShareController {
 	}
 
 	/**
-	 * 프로필 공유 보호자 목록 조회 (GET /api/v1/profiles/{profileId}/shares).
+	 * 프로필에 연결된 공유 보호자 및 유효 대기 초대 목록을 조회한다 (GET /api/v1/profiles/{profileId}/shares).
 	 */
 	@GetMapping("/{profileId}/shares")
 	public ResponseEntity<ApiResponse<List<ProfileShareResponse>>> getProfileShares(
@@ -83,7 +84,7 @@ public class ProfileShareController {
 	}
 
 	/**
-	 * 공유 권한(CAREGIVER_EDITOR/VIEWER) 및 알림 수신 여부 수정 (PATCH /api/v1/profiles/{profileId}/shares/{shareId}).
+	 * 공유 권한(CAREGIVER_EDITOR/VIEWER)과 미복용 알림 수신 여부를 수정한다 (PATCH /api/v1/profiles/{profileId}/shares/{shareId}).
 	 */
 	@PatchMapping("/{profileId}/shares/{shareId}")
 	public ResponseEntity<ApiResponse<ProfileShareResponse>> updateProfileShare(
@@ -102,7 +103,7 @@ public class ProfileShareController {
 	}
 
 	/**
-	 * 공유 권한 회수(소유자) 또는 공유 나가기(공유받은 보호자) (DELETE /api/v1/profiles/{profileId}/shares/{shareId}).
+	 * 소유자의 공유 권한 회수 또는 공유받은 보호자 본인의 공유 탈퇴를 처리한다 (DELETE /api/v1/profiles/{profileId}/shares/{shareId}).
 	 */
 	@DeleteMapping("/{profileId}/shares/{shareId}")
 	public ResponseEntity<ApiResponse<Void>> revokeOrLeaveShare(

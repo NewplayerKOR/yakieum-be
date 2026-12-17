@@ -5,8 +5,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 
 /**
- * 약이음(yakieum) 전체 도메인의 표준 에러 코드 카탈로그.
- * API_SPEC.md 1.3절에 정의된 39개 표준 에러 코드를 관리한다.
+ * 약이음(yakieum) 전체 도메인의 39개 표준 에러 코드 카탈로그를 정의한다.
+ * {@link BusinessException}, {@link GlobalExceptionHandler}, 보안 핸들러가 참조해
+ * HTTP 상태 코드, 기계 판독용 오류 코드, 사용자 노출 기본 메시지를 일관되게 매핑한다.
  */
 @Getter
 @RequiredArgsConstructor
@@ -97,7 +98,7 @@ public enum ErrorCode {
 			"외부 처방전 OCR 분석 서버 연동에 실패했습니다."
 	),
 
-	// 프로필/스토리지 (Profile Image & Cloudflare R2 Storage - Phase 18)
+	// 프로필/스토리지 (Profile Image & Cloudflare R2 Storage)
 	PROFILE_IMAGE_INVALID(
 			HttpStatus.BAD_REQUEST,
 			"PROFILE_IMAGE_INVALID",

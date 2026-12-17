@@ -9,7 +9,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * 프로필별 복용 약물 상세·목록 응답 DTO (API_SPEC.md 7.1~7.2절, 12절 Phase 10 하위 호환 확장).
+ * 프로필별 복용 약물 상세·목록 응답 DTO이다 (API_SPEC.md 7.1~7.2절, 12절).
  */
 public record MedicationResponse(
 		Long medicationId,
@@ -34,10 +34,12 @@ public record MedicationResponse(
 		List<DrugWarningResponse> warnings
 ) {
 
+	// 소진 임박 경고(lowStockWarning) 판정에 적용하는 1회 복용량 기준 배수(3회분 이하)이다.
 	private static final BigDecimal LOW_STOCK_MULTIPLIER = BigDecimal.valueOf(3);
 
 	/**
-	 * Phase 01~09 하위 호환용 생성자(PRN·소진 예측 필드 기본값 적용).
+	 * 투여경로·PRN·소진 예측 필드를 생략하는 기존 호출부 호환용 보조 생성자이다.
+	 * 투여경로는 {@link AdministrationRoute#ORAL}, {@code prn}은 {@code false}, 나머지 확장 필드는 {@code null}로 초기화한다.
 	 */
 	public MedicationResponse(
 			Long medicationId,
@@ -79,7 +81,8 @@ public record MedicationResponse(
 	}
 
 	/**
-	 * Phase 10~12 하위 호환용 생성자(투여경로 기본값 ORAL 적용).
+	 * 투여경로 필드를 생략하는 기존 호출부 호환용 보조 생성자이다.
+	 * {@code administrationRoute}를 기본값 {@link AdministrationRoute#ORAL}로 설정한다.
 	 */
 	public MedicationResponse(
 			Long medicationId,
@@ -126,10 +129,17 @@ public record MedicationResponse(
 		);
 	}
 
+	/**
+	 * 소진 예측치가 없는 경우(신규 약물 등록 직후 등) 약물 엔티티와 DUR 경고만으로 응답 DTO를 생성한다.
+	 */
 	public static MedicationResponse of(Medication medication, List<DrugWarningResponse> warnings) {
 		return of(medication, warnings, null, null, null);
 	}
 
+	/**
+	 * 약물 엔티티, DUR 경고 목록, 소진 예측치를 조합해 응답 DTO를 생성한다.
+	 * {@code administrationRoute}가 {@code null}이면 {@link AdministrationRoute#ORAL}로, {@code warnings}가 {@code null}이면 빈 목록으로 보정한다.
+	 */
 	public static MedicationResponse of(
 			Medication medication,
 			List<DrugWarningResponse> warnings,
@@ -164,7 +174,8 @@ public record MedicationResponse(
 	}
 
 	/**
-	 * 잔여 수량이 1회 복용량의 3회분 이하(remainingQuantity <= dosageAmount * 3)인지 판정한다.
+	 * 잔여 수량이 1회 복용량의 3회분 이하({@code remainingQuantity <= dosageAmount * 3})인지 판정한다.
+	 * 둘 중 하나라도 {@code null}이면 재고 미추적으로 간주해 {@code false}를 반환한다.
 	 */
 	public static boolean isLowStock(BigDecimal remainingQuantity, BigDecimal dosageAmount) {
 		if (remainingQuantity == null || dosageAmount == null) {

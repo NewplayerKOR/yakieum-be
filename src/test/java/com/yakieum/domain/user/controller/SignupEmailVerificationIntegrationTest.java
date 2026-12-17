@@ -56,8 +56,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * Phase 20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 통합 E2E 테스트 (required=true 전 시나리오).
+ * Phase 20 이메일 회원가입 사전 6자리 인증코드(OTP) 선인증 정책(required=true)의 전체 생애주기와
+ * SMTP 장애 보상 롤백 및 일일 발송 상한 시나리오를 검증하는 엔드투엔드 통합 테스트 클래스이다.
  */
+// 이메일 선인증을 강제하되, 일일 발송 상한(10회) 등 도메인 제한 정책을 독립 검증하기 위해 HTTP Rate Limit 필터는 비활성화한다.
 @SpringBootTest
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
@@ -98,6 +100,7 @@ class SignupEmailVerificationIntegrationTest {
 	@Autowired
 	private NotificationLogRepository notificationLogRepository;
 
+	// 외부 Redis·SMTP 서버 없이 OTP 해시, 쿨다운, 일일 카운터, 1회용 토큰 원자적 소비(getAndDelete)와 발송 실패를 재현한다.
 	@MockitoBean
 	private RefreshTokenRepository refreshTokenRepository;
 
@@ -197,12 +200,16 @@ class SignupEmailVerificationIntegrationTest {
 		}).when(signupVerificationMailSender).sendVerificationCodeMail(anyString(), anyString(), anyLong());
 	}
 
+	/**
+	 * 미인증 차단, 입력 형식 검증, 대소문자 정규화, 60초 쿨다운, 5회 오입력 폐기, 타 이메일 토큰 위조 차단,
+	 * 정상 가입 후 1회용 토큰 재사용 차단, 기가입 409 거절까지 사전 이메일 인증 전체 보안 흐름을 검증한다.
+	 */
 	@Test
 	@DisplayName("required=true 전체 E2E: 미인증 차단 -> 발송/쿨다운 -> 5회 오입력 폐기 -> 재발송/확인 -> 타 이메일 위조 차단 -> 정상 가입 -> 재사용 차단 -> 기가입 409")
 	void fullPreSignupEmailVerificationLifecycle() throws Exception {
 		String email = "otp-user@yakieum.com";
 
-		// 1. 미인증 가입 차단 (토큰 누락 및 무효 토큰 모두 400 AUTH_EMAIL_VERIFICATION_INVALID)
+		// 1단계: 인증 토큰이 없는 가입 요청을 400 AUTH_EMAIL_VERIFICATION_INVALID로 차단한다.
 		mockMvc.perform(post("/api/v1/auth/signup")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -216,7 +223,7 @@ class SignupEmailVerificationIntegrationTest {
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID.getCode()));
 		assertThat(userRepository.count()).isZero();
 
-		// 2. 잘못된 입력 형식 검증 (@Valid -> 400 COMMON_INVALID_INPUT)
+		// 2단계: 잘못된 이메일 및 6자리 숫자가 아닌 인증코드 요청을 @Valid로 400 차단한다.
 		mockMvc.perform(post("/api/v1/auth/signup/email-verification/request")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"email\":\"not-an-email\"}"))
@@ -229,7 +236,7 @@ class SignupEmailVerificationIntegrationTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value(ErrorCode.COMMON_INVALID_INPUT.getCode()));
 
-		// 3. 인증코드 1차 발송 (200 OK, 대소문자 정규화 검증)
+		// 3단계: 대소문자가 섞인 이메일을 소문자로 정규화해 6자리 인증코드를 발송한다.
 		mockMvc.perform(post("/api/v1/auth/signup/email-verification/request")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"email\":\"OTP-User@Yakieum.com\"}"))
@@ -242,14 +249,14 @@ class SignupEmailVerificationIntegrationTest {
 		String firstCode = lastSentCode.get();
 		assertThat(firstCode).matches("^[0-9]{6}$");
 
-		// 4. 60초 쿨다운 내 재발송 차단 (429 AUTH_EMAIL_VERIFICATION_COOLDOWN)
+		// 4단계: 60초 재발송 쿨다운 내 중복 발송 요청을 429 AUTH_EMAIL_VERIFICATION_COOLDOWN으로 차단한다.
 		mockMvc.perform(post("/api/v1/auth/signup/email-verification/request")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"email\":\"%s\"}".formatted(email)))
 				.andExpect(status().isTooManyRequests())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_EMAIL_VERIFICATION_COOLDOWN.getCode()));
 
-		// 5. 오입력 1~4회 -> 400 AUTH_EMAIL_VERIFICATION_INVALID, 5회째 -> 400 AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED
+		// 5단계: 1~4회 오입력은 INVALID, 5회째 오입력은 ATTEMPTS_EXCEEDED를 반환하고 코드를 즉시 폐기한다.
 		String wrongCode = "000000".equals(firstCode) ? "999999" : "000000";
 		for (int attempt = 1; attempt <= 4; attempt++) {
 			mockMvc.perform(post("/api/v1/auth/signup/email-verification/confirm")
@@ -265,14 +272,14 @@ class SignupEmailVerificationIntegrationTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED.getCode()));
 
-		// 폐기된 코드에 정답을 입력해도 거부됨 (400 AUTH_EMAIL_VERIFICATION_INVALID)
+		// 시도 횟수 초과로 이미 폐기된 코드는 정답을 입력해도 400으로 거부한다.
 		mockMvc.perform(post("/api/v1/auth/signup/email-verification/confirm")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"email\":\"%s\",\"code\":\"%s\"}".formatted(email, firstCode)))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID.getCode()));
 
-		// 6. 쿨다운 만료 시뮬레이션 후 재발송 -> 인증 확인 -> 1회용 verificationToken 발급
+		// 6단계: 쿨다운 만료 후 재발송한 새 코드를 검증해 1회용 verificationToken을 발급받는다.
 		redisKvStore.remove(RedisSignupEmailVerificationRepository.buildCooldownKey(email));
 
 		mockMvc.perform(post("/api/v1/auth/signup/email-verification/request")
@@ -296,7 +303,7 @@ class SignupEmailVerificationIntegrationTest {
 				"$.data.verificationToken"
 		);
 
-		// 7. 타 이메일 토큰 위조 가입 차단 (400 AUTH_EMAIL_VERIFICATION_INVALID, DB 미생성)
+		// 7단계: 발급 대상과 다른 이메일로 토큰을 위조해 가입하려 하면 400 차단하고 회원을 생성하지 않는다.
 		mockMvc.perform(post("/api/v1/auth/signup")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -311,7 +318,7 @@ class SignupEmailVerificationIntegrationTest {
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID.getCode()));
 		assertThat(userRepository.count()).isZero();
 
-		// 8. 정상 회원가입 완료 (201 Created + refresh_token 쿠키)
+		// 8단계: 본인 이메일과 유효 토큰으로 정상 회원가입(201 Created)과 refresh_token 쿠키 발급을 검증한다.
 		mockMvc.perform(post("/api/v1/auth/signup")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -329,7 +336,7 @@ class SignupEmailVerificationIntegrationTest {
 				.andExpect(jsonPath("$.data.accessToken").isNotEmpty());
 		assertThat(userRepository.existsByEmail(email)).isTrue();
 
-		// 9. 동일 토큰 재사용 가입 차단 (400 AUTH_EMAIL_VERIFICATION_INVALID)
+		// 9단계: 이미 소비된 1회용 verificationToken을 재사용하면 400으로 차단한다.
 		mockMvc.perform(post("/api/v1/auth/signup")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
@@ -343,7 +350,7 @@ class SignupEmailVerificationIntegrationTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value(ErrorCode.AUTH_EMAIL_VERIFICATION_INVALID.getCode()));
 
-		// 10. 기가입 이메일 코드 발송 요청 시 409 USER_EMAIL_DUPLICATED 즉시 차단
+		// 10단계: 이미 가입된 이메일로 인증코드 발송을 요청하면 409 USER_EMAIL_DUPLICATED로 차단한다.
 		mockMvc.perform(post("/api/v1/auth/signup/email-verification/request")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"email\":\"%s\"}".formatted(email)))
@@ -351,6 +358,10 @@ class SignupEmailVerificationIntegrationTest {
 				.andExpect(jsonPath("$.code").value(ErrorCode.USER_EMAIL_DUPLICATED.getCode()));
 	}
 
+	/**
+	 * SMTP 발송 실패 시 선기록한 Redis 인증코드·쿨다운·일일 카운터를 보상 롤백해
+	 * 502 응답 직후에도 사용자가 쿨다운에 묶이지 않고 재발송할 수 있는지 검증한다.
+	 */
 	@Test
 	@DisplayName("SMTP 발송 장애 시 Redis 코드·쿨다운·일일 카운터를 즉시 롤백하고 502 AUTH_EMAIL_SEND_FAILED 반환 후 재시도가 가능하다")
 	void smtpFailureRollsBackStateAndAllowsRetry() throws Exception {
@@ -367,7 +378,7 @@ class SignupEmailVerificationIntegrationTest {
 		assertThat(redisHashStore).doesNotContainKey(RedisSignupEmailVerificationRepository.buildCodeKey(email));
 		assertThat(redisKvStore).doesNotContainKey(RedisSignupEmailVerificationRepository.buildCooldownKey(email));
 
-		// SMTP 복구 직후 쿨다운에 걸리지 않고 즉시 재발송 성공
+		// SMTP 복구 직후 쿨다운 키가 남아 있지 않아 즉시 재발송에 성공한다.
 		doAnswer(inv -> {
 			lastSentCode.set(inv.getArgument(1));
 			return null;
@@ -380,6 +391,10 @@ class SignupEmailVerificationIntegrationTest {
 				.andExpect(jsonPath("$.data.email").value(email));
 	}
 
+	/**
+	 * 쿨다운을 통과하더라도 동일 이메일의 일일 발송 상한(10회)을 초과하는 11회차 요청이
+	 * 429로 차단되어 메일 남용을 방지하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("동일 이메일 일일 10회 발송 상한 초과 시 11회차부터 429 AUTH_EMAIL_VERIFICATION_COOLDOWN으로 차단된다")
 	void dailySendLimitBlocksEleventhRequest() throws Exception {

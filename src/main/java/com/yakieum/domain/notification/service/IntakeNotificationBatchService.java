@@ -45,8 +45,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 자정 일일 복약 기록 선생성, 정시/Snooze 복약 알림 발송,
- * 유예 시간 경과 미복용(MISSED) 자동 전환 및 보호자 케어 알림 배치 서비스.
+ * 복약 알림 배치 전반을 처리하는 핵심 서비스이다.
+ *
+ * <p>자정 일일 {@link IntakeLog} 선생성, Smart Gate용 다음 도래 시각 산출,
+ * 15분 룩백 정시 및 Snooze 만료 복약 알림 발송, 유예 시간 경과 미복용({@code MISSED}) 자동 전환과
+ * 보호자 케어 알림, 소진 임박 저재고 알림({@code LOW_STOCK_ALERT})을 담당한다.
+ * 알림을 발행하는 배치 메서드에는 {@link AwaitWebPushDispatch}를 적용해 트랜잭션 커넥션 반납 후
+ * Cloud Run 응답 반환 전에 비동기 Web Push 완료를 대기하도록 보장한다.
  */
 @Slf4j
 @Service
@@ -54,8 +59,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class IntakeNotificationBatchService {
 
 	private static final ZoneId DEFAULT_ZONE_ID = ZoneId.of("Asia/Seoul");
+	// Cloud Run 콜드 스타트나 1분 tick 지연을 흡수하면서도 오래된 과거 알림 오발송을 막기 위한 정시 알림 룩백 구간(15분)이다.
 	private static final int ON_TIME_LOOKBACK_MINUTES = 15;
+	// 예상 소진 잔여 일수가 3일 이하일 때 저재고 경고 알림을 발송하는 기준 임계치이다.
 	private static final int LOW_STOCK_DAYS_THRESHOLD = 3;
+	// 묶음 알림의 대표 로그 ID와 페이로드 배열 순서를 항상 결정적으로 고정하기 위한 정렬 기준이다.
 	private static final Comparator<IntakeLog> LOG_ID_ASC =
 			Comparator.comparing(IntakeLog::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
@@ -68,8 +76,14 @@ public class IntakeNotificationBatchService {
 	private final ApplicationEventPublisher applicationEventPublisher;
 
 	/**
-	 * 활성화된 모든 스케줄을 기준으로 당일 유효한 IntakeLog(PENDING)를 일괄 선생성한다.
-	 * 대상 일자 집합의 기존 (scheduleId, scheduledDate) 키를 단일 SELECT로 일괄 조회해 N+1 쿼리를 차단한다.
+	 * 활성화된 모든 스케줄을 기준으로 각 프로필 소유자의 타임존에 맞는 당일 {@link IntakeLog}({@code PENDING})를 일괄 선생성한다.
+	 *
+	 * <p>대상 일자 집합에 이미 존재하는 {@code (scheduleId, scheduledDate)} 복합 키를 단일 {@code SELECT}로
+	 * 일괄 조회해 스케줄 수만큼의 N+1 존재 검사를 차단하며, 신규 로그가 저장되면 {@code AFTER_COMMIT}으로
+	 * Smart Gate 캐시를 무효화한다.
+	 *
+	 * @param now 일일 선생성 기준 시각
+	 * @return 신규 생성된 {@link IntakeLog} 건수
 	 */
 	@Transactional
 	public int materializeDailyIntakeLogs(OffsetDateTime now) {
@@ -78,6 +92,7 @@ public class IntakeNotificationBatchService {
 			return 0;
 		}
 
+		// 1단계: 프로필 소유자 타임존 기준 오늘 날짜에 복용 예정인 활성 스케줄 후보와 대상 일자 집합을 수집한다.
 		List<ScheduleMaterializationCandidate> candidates = new ArrayList<>();
 		Set<LocalDate> targetDates = new LinkedHashSet<>();
 		for (IntakeSchedule schedule : activeSchedules) {
@@ -96,10 +111,12 @@ public class IntakeNotificationBatchService {
 			return 0;
 		}
 
+		// 2단계: 대상 일자 집합의 기존 (scheduleId, scheduledDate) 복합 키를 단일 SELECT로 일괄 조회해 N+1을 차단한다.
 		Set<ScheduleDateKey> existingKeys = new HashSet<>(
 				intakeLogRepository.findExistingScheduleDateKeysByScheduledDateIn(targetDates)
 		);
 
+		// 3단계: 미생성 스케줄만 PENDING 로그로 일괄 저장하고 Smart Gate 캐시 무효화 이벤트를 발행한다.
 		List<IntakeLog> newLogs = new ArrayList<>();
 		for (ScheduleMaterializationCandidate candidate : candidates) {
 			ScheduleDateKey key = new ScheduleDateKey(candidate.schedule().getId(), candidate.targetDate());
@@ -119,6 +136,7 @@ public class IntakeNotificationBatchService {
 					.scheduledDateTime(scheduledDateTime)
 					.status(IntakeStatus.PENDING)
 					.build());
+			// 동일 배치 내 중복 스케줄 유입 시에도 중복 INSERT가 발생하지 않도록 메모리 키 집합을 즉시 갱신한다.
 			existingKeys.add(key);
 		}
 
@@ -134,14 +152,19 @@ public class IntakeNotificationBatchService {
 
 	/**
 	 * Smart Gate 캐싱용 다음 스케줄러 도래 시각을 산출한다 (SRS.md 5.18절).
-	 * ① 다음 정시 알림 예정 시각(PENDING, reminderSent=false, alarmEnabled=true, active=true),
-	 * ② 다음 다시 알림 예정 시각(SNOOZED, snoozeReminderSent=false),
-	 * ③ 미완료(PENDING/SNOOZED) 로그의 다음 미복용 마감 시각(scheduledDateTime + missedThresholdMinutes),
-	 * ④ 다음 자정(Asia/Seoul) 중 가장 이른 시각을 반환한다.
+	 *
+	 * <p>1) 다음 정시 알림 예정 시각({@code PENDING}, {@code reminderSent=false}, {@code alarmEnabled=true}, {@code active=true}),
+	 * 2) 다음 다시 알림 예정 시각({@code SNOOZED}, {@code snoozeReminderSent=false}),
+	 * 3) 미완료({@code PENDING}/{@code SNOOZED}) 로그의 다음 미복용 마감 시각({@code scheduledDateTime + missedThresholdMinutes}),
+	 * 4) 다음 자정({@code Asia/Seoul}) 상한 시각 중 가장 이른 시각을 반환한다.
+	 *
+	 * @param now 산출 기준 시각({@code null}이면 {@code Asia/Seoul} 현재 시각을 사용한다)
+	 * @return Upstash Redis Smart Gate에 캐싱할 다음 도래 시각
 	 */
 	@Transactional(readOnly = true)
 	public OffsetDateTime computeNextDueTime(OffsetDateTime now) {
 		OffsetDateTime effectiveNow = now != null ? now : OffsetDateTime.now(DEFAULT_ZONE_ID);
+		// 알림 예정이 전혀 없더라도 다음 날 자정 경계에서는 반드시 DB 점검이 재개되도록 KST 다음 자정을 상한으로 둔다.
 		OffsetDateTime nextMidnightKst = effectiveNow.atZoneSameInstant(DEFAULT_ZONE_ID)
 				.toLocalDate()
 				.plusDays(1)
@@ -158,6 +181,7 @@ public class IntakeNotificationBatchService {
 		OffsetDateTime nextSnooze = intakeLogRepository.findEarliestSnoozeReminderTime();
 		earliest = earlierOf(earliest, nextSnooze);
 
+		// DB 방언별 날짜 가감 SQL 차이를 피하기 위해 경량 프로젝션만 읽어 Java에서 미복용 마감 시각을 계산한다.
 		List<PendingMissedDeadlineProjection> missedCandidates = intakeLogRepository
 				.findPendingMissedDeadlinesBefore(
 						List.of(IntakeStatus.PENDING, IntakeStatus.SNOOZED),
@@ -188,13 +212,20 @@ public class IntakeNotificationBatchService {
 	}
 
 	/**
-	 * 정시 복약 알림(PENDING) 및 다시 알림(SNOOZED) 도래 대상을 프로필·그룹 단위로 묶어 Web Push를 비동기 발송한다.
+	 * 15분 룩백 구간 내 도래한 정시 복약 알림({@code PENDING})과 Snooze 만료 다시 알림({@code SNOOZED})을
+	 * 프로필·그룹 단위로 묶어 발송 플래그를 갱신하고 {@link WebPushDispatchEvent}를 발행한다.
+	 *
+	 * <p>{@link AwaitWebPushDispatch}가 {@code @Transactional} 바깥에서 커넥션 반납 후 비동기 발송 완료를 대기한다.
+	 *
+	 * @param now 알림 도래 판정 기준 시각
+	 * @return 발송 이벤트를 발행한 알림(그룹·단건) 수
 	 */
 	@AwaitWebPushDispatch
 	@Transactional
 	public int processDueReminders(OffsetDateTime now) {
 		int sentCount = 0;
 
+		// 1단계: 15분 룩백 구간 내 미발송 정시 복약 알림(PENDING)을 프로필·예정 시각·그룹 단위로 묶어 발행한다.
 		List<IntakeLog> onTimeLogs = intakeLogRepository.findPendingDueForReminder(
 				now.minusMinutes(ON_TIME_LOOKBACK_MINUTES),
 				now
@@ -219,6 +250,7 @@ public class IntakeNotificationBatchService {
 			sentCount++;
 		}
 
+		// 2단계: Snooze 만료 시각이 도래한 다시 알림(SNOOZED)을 프로필·그룹 단위로 묶어 발행한다.
 		List<IntakeLog> snoozeLogs = intakeLogRepository.findSnoozedDueForReminder(now);
 		for (GroupedNotification group : partitionLogsByGroup(snoozeLogs, false)) {
 			group.logs().forEach(IntakeLog::markSnoozeReminderSent);
@@ -248,12 +280,17 @@ public class IntakeNotificationBatchService {
 	}
 
 	/**
-	 * 유예 시간(missedThresholdMinutes)이 경과한 PENDING/SNOOZED 로그를 MISSED로 전환하고
-	 * 수신 동의된 보호자(ProfileShare.receiveMissedAlert=true)에게 동시간대·그룹 단위 케어 알림을 발송한다.
+	 * 프로필별 유예 시간({@code missedThresholdMinutes})이 경과한 {@code PENDING}/{@code SNOOZED} 로그를
+	 * {@code MISSED}로 자동 전환하고, 수신 동의된 보호자({@code ProfileShare.receiveMissedAlert=true})에게
+	 * 동시간대·그룹 단위 케어 알림({@code CAREGIVER_MISSED_ALERT})을 발행한다.
+	 *
+	 * @param now 미복용 판정 기준 시각
+	 * @return {@code MISSED} 상태로 전환된 {@link IntakeLog} 건수
 	 */
 	@AwaitWebPushDispatch
 	@Transactional
 	public int processMissedIntakeLogs(OffsetDateTime now) {
+		// 1단계: 예정 시각이 지난 미완료 로그 중 프로필별 유예 시간이 경과한 항목만 선별해 MISSED로 전환한다.
 		List<IntakeLog> candidates = intakeLogRepository.findAllByStatusInAndScheduledDateTimeBefore(
 				List.of(IntakeStatus.PENDING, IntakeStatus.SNOOZED),
 				now
@@ -286,6 +323,7 @@ public class IntakeNotificationBatchService {
 						.thenComparing(LOG_ID_ASC)
 		);
 
+		// 2단계: 전환된 로그를 동시간대·그룹 단위로 묶고, 프로필별 보호자 목록을 로컬 캐싱해 중복 조회 없이 알림을 발행한다.
 		Map<Long, List<Long>> caregiverCache = new HashMap<>();
 		for (GroupedNotification group : partitionLogsByGroup(expiredLogs, true)) {
 			Profile profile = group.profile();
@@ -318,6 +356,12 @@ public class IntakeNotificationBatchService {
 		return missedCount;
 	}
 
+	/**
+	 * 알림 대상 로그 목록을 프로필·약물 그룹(선택적으로 예정 시각 포함) 단위로 묶어 결정적 순서로 분할한다.
+	 *
+	 * <p>미분류 약물({@code groupName == null})은 고유 시퀀스 키를 부여해 개별 단건 알림을 유지하며,
+	 * 그룹에 속한 약물은 {@code LOG_ID_ASC} 정렬 후 첫 번째 항목을 대표 로그로 선정한다.
+	 */
 	private List<GroupedNotification> partitionLogsByGroup(List<IntakeLog> logs, boolean groupByScheduledTime) {
 		if (logs == null || logs.isEmpty()) {
 			return List.of();
@@ -355,6 +399,7 @@ public class IntakeNotificationBatchService {
 		return result;
 	}
 
+	// 묶음 여부와 Snooze 차수를 반영한 브라우저 알림 중복 대체용 tag와 공통 페이로드를 조립한다.
 	private WebPushPayload buildNotificationPayload(
 			String type,
 			String title,
@@ -373,6 +418,7 @@ public class IntakeNotificationBatchService {
 		return new WebPushPayload(title, body, url, tag, data);
 	}
 
+	// 그룹 내 모든 약물이 점안·외용 등 비경구 제형일 때만 "사용"을 쓰고, 경구 약물이 하나라도 섞이면 "복용"을 사용한다.
 	private String resolveActionVerb(GroupedNotification group) {
 		boolean allNonOral = !group.logs().isEmpty() && group.logs().stream()
 				.allMatch(logItem -> logItem.getMedication() != null
@@ -411,8 +457,14 @@ public class IntakeNotificationBatchService {
 	}
 
 	/**
-	 * 매일 09:00 KST 소진 임박(daysRemaining <= 3 또는 lowStockWarning == true) 정기 약물을 탐지해
-	 * 소유자 및 ACCEPTED 보호자(receiveLowStockAlert == true)에게 LOW_STOCK_ALERT Web Push + 인앱 알림을 발송한다 (SRS.md 5.12.3절).
+	 * 매일 09:00 KST 소진 임박({@code daysRemaining <= 3} 또는 잔여 수량 부족) 정기 약물을 탐지해
+	 * 소유자 및 {@code ACCEPTED} 보호자에게 {@code LOW_STOCK_ALERT} 발송 이벤트를 발행한다 (SRS.md 5.12.3절).
+	 *
+	 * <p>약물별 {@code lastLowStockAlertDate}를 소유자 타임존 기준 당일과 비교해 동일 일자 중복 발송을 차단하며,
+	 * 사용자별 {@code receiveLowStockAlert} 토글 필터링은 후속 {@link WebPushNotificationService}가 수행한다.
+	 *
+	 * @param now 저재고 판정 기준 시각
+	 * @return 저재고 알림 발송 이벤트를 발행한 약물 건수
 	 */
 	@AwaitWebPushDispatch
 	@Transactional
@@ -423,6 +475,7 @@ public class IntakeNotificationBatchService {
 			return 0;
 		}
 
+		// 1단계: 후보 약물의 활성 스케줄과 프로필별 ACCEPTED 보호자를 IN 절로 일괄 조회해 루프 내 N+1을 방지한다.
 		List<Long> medicationIds = candidates.stream()
 				.map(Medication::getId)
 				.filter(id -> id != null)
@@ -451,6 +504,7 @@ public class IntakeNotificationBatchService {
 			}
 		}
 
+		// 2단계: 약물별 당일 중복 발송을 건너뛰고 예상 소진 잔여 일수(3일 이하) 또는 수량 기준으로 저재고를 판정한다.
 		int alertCount = 0;
 		for (Medication medication : candidates) {
 			Profile profile = medication.getProfile();
@@ -475,6 +529,7 @@ public class IntakeNotificationBatchService {
 				continue;
 			}
 
+			// 3단계: 소유자와 수락된 보호자 ID를 모아 당일 발송 일자를 마킹한 뒤 비동기 발송 이벤트를 발행한다.
 			Set<Long> targetUserIds = new LinkedHashSet<>();
 			if (profile.getOwnerUser() != null && profile.getOwnerUser().getId() != null) {
 				targetUserIds.add(profile.getOwnerUser().getId());
@@ -593,6 +648,7 @@ public class IntakeNotificationBatchService {
 				.toList();
 	}
 
+	// 프로필 소유자의 타임존이 비어 있거나 잘못된 식별자이면 기본 한국 표준시(Asia/Seoul)로 안전 폴백한다.
 	private ZoneId resolveZoneId(Profile profile) {
 		if (profile != null
 				&& profile.getOwnerUser() != null

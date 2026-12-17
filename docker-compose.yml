@@ -1,6 +1,8 @@
+# 로컬 개발 환경에서 PostgreSQL 18과 Redis 7 인프라를 함께 기동하는 Docker Compose 구성 파일이다.
 name: yakieum-local
 
 services:
+  # 로컬 영속 DB 컨테이너이다. 서울 타임존을 고정하고 PostgreSQL 18 표준 볼륨 경로(/var/lib/postgresql)에 데이터를 보존한다.
   postgres:
     image: postgres:18-alpine
     container_name: yakieum-postgres
@@ -13,8 +15,10 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-change_me_local_db_password}
       TZ: Asia/Seoul
       PGTZ: Asia/Seoul
+    # PostgreSQL 18부터 버전별 하위 디렉터리를 관리하므로 상위 경로(/var/lib/postgresql)를 볼륨으로 마운트한다.
     volumes:
       - yakieum_postgres_data:/var/lib/postgresql
+    # DB가 실제 클라이언트 연결을 수락할 준비가 되었는지 pg_isready로 확인한다.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -22,12 +26,14 @@ services:
       retries: 5
       start_period: 10s
 
+  # 로컬 토큰·검색 캐시·Rate Limit 저장소용 Redis 7 컨테이너이다.
   redis:
     image: redis:7-alpine
     container_name: yakieum-redis
     restart: unless-stopped
     ports:
       - "${REDIS_PORT:-6379}:6379"
+    # AOF 영속화(--appendonly yes)를 활성화하며, REDIS_PASSWORD가 설정된 경우에만 requirepass 인증을 적용한다.
     command: >
       sh -c '
       if [ -n "$$REDIS_PASSWORD" ]; then
@@ -41,6 +47,7 @@ services:
       TZ: Asia/Seoul
     volumes:
       - yakieum_redis_data:/data
+    # 패스워드 설정 유무에 맞춰 redis-cli ping의 PONG 응답으로 정상 기동을 검증한다.
     healthcheck:
       test: ["CMD-SHELL", "if [ -n \"$$REDIS_PASSWORD\" ]; then redis-cli -a \"$$REDIS_PASSWORD\" ping; else redis-cli ping; fi | grep PONG"]
       interval: 10s
@@ -48,6 +55,7 @@ services:
       retries: 5
       start_period: 5s
 
+# 컨테이너 재생성 후에도 로컬 DB·Redis 상태를 유지하는 명명된 볼륨이다.
 volumes:
   yakieum_postgres_data:
   yakieum_redis_data:

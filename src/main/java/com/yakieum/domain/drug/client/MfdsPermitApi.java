@@ -5,14 +5,19 @@ import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
 
 /**
- * 식약처 '의약품 제품 허가정보(DrugPrdtPrmsnInfoService08)' OpenAPI Declarative HTTP Client 인터페이스.
- * 오퍼레이션별 상이한 파라미터 케이스(snake_case / prdlst_Stdr_code / Pascal_snake_case)를 Swagger 명세대로 매핑한다.
+ * 식약처 '의약품 제품 허가정보({@code DrugPrdtPrmsnInfoService08})' 3종 OpenAPI를 선언하는
+ * {@link HttpExchange} 인터페이스이다.
+ * 오퍼레이션마다 상이한 Swagger 쿼리 파라미터 명명 규칙({@code item_name}/{@code prdlst_Stdr_code},
+ * {@code item_seq}, {@code Item_seq}/{@code Prduct})을 명세 원형 그대로 매핑한다.
+ * {@code body.items}가 배열·단건 객체·빈 문자열로 달라지는 다형성 JSON 응답을 정규화하기 위해
+ * 원본 JSON 문자열({@link String})을 그대로 반환한다.
  */
 @HttpExchange
 public interface MfdsPermitApi {
 
 	/**
-	 * 의약품 제품 허가 목록 조회 (GET /getDrugPrdtPrmsnInq08).
+	 * 의약품 제품 허가 목록을 조회한다({@code GET /getDrugPrdtPrmsnInq08}).
+	 * 품목기준코드 파라미터명이 {@code item_seq}가 아닌 {@code prdlst_Stdr_code}임에 유의한다.
 	 */
 	@GetExchange("/getDrugPrdtPrmsnInq08")
 	String getPermitList(
@@ -25,7 +30,8 @@ public interface MfdsPermitApi {
 	);
 
 	/**
-	 * 의약품 제품 허가 상세 조회 (GET /getDrugPrdtPrmsnDtlInq08).
+	 * 의약품 제품 허가 상세를 조회한다({@code GET /getDrugPrdtPrmsnDtlInq08}).
+	 * {@code snake_case} 파라미터({@code item_seq}, {@code item_name})를 사용한다.
 	 */
 	@GetExchange("/getDrugPrdtPrmsnDtlInq08")
 	String getPermitDetail(
@@ -38,7 +44,8 @@ public interface MfdsPermitApi {
 	);
 
 	/**
-	 * 의약품 제품 주성분 상세 조회 (GET /getDrugPrdtMcpnDtlInq08).
+	 * 의약품 제품 주성분 상세를 조회한다({@code GET /getDrugPrdtMcpnDtlInq08}).
+	 * 첫 글자가 대문자인 파라미터({@code Item_seq}, {@code Prduct})를 사용하므로 대소문자를 변경하지 않는다.
 	 */
 	@GetExchange("/getDrugPrdtMcpnDtlInq08")
 	String getMainIngredients(

@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 프로필별 기간별 복약 순응도 통계 리포트 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 9.5절).
+ * 프로필별 기간별 복약 순응도 통계 리포트와 스트릭·취약 시간대 패턴 인사이트 엔드포인트를 제공하는 컨트롤러이다 (API_SPEC.md 9.5, 13.2절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/statistics")
@@ -27,7 +27,8 @@ public class IntakeStatisticsController {
 	private final IntakeStatisticsService intakeStatisticsService;
 
 	/**
-	 * 기간별 복약 순응도 통계 리포트 조회 (GET /api/v1/profiles/{profileId}/statistics/adherence?startDate=...&endDate=...).
+	 * VIEWER 이상 권한으로 지정 기간의 전체 및 약물별 복약 순응도 통계 리포트를 조회한다
+	 * ({@code GET /api/v1/profiles/{profileId}/statistics/adherence?startDate=...&endDate=...}).
 	 */
 	@GetMapping("/adherence")
 	public ResponseEntity<ApiResponse<AdherenceStatisticsResponse>> getAdherenceStatistics(
@@ -46,7 +47,8 @@ public class IntakeStatisticsController {
 	}
 
 	/**
-	 * 복약 스트릭 및 취약 시간대 패턴 인사이트 조회 (GET /api/v1/profiles/{profileId}/statistics/insights?startDate=...&endDate=...).
+	 * VIEWER 이상 권한으로 지정 기간(생략 시 최근 30일, 최대 365일)의 연속 복약 달성일(Streak)과
+	 * 취약 시간대 패턴 인사이트를 조회한다 ({@code GET /api/v1/profiles/{profileId}/statistics/insights?startDate=...&endDate=...}).
 	 */
 	@GetMapping("/insights")
 	public ResponseEntity<ApiResponse<IntakeInsightsResponse>> getInsights(

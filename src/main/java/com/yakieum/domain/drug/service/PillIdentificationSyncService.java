@@ -29,10 +29,12 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
- * 식약처 낱알식별 마스터(MdcinGrnIdntfcInfoService03) Virtual Threads 병렬 동기화 서비스.
+ * 식약처 낱알식별 마스터(MdcinGrnIdntfcInfoService03) 전체 카탈로그를 Virtual Threads로 병렬 수집해
+ * 로컬 DB에 동기화하는 서비스이다.
  *
- * <p>Redis 분산 락 + JVM 내 중복 실행 방지, 동시성 제한(Semaphore), 배치 Upsert, 기동 시 빈 카탈로그
- * 비동기 초기 적재 및 일 1회 정기 갱신을 담당한다.
+ * <p>JVM 내 {@link AtomicBoolean} 락과 Redis 분산 락({@code SET NX}, TTL 30분)으로 다중 인스턴스 환경의
+ * 중복 전체 동기화를 차단한다. 1페이지 선행 조회로 전체 규모를 파악한 뒤 2~N페이지를 {@link Semaphore} 동시성
+ * 상한 내에서 병렬 수집하고, 페이지 단위로 JDBC Batch Upsert를 수행해 기동 시 초기 적재와 일 1회 정기 갱신을 처리한다.
  */
 @Slf4j
 @Service
@@ -42,6 +44,7 @@ public class PillIdentificationSyncService {
 	private static final Duration SYNC_LOCK_TTL = Duration.ofMinutes(30);
 	private static final int MAX_PAGE_FETCH_ATTEMPTS = 2;
 	private static final long RETRY_BACKOFF_MILLIS = 150L;
+	// TTL 만료 뒤 다른 인스턴스가 획득한 분산 락을 오삭제하지 않도록 토큰 일치 시에만 원자적으로 삭제한다.
 	private static final DefaultRedisScript<Long> UNLOCK_SCRIPT = new DefaultRedisScript<>(
 			"if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
 			Long.class
@@ -56,6 +59,10 @@ public class PillIdentificationSyncService {
 	private final StringRedisTemplate directRedisTemplate;
 	private final AtomicBoolean syncing = new AtomicBoolean(false);
 
+	/**
+	 * 운영·통합 환경용 주 생성자이다.
+	 * 실연동 비활성화나 Redis 미구성 환경에서도 안전하게 기동되도록 선택 의존성을 {@link ObjectProvider}로 지연 조회한다.
+	 */
 	@Autowired
 	public PillIdentificationSyncService(
 			ObjectProvider<MfdsPillIdentificationClient> mfdsClientProvider,
@@ -74,7 +81,7 @@ public class PillIdentificationSyncService {
 	}
 
 	/**
-	 * 단위 테스트용 직접 의존성 주입 생성자.
+	 * Mock 클라이언트와 Redis 템플릿을 직접 주입하는 단위 테스트용 생성자이다.
 	 */
 	public PillIdentificationSyncService(
 			MfdsPillIdentificationClient mfdsClient,
@@ -115,7 +122,8 @@ public class PillIdentificationSyncService {
 	}
 
 	/**
-	 * 로컬 카탈로그가 비어 있고 동기화가 실행 중이 아니면 Virtual Thread로 비동기 동기화를 시작한다.
+	 * 로컬 카탈로그가 비어 있고 동기화가 실행 중이 아니면 별도 Virtual Thread로 비동기 초기 적재를 시작한다.
+	 * {@code SELECT COUNT(*)} 대신 {@link PillIdentificationItemRepository#existsAnyItem()}으로 적재 여부를 가볍게 판별한다.
 	 */
 	public boolean triggerAsyncSyncIfEmpty() {
 		if (!isSyncActive() || syncing.get()) {
@@ -131,9 +139,13 @@ public class PillIdentificationSyncService {
 	}
 
 	/**
-	 * 식약처 낱알식별 마스터 전체 페이지를 Virtual Threads 병렬 수집 후 로컬 DB에 배치 Upsert한다.
+	 * 식약처 낱알식별 마스터 전체 페이지를 Virtual Threads로 병렬 수집해 로컬 DB에 배치 Upsert한다.
+	 *
+	 * <p>1페이지 조회 실패 시에는 전체 페이지 수를 산출할 수 없으므로 즉시 중단하지만, 2~N페이지의 개별 실패는
+	 * {@code failedPages}에만 집계하고 나머지 페이지 적재를 계속 진행한다.
 	 */
 	public SyncResult syncFullCatalog() {
+		// 1. 동기화 활성화 여부 확인 후 JVM 로컬 락과 Redis 분산 락을 순차 획득해 중복 실행을 방지한다.
 		MfdsPillIdentificationClient client = resolveMfdsClient();
 		if (properties == null || !properties.isEnabled() || client == null) {
 			return SyncResult.skipped("disabled");
@@ -154,6 +166,7 @@ public class PillIdentificationSyncService {
 			int concurrency = properties.resolvedSyncConcurrency();
 			OffsetDateTime syncedAt = OffsetDateTime.now();
 
+			// 2. 1페이지를 선행 조회해 전체 건수·총 페이지 수를 확정하고 1페이지 항목을 즉시 배치 Upsert한다.
 			MfdsPageResult<PillIdentifyItemResponse> firstPage;
 			try {
 				firstPage = fetchPageWithRetry(client, 1, pageSize);
@@ -170,6 +183,7 @@ public class PillIdentificationSyncService {
 					batchRepository.upsertBatch(firstPage.items(), syncedAt)
 			);
 
+			// 3. 2~N페이지를 Virtual Threads로 병렬 수집하되 Semaphore로 외부 API 동시 호출 수만 제한한다.
 			if (totalPages > 1) {
 				Semaphore semaphore = new Semaphore(concurrency);
 				try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -192,6 +206,7 @@ public class PillIdentificationSyncService {
 								log.warn("식약처 낱알 마스터 페이지 동기화 실패(계속 진행): pageNo={}", targetPage, ex);
 								return;
 							} finally {
+								// 외부 HTTP 수집 직후 퍼밋을 즉시 반환해 DB Upsert 구간이 외부 동시성 슬롯을 점유하지 않게 분리한다.
 								if (acquired) {
 									semaphore.release();
 								}
@@ -240,6 +255,9 @@ public class PillIdentificationSyncService {
 		return syncing.get();
 	}
 
+	/**
+	 * 일시적인 식약처 네트워크 오류를 흡수하기 위해 페이지당 최대 2회(150ms 백오프) 조회를 재시도한다.
+	 */
 	private MfdsPageResult<PillIdentifyItemResponse> fetchPageWithRetry(
 			MfdsPillIdentificationClient client,
 			int pageNo,
@@ -260,6 +278,10 @@ public class PillIdentificationSyncService {
 		throw lastException;
 	}
 
+	/**
+	 * 다중 인스턴스 중복 동기화를 막기 위해 Redis {@code SET NX} 기반 분산 락(TTL 30분)을 획득한다.
+	 * Redis가 미구성 상태이거나 일시 장애가 발생하면 초기 적재가 영구 차단되지 않도록 fail-open으로 진행한다.
+	 */
 	private LockHandle acquireDistributedLock() {
 		StringRedisTemplate redisTemplate = resolveRedisTemplate();
 		if (redisTemplate == null) {
@@ -338,7 +360,7 @@ public class PillIdentificationSyncService {
 	}
 
 	/**
-	 * 낱알 마스터 동기화 실행 요약 결과.
+	 * 낱알 마스터 동기화 실행 요약 결과이다.
 	 */
 	public record SyncResult(
 			int totalCount,

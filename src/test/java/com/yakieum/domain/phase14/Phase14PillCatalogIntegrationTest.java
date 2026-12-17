@@ -46,11 +46,17 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Phase 14 식약처 낱알식별 로컬 카탈로그 동기화·배치 Upsert·SQL 검색 통합 테스트.
+ * Phase 14 식약처 낱알식별 로컬 카탈로그 동기화·배치 Upsert·SQL 검색 통합 테스트이다.
+ *
+ * <p>JDBC 배치 Upsert의 멱등 갱신, 로컬 DB SQL 기반 4종 식별 조건 검색·정렬·페이징,
+ * Virtual Threads 기반 다중 페이지 병렬 동기화({@link PillIdentificationSyncService#syncFullCatalog()}) 및
+ * 로컬 카탈로그가 비어 있을 때의 식약처 실연동 클라이언트 폴백 동작을 검증한다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+// 낱알식별 실연동 및 로컬 카탈로그 경로는 활성화하되 테스트 기동 시 백그라운드 자동 동기화가 개입하지 않도록 차단한다.
+// sync-page-size=2로 축소해 소량 데이터(3건)만으로도 2페이지 병렬 수집·적재 경로를 결정론적으로 재현한다.
 @TestPropertySource(properties = {
 		"mfds.pill-identification.enabled=true",
 		"mfds.pill-identification.sync-enabled=false",
@@ -117,6 +123,10 @@ class Phase14PillCatalogIntegrationTest {
 		accessToken = jwtTokenProvider.createAccessToken(user.getId(), user.getEmail());
 	}
 
+	/**
+	 * JDBC 배치 Upsert의 동일 itemSeq 재적재 멱등 갱신과 로컬 DB SQL 기반 4종 조건
+	 * (shape/colorClass1·2/printFront/printBack) 대소문자 무관 부분 일치 검색 및 페이징을 검증한다.
+	 */
 	@Test
 	@DisplayName("배치 Upsert 멱등성 및 로컬 DB SQL 기반 4종 조건(shape/colorClass1-2/printFront/printBack) 대소문자 무관 검색·페이징을 검증한다")
 	void localCatalogBatchUpsertAndSqlSearch() throws Exception {
@@ -164,7 +174,7 @@ class Phase14PillCatalogIntegrationTest {
 		int inserted = batchRepository.upsertBatch(initialBatch, OffsetDateTime.now());
 		assertThat(inserted).isEqualTo(3);
 
-		// 동일 itemSeq 재적재 시 멱등 갱신 확인
+		// 동일 itemSeq로 재적재할 때 행이 중복 생성되지 않고 기존 품목명·성상·이미지 등 속성만 멱등 갱신된다.
 		int updated = batchRepository.upsertBatch(
 				List.of(new PillIdentifyItemResponse(
 						"202106092",
@@ -184,7 +194,7 @@ class Phase14PillCatalogIntegrationTest {
 		assertThat(updated).isEqualTo(1);
 		assertThat(itemRepository.count()).isEqualTo(3);
 
-		// 1. 4종 조건 대소문자 무관 부분 일치
+		// 1. 모양·색상·앞면 각인(소문자 입력)·뒷면 각인 4종 조건의 대소문자 무관 부분 일치 검색을 검증한다.
 		mockMvc.perform(get("/api/v1/drugs/identify")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.param("shape", "장방")
@@ -197,7 +207,7 @@ class Phase14PillCatalogIntegrationTest {
 				.andExpect(jsonPath("$.data.content[0].itemSeq").value("202106092"))
 				.andExpect(jsonPath("$.data.content[0].itemName").value("타이레놀정500밀리그람(갱신)"));
 
-		// 2. color가 colorClass2에 매칭되는 경우
+		// 2. color 조건이 colorClass1뿐 아니라 투톤 제형의 colorClass2에도 매칭되는지 확인한다.
 		mockMvc.perform(get("/api/v1/drugs/identify")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.param("color", "파랑"))
@@ -205,7 +215,7 @@ class Phase14PillCatalogIntegrationTest {
 				.andExpect(jsonPath("$.data.totalElements").value(1))
 				.andExpect(jsonPath("$.data.content[0].itemSeq").value("202001001"));
 
-		// 3. 페이징 및 이름 오름차순 정렬 확인 (장방형 2건, size=1)
+		// 3. 동일 모양 2건에 대해 size=1 페이징과 품목명 오름차순 정렬 및 hasNext 전환을 검증한다.
 		mockMvc.perform(get("/api/v1/drugs/identify")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.param("shape", "장방형")
@@ -227,6 +237,10 @@ class Phase14PillCatalogIntegrationTest {
 				.andExpect(jsonPath("$.data.content[0].itemSeq").value("202001001"));
 	}
 
+	/**
+	 * syncFullCatalog()가 sync-page-size=2 설정으로 1~2페이지를 수집해 로컬 DB에 배치 Upsert한 뒤,
+	 * 별도 재기동 없이 /api/v1/drugs/identify 로컬 SQL 검색에 즉시 반영되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("병렬 동기화 실행 후 로컬 DB에 적재된 데이터로 즉시 검색할 수 있다")
 	void syncFullCatalogPopulatesDatabaseForIdentifySearch() throws Exception {
@@ -252,6 +266,10 @@ class Phase14PillCatalogIntegrationTest {
 				.andExpect(jsonPath("$.data.totalElements").value(2));
 	}
 
+	/**
+	 * 초기 기동이나 동기화 이전처럼 로컬 카탈로그 테이블이 비어 있는 경우
+	 * 낱알식별 API가 식약처 실연동 클라이언트(MfdsPillIdentificationClient.identify)로 안전하게 폴백 응답하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("로컬 카탈로그가 비어 있으면 실연동 클라이언트로 폴백 응답한다")
 	void emptyCatalogFallsBackToClient() throws Exception {

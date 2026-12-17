@@ -4,7 +4,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /**
- * LOCAL 계정 비밀번호 변경 요청 DTO (API_SPEC.md 4.7절).
+ * {@code LOCAL} 계정 비밀번호 변경({@code PATCH /api/v1/users/me/password}) 요청 본문을 전달한다 (API_SPEC.md 4.7절).
+ *
+ * <p>현재 비밀번호 검증 후 새 비밀번호로 갱신하는 데 사용하며, 소셜 로그인 계정 요청은 서비스 계층에서 거부한다.
  */
 public record UserPasswordChangeRequest(
 		@NotBlank(message = "현재 비밀번호는 필수입니다.")

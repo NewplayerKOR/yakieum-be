@@ -15,7 +15,10 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 범용 외부 Vision/OCR 게이트웨이({@code yakieum.ocr.provider=custom}) 어댑터.
+ * 범용 외부 Vision/OCR 게이트웨이({@code yakieum.ocr.provider=custom}) 어댑터이다.
+ *
+ * <p>외부 게이트웨이 규약에 맞춰 {@code contentType}과 Base64 인코딩 이미지를 Bearer 인증으로 POST 전송하고,
+ * 응답 본문을 {@link OcrExtractionResult}로 직접 역직렬화한다.
  */
 public class ExternalVisionOcrClient implements PrescriptionOcrClient {
 
@@ -37,6 +40,9 @@ public class ExternalVisionOcrClient implements PrescriptionOcrClient {
 		);
 	}
 
+	/**
+	 * 단위·통합 테스트에서 커스텀 {@link RestClient.Builder}를 주입하기 위한 보조 생성자이다.
+	 */
 	public ExternalVisionOcrClient(
 			PrescriptionOcrProperties properties,
 			RestClient.Builder restClientBuilder,
@@ -47,6 +53,11 @@ public class ExternalVisionOcrClient implements PrescriptionOcrClient {
 		this.jsonMapper = jsonMapper;
 	}
 
+	/**
+	 * 설정된 커스텀 Vision/OCR 엔드포인트를 호출해 약품 후보 목록을 추출한다.
+	 *
+	 * @throws BusinessException 엔드포인트·API 키가 미설정이거나 외부 호출·역직렬화에 실패하면 {@link ErrorCode#OCR_EXTERNAL_API_ERROR}를 발생시킨다.
+	 */
 	@Override
 	public OcrExtractionResult extract(byte[] imageBytes, String contentType, String originalFilename) {
 		String endpointUrl = properties.endpointUrl() == null ? "" : properties.endpointUrl().trim();
@@ -74,6 +85,7 @@ public class ExternalVisionOcrClient implements PrescriptionOcrClient {
 			if (parsed == null || parsed.items() == null) {
 				throw new BusinessException(ErrorCode.OCR_EXTERNAL_API_ERROR);
 			}
+			// 외부 게이트웨이가 provider 식별자를 생략한 경우 설정의 기본 프로바이더명으로 보완한다.
 			String provider = (parsed.provider() != null && !parsed.provider().isBlank())
 					? parsed.provider()
 					: properties.resolvedProviderName();

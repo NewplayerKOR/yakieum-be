@@ -15,7 +15,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 낱알 식별 검색 결과 Redis 캐시(TTL 6시간, fail-open) 조회·저장 전담 서비스.
+ * 낱알 식별 검색 결과의 L1 Redis 캐시(기본 TTL 6시간, fail-open) 조회와 저장을 전담한다.
+ * Redis 장애나 역직렬화 실패 시 예외를 전파하지 않고 로컬 카탈로그 DB 또는 외부 클라이언트 조회로 진행한다.
  */
 @Slf4j
 @Service
@@ -32,7 +33,8 @@ public class PillIdentificationCacheService {
 	private final MfdsPillIdentificationProperties properties;
 
 	/**
-	 * 검색 조건을 정규화한 Redis 캐시 키를 생성한다.
+	 * 외형 4종 조건과 페이징 파라미터를 조합한 결정적 Redis 캐시 키를 생성한다.
+	 * 미입력 조건은 {@code "_"} 자리표시자로 치환해 서로 다른 조건 조합 간 키 충돌을 방지한다.
 	 */
 	public String buildCacheKey(
 			String shape,
@@ -52,7 +54,7 @@ public class PillIdentificationCacheService {
 	}
 
 	/**
-	 * Redis 낱알 식별 캐시를 조회한다. Redis 장애 또는 역직렬화 오류 시 fail-open으로 빈 Optional을 반환한다.
+	 * Redis에서 낱알 식별 검색 캐시를 조회한다. Redis 장애 또는 역직렬화 오류 시 fail-open으로 빈 {@link Optional}을 반환한다.
 	 */
 	public Optional<PageResponse<PillIdentifyItemResponse>> readCache(String cacheKey) {
 		if (stringRedisTemplate == null) {
@@ -76,7 +78,7 @@ public class PillIdentificationCacheService {
 	}
 
 	/**
-	 * 낱알 식별 검색 결과를 Redis에 TTL(기본 6시간)로 저장한다. 장애 시 fail-open으로 무시한다.
+	 * 낱알 식별 검색 결과를 설정된 TTL(기본 6시간)로 Redis에 저장한다. Redis 장애 시에는 fail-open으로 무시한다.
 	 */
 	public void writeCache(String cacheKey, PageResponse<PillIdentifyItemResponse> pageResponse) {
 		if (stringRedisTemplate == null || pageResponse == null) {

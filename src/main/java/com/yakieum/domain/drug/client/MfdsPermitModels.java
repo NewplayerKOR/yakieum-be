@@ -7,7 +7,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 식약처 '의약품 제품 허가정보(DrugPrdtPrmsnInfoService08)' 응답 DTO 모음.
+ * 식약처 '의약품 제품 허가정보({@code DrugPrdtPrmsnInfoService08})' 3종 오퍼레이션의 응답 DTO를 모아 둔 컨테이너 클래스이다.
+ * 오퍼레이션과 응답 버전에 따라 필드명({@code SPCLTY_PBLC}/{@code ETC_OTC_CODE}, {@code MAIN_ITEM_INGR}/{@code ITEM_INGR_NAME})과
+ * 케이스가 달라지므로 {@link JsonAlias}로 역직렬화 호환성을 확보한다.
  */
 public final class MfdsPermitModels {
 
@@ -15,7 +17,7 @@ public final class MfdsPermitModels {
 	}
 
 	/**
-	 * 의약품 제품 허가 목록(getDrugPrdtPrmsnInq08) 단건 항목.
+	 * 의약품 제품 허가 목록({@code getDrugPrdtPrmsnInq08}) 단건 항목 레코드이다.
 	 */
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	public record MfdsPermitListItem(
@@ -30,6 +32,13 @@ public final class MfdsPermitModels {
 			@JsonProperty("ITEM_PERMIT_DATE") @JsonAlias("itemPermitDate") String itemPermitDate
 	) {
 
+		/**
+		 * 허가 상태명({@code cancelName})을 기준으로 취소·취하·만료 등 비정상 품목 여부를 판별한다.
+		 * {@code cancelName}이 비어 있으면 상태 누락 응답으로 보아 취소로 단정하지 않고 {@code false}를 반환하며,
+		 * 값이 존재하는 경우 {@code "정상"} 외의 모든 상태명을 취소 품목으로 간주한다.
+		 *
+		 * @return 허가 취소·비정상 상태이면 {@code true}, 정상이거나 상태가 비어 있으면 {@code false}
+		 */
 		public boolean isCanceled() {
 			if (cancelName == null || cancelName.isBlank()) {
 				return false;
@@ -40,7 +49,9 @@ public final class MfdsPermitModels {
 	}
 
 	/**
-	 * 의약품 제품 허가 상세(getDrugPrdtPrmsnDtlInq08) 단건 항목.
+	 * 의약품 제품 허가 상세({@code getDrugPrdtPrmsnDtlInq08}) 단건 항목 레코드이다.
+	 * 효능효과({@code eeDocData}), 용법용량({@code udDocData}), 주의사항({@code nbDocData}),
+	 * 복약지도({@code pnDocData}) 필드는 XML {@code <DOC>} 원문으로 수신되어 {@link MfdsXmlDocParser}로 정제한다.
 	 */
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	public record MfdsPermitDetailItem(
@@ -60,7 +71,10 @@ public final class MfdsPermitModels {
 	) {
 
 		/**
-		 * PostgreSQL JSONB(DrugCache.permitRawPayload) 보존용 Map 변환.
+		 * PostgreSQL JSONB({@code DrugCache.permitRawPayload})에 허가 상세 원본 필드를 보존하기 위해
+		 * {@code null}이 아닌 필드만 순서가 유지되는 {@link Map}으로 변환한다.
+		 *
+		 * @return 필드 순서가 보존된 허가 상세 원본 페이로드 맵
 		 */
 		public Map<String, Object> toRawPayloadMap() {
 			Map<String, Object> map = new LinkedHashMap<>();
@@ -82,7 +96,7 @@ public final class MfdsPermitModels {
 	}
 
 	/**
-	 * 의약품 주성분 상세(getDrugPrdtMcpnDtlInq08) 단건 항목.
+	 * 의약품 주성분 상세({@code getDrugPrdtMcpnDtlInq08}) 단건 항목 레코드이다.
 	 */
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	public record MfdsPermitIngredientItem(

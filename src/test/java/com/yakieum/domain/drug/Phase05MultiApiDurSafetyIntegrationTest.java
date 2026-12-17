@@ -68,8 +68,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * TASK-P05-QA-01: 다중 식약처 OpenAPI(허가정보·e약은요·DUR 8종) 통합 검색, 하이브리드 동기화,
- * 임부·수유부 금기, 활성 약물 병용금기·효능군중복, 다건 사전 점검(dur-check) 및 상담 안내 문구 E2E 통합 QA 테스트.
+ * TASK-P05-QA-01 다중 식약처 OpenAPI(허가정보·e약은요·DUR 8종) 통합 검색, 하이브리드 동기화,
+ * 임부·수유부 금기, 활성 약물 병용금기·효능군중복, 다건 사전 점검(dur-check) 및 상담 안내 문구 포함을 검증하는 통합 테스트 클래스이다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -110,6 +110,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 	@Autowired
 	private DrugCacheRepository drugCacheRepository;
 
+	// 외부 식약처 3종 API와 Redis를 모킹해 정상 응답, 부분 장애 폴백, 6시간 검색 캐시 HIT 및 Redis Fail-Open을 결정적으로 재현한다.
 	@MockitoBean
 	private MfdsEasyDrugClient mfdsEasyDrugClient;
 
@@ -175,12 +176,16 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 		}).when(valueOperations).set(anyString(), anyString(), any(Duration.class));
 	}
 
+	/**
+	 * 통합 검색 필터(ALL/ETC/OTC, includeCanceled), 로컬 HYBRID 캐시 병합, Redis 6시간 캐시 HIT,
+	 * Redis 장애 시 Fail-Open 및 잘못된 필터 입력(400)을 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 1: 통합 검색 필터(ALL/ETC/OTC, includeCanceled), 로컬 HYBRID 병합, Redis 6h 캐시 HIT·fail-open 및 입력 검증")
 	void integratedSearchFilteringHybridEnrichmentRedisCacheAndValidation() throws Exception {
 		String accessToken = signupAndGetAccessToken("search_qa@yakieum.com", "검색테스터");
 
-		// 1. 일반의약품 1건(202106092)을 먼저 상세 동기화하여 로컬 HYBRID 캐시 생성 (e약은요 + 허가정보)
+		// 1단계: 일반의약품 1건(202106092)을 먼저 상세 동기화해 로컬 HYBRID 캐시(e약은요+허가정보)를 생성한다.
 		when(mfdsPermitClient.findPermitDetailByItemSeq("202106092")).thenReturn(Optional.of(
 				permitDetail("202106092", "타이레놀정500밀리그람", "켄뷰코리아판매유한회사", "일반의약품",
 						"흰색의 장방형 필름코팅정제", "아세트아미노펜", "정상", "<DOC/>", "<DOC/>", "<DOC/>", null)
@@ -199,7 +204,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(jsonPath("$.data.dataSource").value("HYBRID"))
 				.andExpect(jsonPath("$.data.efcyQesitm").value("해열 및 진통에 사용합니다."));
 
-		// 2. 허가목록 OpenAPI mock: 전문의약품(200410090) + 일반의약품(202106092) + 취소품목(201099999)
+		// 2단계: 전문의약품(200410090), 일반의약품(202106092), 취하 품목(201099999) 3건의 허가목록 응답을 스텁한다.
 		List<MfdsPermitListItem> permitSearchItems = List.of(
 				permitListItem("200410090", "리피토정10밀리그램", "비아트리스코리아(주)", "전문의약품",
 						"https://nedrug.mfds.go.kr/lipitor.jpg", "정상", "Atorvastatin Calcium Trihydrate"),
@@ -211,7 +216,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 		when(mfdsPermitClient.searchPermitList(eq("통합약"), isNull(), eq(1), eq(20)))
 				.thenReturn(new MfdsPageResult<>(3, permitSearchItems));
 
-		// 2-1. ALL + includeCanceled=false -> 취소품목 제외 2건, 200410090은 PERMIT_INFO, 202106092는 로컬 HYBRID 결합
+		// ALL + includeCanceled=false 조건에서는 취하 품목을 제외하고 202106092에 로컬 HYBRID 캐시 본문을 병합한다.
 		mockMvc.perform(get("/api/v1/drugs/search")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.param("keyword", "통합약")
@@ -229,7 +234,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(jsonPath("$.data.content[1].chart").value("흰색의 장방형 필름코팅정제"))
 				.andExpect(jsonPath("$.data.content[1].efcyQesitm").value("해열 및 진통에 사용합니다."));
 
-		// Redis 검색 캐시(TTL 6h) 기록 및 두 번째 동일 호출 시 외부 API 재호출 없음(HIT) 검증
+		// Redis 검색 캐시(TTL 6시간)가 기록되고 동일 재요청 시 외부 API를 재호출하지 않는지(HIT) 검증한다.
 		String expectedCacheKey = "drug:search:통합약:ALL:false:0:20";
 		assertThat(inMemoryRedisCache).containsKey(expectedCacheKey);
 		verify(valueOperations).set(eq(expectedCacheKey), anyString(), eq(Duration.ofHours(6)));
@@ -243,7 +248,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(jsonPath("$.data.totalElements").value(2));
 		verify(mfdsPermitClient, times(1)).searchPermitList(eq("통합약"), isNull(), eq(1), eq(20));
 
-		// 3. ETC 필터 -> 전문의약품 1건만 반환
+		// 3단계: ETC 필터 적용 시 전문의약품 1건만 반환하는지 확인한다.
 		mockMvc.perform(get("/api/v1/drugs/search")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.param("keyword", "통합약")
@@ -255,7 +260,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(jsonPath("$.data.content[0].itemSeq").value("200410090"))
 				.andExpect(jsonPath("$.data.content[0].etcOtcName").value("전문의약품"));
 
-		// 4. OTC + includeCanceled=true -> 일반의약품 정상 + 취소품목 모두 반환
+		// 4단계: OTC + includeCanceled=true 조건에서는 정상 일반의약품과 취하 품목을 함께 반환한다.
 		mockMvc.perform(get("/api/v1/drugs/search")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.param("keyword", "통합약")
@@ -268,7 +273,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(jsonPath("$.data.content[0].itemSeq").value("202106092"))
 				.andExpect(jsonPath("$.data.content[1].itemSeq").value("201099999"));
 
-		// 5. Redis 장애(RuntimeException) 시에도 fail-open으로 OpenAPI 검색 정상 동작 확인
+		// 5단계: Redis 조회 중 예외가 발생해도 Fail-Open으로 OpenAPI 검색이 정상 동작하는지 확인한다.
 		when(valueOperations.get(anyString())).thenThrow(new RuntimeException("Redis connection timeout"));
 		mockMvc.perform(get("/api/v1/drugs/search")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
@@ -279,7 +284,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.content[0].itemSeq").value("200410090"));
 
-		// 6. 잘못된 etcOtc 필터 전달 시 400 COMMON_INVALID_INPUT 반환
+		// 6단계: 허용되지 않은 etcOtc 필터 전달 시 400 COMMON_INVALID_INPUT을 반환한다.
 		mockMvc.perform(get("/api/v1/drugs/search")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.param("keyword", "통합약")
@@ -288,12 +293,16 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(jsonPath("$.code").value(ErrorCode.COMMON_INVALID_INPUT.getCode()));
 	}
 
+	/**
+	 * 전문의약품(PERMIT_INFO) XML 섹션 파싱·이미지 폴백·임부금기 DANGER 판정,
+	 * DUR 외부 API 부분 장애 시 본문 상세 조회 폴백 및 프로필 임부 플래그 해제 시 경고 소멸을 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 2: 전문의약품(PERMIT_INFO) XML 파싱·DUR 병렬 동기화, 임부금기 DANGER 판정 및 프로필 수정 해제, DUR 부분 실패 폴백")
 	void rxPermitSyncPregnantTabooDangerToggleAndPartialDurFallback() throws Exception {
 		String accessToken = signupAndGetAccessToken("rx_preg@yakieum.com", "임부보호자");
 
-		// 1. pregnantOrNursing = true 인 가임기 여성 프로필 생성
+		// 1단계: pregnantOrNursing=true로 설정한 임부·수유부 프로필을 생성한다.
 		MvcResult createProfileResult = mockMvc.perform(post("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -312,7 +321,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andReturn();
 		Long pregnantProfileId = readLong(createProfileResult, "$.data.profileId");
 
-		// 2. 전문의약품 리피토정10밀리그램(200410090) mock: e약은요 없음, 허가상세 XML + 허가목록 이미지 + DUR 임부금기
+		// 2단계: e약은요가 없는 전문의약품(200410090)의 허가상세 XML, 허가목록 이미지 폴백, DUR 임부금기 응답을 스텁한다.
 		String eeXml = "<DOC title=\"효능효과\"><SECTION title=\"효능효과\"><ARTICLE title=\"\"><PARAGRAPH>원발성 고콜레스테롤혈증 치료</PARAGRAPH></ARTICLE></SECTION></DOC>";
 		String udXml = "<DOC title=\"용법용량\"><SECTION title=\"용법용량\"><ARTICLE title=\"\"><PARAGRAPH>1일 1회 10mg 투여</PARAGRAPH></ARTICLE></SECTION></DOC>";
 		String nbXml = """
@@ -351,7 +360,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 		);
 		when(mfdsDurClient.fetchSafetyBundleByItemSeq("200410090")).thenReturn(lipitorDur);
 
-		// 3. 상세 조회 시 PERMIT_INFO, XML 평문/섹션 추출, 이미지 폴백, 임부금기 DANGER, 상담 문구 노출 검증
+		// 3단계: 상세 조회 시 PERMIT_INFO XML 평문·섹션 추출, 이미지 폴백, 임부금기 DANGER 및 상담 안내 문구 노출을 검증한다.
 		mockMvc.perform(get("/api/v1/drugs/200410090")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.param("profileId", String.valueOf(pregnantProfileId)))
@@ -378,7 +387,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 		assertThat(drugCacheRepository.findByItemSeq("200410090")).isPresent();
 		assertThat(drugDurCacheRepository.findByItemSeq("200410090")).isPresent();
 
-		// 4. 일반의약품 + DUR 외부 API 장애 시에도 e약은요+허가정보 HYBRID 상세 조회는 200 OK 폴백 동작 검증
+		// 4단계: DUR 외부 API만 장애를 일으켜도 e약은요+허가정보 HYBRID 상세 조회는 200 OK로 폴백하는지 검증한다.
 		when(mfdsPermitClient.findPermitDetailByItemSeq("202106092")).thenReturn(Optional.of(
 				permitDetail("202106092", "타이레놀정500밀리그람", "켄뷰코리아판매유한회사", "일반의약품",
 						"흰색의 장방형 필름코팅정제", "아세트아미노펜", "정상", "<DOC/>", "<DOC/>", "<DOC/>", null)
@@ -400,7 +409,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(jsonPath("$.data.durSummary").isEmpty())
 				.andExpect(jsonPath("$.data.warnings").isEmpty());
 
-		// 5. PATCH /api/v1/profiles/{profileId} 로 pregnantOrNursing=false 변경 후 임부금기 경고 해제 검증
+		// 5단계: 프로필의 pregnantOrNursing을 false로 변경하면 임부금기 경고가 즉시 해제되는지 검증한다.
 		mockMvc.perform(patch("/api/v1/profiles/{profileId}", pregnantProfileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -420,6 +429,10 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(jsonPath("$.data.consultationNotice").value(org.hamcrest.Matchers.containsString(CONSULTATION_PHRASE)));
 	}
 
+	/**
+	 * 활성 복용 약물과 신규 후보군 간 병용금기·효능군중복 교차검사, Soft Delete 비활성 약물 제외,
+	 * VIEWER·외부인 RBAC 경계, 20건 입력 한도(400), 미존재 품목(404)·외부 장애(502) 시 DUR 캐시 미오염을 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 3: 활성 약물 병용금기/효능군중복 교차검사, 다건 dur-check API, 비활성 약물 제외, RBAC(VIEWER/타인 403) 및 입력·404 예외")
 	void activeMedicationsAndBatchDurCheckCrossValidationRbacAndErrors() throws Exception {
@@ -427,7 +440,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 		String viewerToken = signupAndGetAccessToken("dur_viewer@yakieum.com", "열람보호자");
 		String outsiderToken = signupAndGetAccessToken("dur_outsider@yakieum.com", "외부인");
 
-		// 1. 고령 + 임부·수유부 + 알레르기 복합 위험 프로필 생성
+		// 1단계: 고령·임부·알레르기 복합 위험 프로필을 생성하고 VIEWER 보호자를 공유 연결한다.
 		MvcResult profileResult = mockMvc.perform(post("/api/v1/profiles")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -445,7 +458,6 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andReturn();
 		Long profileId = readLong(profileResult, "$.data.profileId");
 
-		// VIEWER 공유 수락 설정
 		MvcResult inviteResult = mockMvc.perform(post("/api/v1/profiles/{profileId}/shares/invite", profileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -469,7 +481,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 								""".formatted(inviteCode)))
 				.andExpect(status().isOk());
 
-		// 2. 외부 API mock 준비 (200410090 리피토, 199201802 케토코나졸, 200210097 크레스토, 209900001 비활성 테스트약)
+		// 2단계: 교차검사 대상 4종 약물(리피토, 케토코나졸, 크레스토, 중단약 시클로스포린)의 허가·DUR 응답을 스텁한다.
 		stubPermitAndDurDrug("200410090", "리피토정10밀리그램", "전문의약품", "아토르바스타틴칼슘삼수화물",
 				new DurSafetyBundle(
 						List.of(durItem("200410090", "리피토정10밀리그램", "병용금기", "근육병증 위험 증가",
@@ -511,7 +523,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 						List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of()
 				));
 
-		// 3. 활성 약물 199201802 등록 + 중단 약물 209900001 등록 후 Soft Delete (비활성 약물 충돌 제외 검증)
+		// 3단계: 활성 약물(199201802)을 유지하고, 중단 약물(209900001)은 Soft Delete해 비활성 약물이 충돌 계산에서 빠지는지 준비한다.
 		MvcResult activeMedResult = mockMvc.perform(post("/api/v1/profiles/{profileId}/medications", profileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -549,11 +561,8 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken))
 				.andExpect(status().isOk());
 
-		// 4. 다건 dur-check (includeActiveMedications=true):
-		//    - 200410090 vs 기존 활성 199201802 -> CONCOMITANT_CONTRAINDICATION (DANGER, existingMedication=true)
-		//    - 200410090 vs 동시후보 200210097 -> EFFICACY_DUPLICATION (WARNING, existingMedication=false)
-		//    - 200410090 자체 위험 -> PREGNANCY_CONTRAINDICATION(DANGER), ALLERGY_CONTRAINDICATION(DANGER), ELDERLY_CAUTION(WARNING)
-		//    - 비활성 약물 209900001은 충돌 목록에 포함되지 않음
+		// 4단계: includeActiveMedications=true 다건 점검 시 활성 약물 병용금기, 후보 간 효능군중복,
+		// 프로필 기반 3종 경고(임부·알레르기·노인주의)가 집계되고 Soft Delete된 중단약(209900001)은 제외되는지 검증한다.
 		MvcResult batchCheckResult = mockMvc.perform(post("/api/v1/profiles/{profileId}/medications/dur-check", profileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -600,7 +609,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 		assertThat(((Number) activeConflicts.getFirst().get("targetMedicationId")).longValue())
 				.isEqualTo(activeKetoconazoleMedId);
 
-		// 5. includeActiveMedications=false -> 기존 복용 약물 제외, 동시 후보 간 효능군중복만 유지
+		// 5단계: includeActiveMedications=false 조건에서는 기존 복용 약물을 제외하고 신규 후보 간 효능군중복만 보고한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/medications/dur-check", profileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -616,7 +625,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(jsonPath("$.data.conflicts[0].type").value("EFFICACY_DUPLICATION"))
 				.andExpect(jsonPath("$.data.conflicts[0].existingMedication").value(false));
 
-		// 6. RBAC: VIEWER는 사전 점검(dur-check) 허용(200), 권한 없는 외부인은 403 FORBIDDEN
+		// 6단계: VIEWER 보호자는 읽기 성격의 dur-check를 허용(200)하고 무권한 외부인은 403으로 차단한다.
 		mockMvc.perform(post("/api/v1/profiles/{profileId}/medications/dur-check", profileId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -639,7 +648,7 @@ class Phase05MultiApiDurSafetyIntegrationTest {
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value(ErrorCode.PROFILE_ACCESS_DENIED.getCode()));
 
-		// 7. 입력 한도(>20건) 400 및 존재하지 않는 itemSeq 404 검증
+		// 7단계: 20건 상한 초과(400), 미존재 품목(404), 외부 API 오류(502)를 검증하며 실패 품목의 DUR 캐시가 오염되지 않음을 확인한다.
 		List<String> twentyOneSeqs = IntStream.rangeClosed(1, 21)
 				.mapToObj(i -> "\"2004100" + String.format("%02d", i) + "\"")
 				.toList();

@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 식약처 허가정보·e약은요·DUR 하이브리드 의약품 검색 및 품목 상세 조회 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 6.1~6.2절).
+ * 식약처 허가정보·e약은요·DUR 기반 하이브리드 의약품 검색과 품목 상세 조회 엔드포인트를 제공한다 (API_SPEC.md 6.1~6.2절).
  */
 @RestController
 @RequestMapping("/api/v1/drugs")
@@ -26,7 +26,14 @@ public class DrugController {
 	private final DrugService drugService;
 
 	/**
-	 * 식약처 제품 허가정보 + e약은요 통합 의약품 검색 (GET /api/v1/drugs/search).
+	 * 식약처 제품 허가정보와 e약은요 로컬 캐시를 결합해 의약품을 검색한다 (GET /api/v1/drugs/search).
+	 *
+	 * @param keyword 제품명 검색어(공백 제외 최소 2자 이상)
+	 * @param etcOtc 전문·일반의약품 구분 필터({@code ALL}, {@code ETC}, {@code OTC})
+	 * @param includeCanceled 허가취소 품목 포함 여부
+	 * @param page 0 기반 페이지 번호
+	 * @param size 페이지 크기(1~50 범위, 범위 외 값은 기본값 10 적용)
+	 * @return 검색 결과 페이지 응답
 	 */
 	@GetMapping("/search")
 	public ResponseEntity<ApiResponse<PageResponse<DrugSearchItemResponse>>> searchDrugs(
@@ -47,7 +54,13 @@ public class DrugController {
 	}
 
 	/**
-	 * 품목기준코드(itemSeq) 기반 의약품 상세 및 프로필 맞춤형 주의사항 조회 (GET /api/v1/drugs/{itemSeq}).
+	 * 품목기준코드(itemSeq)로 의약품 상세 정보와 DUR 요약을 조회한다 (GET /api/v1/drugs/{itemSeq}).
+	 * {@code profileId}를 함께 전달하면 해당 프로필의 접근 권한을 검증한 뒤 맞춤형 안전 경고를 산출해 포함한다.
+	 *
+	 * @param principal 인증된 사용자 주체
+	 * @param itemSeq 식약처 품목기준코드
+	 * @param profileId 맞춤형 경고 평가 대상 프로필 ID(미전달 시 경고 목록을 비워 반환)
+	 * @return 의약품 상세·DUR 요약·맞춤형 경고 응답
 	 */
 	@GetMapping("/{itemSeq}")
 	public ResponseEntity<ApiResponse<DrugDetailResponse>> getDrugDetail(

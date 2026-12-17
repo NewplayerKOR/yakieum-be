@@ -23,7 +23,10 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 
 /**
- * 필요시 복용(PRN) 약물의 개별 복용 기록 및 안전 가드 오버라이드 이력 엔티티 (SRS.md 5.12절).
+ * 필요시 복용(PRN) 약물의 개별 복용 기록과 안전 가드 오버라이드 이력을 관리하는 엔티티이다 (SRS.md 5.12절).
+ *
+ * <p>정기 스케줄({@code IntakeSchedule})과 무관하게 실제 복용 시점({@code takenAt})과 복용량({@code dosageAmount})
+ * 단위로 누적 저장된다. {@code checkedByUser}는 대리 기록 주체를 보존하며 회원 탈퇴 시 {@code null}로 해제된다.
  */
 @Getter
 @Entity
@@ -63,6 +66,7 @@ public class PrnIntakeLog extends BaseTimeEntity {
 	@Column(name = "note", length = 500)
 	private String note;
 
+	// 최소 복용 간격 또는 1일 최대 복용 횟수 안전 가드 경고를 force=true로 강제 통과해 저장했는지 여부이다.
 	@ColumnDefault("false")
 	@Column(name = "safety_override", nullable = false)
 	private boolean safetyOverride = false;

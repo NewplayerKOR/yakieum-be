@@ -22,23 +22,28 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 순수 Java(ImageIO/BufferedImage) 기반 프로필 아바타 이미지 검증·축소·재인코딩 처리기 (SRS.md 5.19절).
+ * 순수 Java(ImageIO/BufferedImage) 기반으로 프로필 아바타 이미지를 검증·축소·재인코딩하는 처리기이다 (SRS.md 5.19절).
  *
- * <p>최대 5MB 크기 및 매직 바이트(JPEG/PNG/WebP)를 검증하고, JPEG/PNG 이미지는 최대 512x512px 비율 유지 축소 및
- * 재인코딩을 수행하여 EXIF(GPS 위치·촬영 기기) 메타데이터를 완전 제거한다.
+ * <p>클라이언트가 보낸 확장자나 Content-Type을 신뢰하지 않고 실제 매직 바이트(JPEG/PNG/WebP)와 5MB 용량 상한을 검증한다.
+ * JPEG/PNG 이미지는 디코딩 전 헤더 해상도 상한을 확인해 메모리 폭탄(Image Bomb)을 방어한 뒤,
+ * 최대 512x512px 비율 유지 축소 및 새 캔버스 재인코딩으로 GPS 위치·촬영 기기 등 EXIF 메타데이터를 완전히 제거한다.
  */
 @Component
 public class ProfileImageProcessor {
 
+	// 업로드 허용 최대 원본 파일 크기(5MB)이다.
 	public static final long MAX_FILE_SIZE_BYTES = 5L * 1024L * 1024L;
+	// 리사이즈 후 허용하는 가로·세로 최대 변 길이(512px)이다.
 	public static final int MAX_DIMENSION_PX = 512;
+	// 작은 압축 파일이 거대한 비트맵으로 전개되어 힙 메모리를 고갈시키는 Image Bomb 공격을 차단하기 위한 해상도·총 픽셀 수 상한이다.
 	private static final int MAX_SOURCE_DIMENSION_PX = 8192;
 	private static final long MAX_SOURCE_PIXELS = 25_000_000L;
+	// JPEG 재인코딩 시 화질과 전송 용량의 균형을 맞추기 위한 압축 품질 계수이다.
 	private static final float JPEG_OUTPUT_QUALITY = 0.85f;
 	private static final int READ_BUFFER_SIZE = 8192;
 
 	/**
-	 * 정규화된 프로필 이미지 바이너리 결과.
+	 * 검증과 정규화가 끝난 프로필 이미지 바이너리, MIME 타입, 확장자를 담는 결과 레코드이다.
 	 */
 	public record ProcessedProfileImage(
 			byte[] bytes,
@@ -55,6 +60,10 @@ public class ProfileImageProcessor {
 
 	/**
 	 * 업로드된 멀티파트 이미지를 검증·정규화하여 스토리지 업로드용 바이트 배열과 메타데이터를 반환한다.
+	 *
+	 * @param file 클라이언트가 업로드한 프로필 이미지 멀티파트 파일
+	 * @return 정규화된 이미지 바이너리와 Content-Type, 확장자
+	 * @throws BusinessException 파일이 비어 있거나 용량·포맷·해상도 검증에 실패하면 {@link ErrorCode#PROFILE_IMAGE_INVALID}를 발생시킨다.
 	 */
 	public ProcessedProfileImage process(MultipartFile file) {
 		if (file == null || file.isEmpty()) {
@@ -68,7 +77,11 @@ public class ProfileImageProcessor {
 	}
 
 	/**
-	 * 원시 바이트 배열을 직접 검증·정규화한다.
+	 * 원시 바이트 배열의 용량·매직 바이트·해상도를 검증하고 포맷별 정규화를 수행한다.
+	 *
+	 * @param rawBytes 업로드된 원본 이미지 바이트 배열
+	 * @return 스토리지 저장용으로 정규화된 이미지 결과
+	 * @throws BusinessException 지원하지 않는 포맷이거나 손상·과대 이미지이면 {@link ErrorCode#PROFILE_IMAGE_INVALID}를 발생시킨다.
 	 */
 	public ProcessedProfileImage processBytes(byte[] rawBytes) {
 		if (rawBytes == null || rawBytes.length == 0 || rawBytes.length > MAX_FILE_SIZE_BYTES) {
@@ -80,16 +93,19 @@ public class ProfileImageProcessor {
 			throw new BusinessException(ErrorCode.PROFILE_IMAGE_INVALID);
 		}
 
+		// 표준 JDK ImageIO는 내장 WebP 코덱을 제공하지 않으므로 매직 바이트와 용량 검증을 통과한 WebP는 원본 그대로 전달한다.
 		if (detectedFormat == DetectedFormat.WEBP) {
 			return new ProcessedProfileImage(rawBytes, "image/webp", "webp");
 		}
 
+		// 전체 픽셀 버퍼를 힙에 할당하기 전에 헤더 메타데이터만으로 원본 해상도와 총 픽셀 수 상한을 먼저 검증한다.
 		validateSourceDimensions(rawBytes);
 		BufferedImage sourceImage = decodeRasterImage(rawBytes);
 		BufferedImage resizedImage = resizeIfNeeded(sourceImage, detectedFormat);
 		return encodeStrippedImage(resizedImage, detectedFormat, sourceImage.getColorModel().hasAlpha());
 	}
 
+	// 클라이언트가 보고한 Content-Length(getSize)만 신뢰하지 않고 스트림 읽기 중에도 상한 초과를 즉시 차단한다.
 	private byte[] readBoundedBytes(MultipartFile file) {
 		try (InputStream inputStream = file.getInputStream();
 				ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
@@ -109,6 +125,7 @@ public class ProfileImageProcessor {
 		}
 	}
 
+	// 파일 확장자나 MIME 헤더 위조를 막기 위해 선두 매직 바이트(JPEG FF D8 FF, PNG 8바이트 시그니처, WebP RIFF..WEBP)로 포맷을 판별한다.
 	private DetectedFormat detectFormatByMagicBytes(byte[] data) {
 		if (data.length >= 3
 				&& (data[0] & 0xFF) == 0xFF
@@ -141,6 +158,7 @@ public class ProfileImageProcessor {
 		return null;
 	}
 
+	// 전체 이미지를 디코딩하지 않고 ImageReader 헤더만 읽어 가로·세로 치수와 총 픽셀 수 상한을 검사한다.
 	private void validateSourceDimensions(byte[] rawBytes) {
 		try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(rawBytes))) {
 			if (iis == null) {
@@ -188,6 +206,7 @@ public class ProfileImageProcessor {
 		}
 	}
 
+	// 긴 변이 512px을 초과하면 비율을 유지해 축소하며, 초과하지 않아도 새 캔버스에 다시 그려 원본 메타데이터를 분리한다.
 	private BufferedImage resizeIfNeeded(BufferedImage source, DetectedFormat detectedFormat) {
 		int srcWidth = source.getWidth();
 		int srcHeight = source.getHeight();
@@ -203,6 +222,7 @@ public class ProfileImageProcessor {
 			targetHeight = Math.max(1, (int) Math.round(srcHeight * scale));
 		}
 
+		// 알파 채널이 있는 PNG만 투명도를 보존(TYPE_INT_ARGB)하고, 그 외 이미지는 흰색 배경의 불투명 RGB 캔버스로 정규화한다.
 		boolean preserveAlpha = detectedFormat == DetectedFormat.PNG && source.getColorModel().hasAlpha();
 		int imageType = preserveAlpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
 		BufferedImage canvas = new BufferedImage(targetWidth, targetHeight, imageType);
@@ -226,6 +246,7 @@ public class ProfileImageProcessor {
 		return canvas;
 	}
 
+	// 투명 PNG만 PNG로 유지하고 불투명 이미지는 저장 용량 절감을 위해 지정 품질의 JPEG로 재인코딩한다.
 	private ProcessedProfileImage encodeStrippedImage(
 			BufferedImage normalizedImage,
 			DetectedFormat detectedFormat,
@@ -245,6 +266,7 @@ public class ProfileImageProcessor {
 		}
 	}
 
+	// 메타데이터 인자를 null로 전달해 EXIF가 재기록되지 않도록 보장하며 명시적 품질 계수로 JPEG를 인코딩한다.
 	private void writeJpegWithQuality(BufferedImage image, ByteArrayOutputStream baos) throws IOException {
 		Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
 		if (!writers.hasNext()) {

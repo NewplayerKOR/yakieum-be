@@ -3,7 +3,11 @@ package com.yakieum.domain.drug.dto;
 import com.fasterxml.jackson.annotation.JsonAlias;
 
 /**
- * 식약처 낱알 식별 검색 결과 항목 응답 DTO (API_SPEC.md 14.1절).
+ * 식약처 낱알식별 검색 결과 단건 응답 DTO이다 (API_SPEC.md 14.1절).
+ *
+ * <p>식약처 공공데이터 OpenAPI의 대문자 스네이크 케이스 응답({@code ITEM_SEQ}, {@code ITEM_IMAGE} 등)을
+ * 직접 역직렬화하는 동시에, REST API 응답과 Redis 캐시 직렬화에서는 camelCase 필드를 공용으로 사용하기 위해
+ * 각 필드에 {@link JsonAlias}를 선언한다.
  */
 public record PillIdentifyItemResponse(
 		@JsonAlias({"ITEM_SEQ", "itemSeq"})

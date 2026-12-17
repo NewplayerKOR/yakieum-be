@@ -32,9 +32,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 /**
- * 식약처 제품 허가정보(DrugPrdtPrmsnInfoService08) · e약은요(DrbEasyDrugInfoService) ·
- * DUR(DURPrdlstInfoService03) 하이브리드 의약품 검색, 병렬 동기화 및 안전성 평가 파사드 서비스.
- * 외부 HTTP I/O 구간에는 DB 트랜잭션을 열지 않고, 조회·Upsert만 DrugCachePersistenceService의 짧은 트랜잭션으로 실행한다.
+ * 식약처 제품 허가정보(DrugPrdtPrmsnInfoService08)·e약은요(DrbEasyDrugInfoService)·DUR(DURPrdlstInfoService03)
+ * 기반 하이브리드 의약품 검색, Tier 1~3 계층 동기화, 맞춤형 안전성 평가를 조율하는 파사드 서비스이다.
+ *
+ * <p>조회 계층은 L1 Redis({@link DrugSearchCacheService}) → L2 PostgreSQL({@code pg_trgm} 로컬 캐시) →
+ * L3 식약처 3종 OpenAPI로 구성한다. 외부 HTTP I/O 구간에서는 DB 트랜잭션을 열지 않아 소형
+ * {@code HikariCP(pool=5)} 커넥션 풀 고갈을 방지하며, 만료된 캐시는 기존 데이터를 즉시 반환한 뒤
+ * 백그라운드 SWR(Stale-While-Revalidate) 갱신을 비동기로 트리거해 응답 지연을 분리한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -60,8 +64,10 @@ public class DrugService {
 	}
 
 	/**
-	 * 제품명 키워드로 식약처 제품 허가 목록(getDrugPrdtPrmsnInq08)을 검색하고,
-	 * Redis 검색 캐시(TTL 6h) 및 로컬 e약은요 요약/이미지를 결합해 반환한다 (GET /api/v1/drugs/search).
+	 * 제품명 키워드로 식약처 의약품을 통합 검색한다 (GET /api/v1/drugs/search).
+	 * L1 Redis 캐시를 우선 조회하고, 미스 시 트랜잭션 밖에서 L3 식약처 허가 목록 API를 호출해
+	 * 로컬 {@link DrugCache}에 경량 Upsert한 뒤 기존 e약은요 요약·이미지를 결합해 반환한다.
+	 * 외부 API 오류가 발생하면 L2 PostgreSQL({@code pg_trgm} GIN 인덱스) 로컬 캐시로 폴백한다.
 	 */
 	public PageResponse<DrugSearchItemResponse> searchDrugs(
 			String keyword,
@@ -70,6 +76,7 @@ public class DrugService {
 			int page,
 			int size
 	) {
+		// 1. 검색어 길이·구분 필터·페이지 범위를 검증하고 정규화한다.
 		if (keyword == null || keyword.trim().length() < MIN_KEYWORD_LENGTH) {
 			throw new BusinessException(
 					ErrorCode.COMMON_INVALID_INPUT,
@@ -83,6 +90,7 @@ public class DrugService {
 		int safeSize = (size <= 0 || size > MAX_PAGE_SIZE) ? DEFAULT_PAGE_SIZE : size;
 		Pageable pageable = PageRequest.of(safePage, safeSize);
 
+		// 2. L1 Redis 검색 캐시를 먼저 확인해 히트 시 외부 API와 DB 호출 없이 즉시 반환한다.
 		String cacheKey = drugSearchCacheService.buildSearchCacheKey(
 				normalizedKeyword,
 				normalizedEtcOtc,
@@ -96,6 +104,7 @@ public class DrugService {
 			return cachedSearch.get();
 		}
 
+		// 3. L3 식약처 허가 목록 API를 트랜잭션 외부에서 조회하고, 결과를 필터링·경량 Upsert한 뒤 Redis에 캐싱한다.
 		try {
 			MfdsPageResult<MfdsPermitListItem> permitResult = drugSyncOrchestrator.searchPermitList(
 					normalizedKeyword,
@@ -134,6 +143,7 @@ public class DrugService {
 			drugSearchCacheService.writeSearchCache(cacheKey, resultPage);
 			return resultPage;
 		} catch (BusinessException ex) {
+			// 4. 외부 API 장애 시 L2 PostgreSQL 로컬 캐시로 폴백한다. 임시 장애 응답이므로 Redis에는 저장하지 않는다.
 			if (ex.getErrorCode() == ErrorCode.DRUG_EXTERNAL_API_ERROR) {
 				Page<DrugCache> fallbackPage = drugCachePersistenceService.findFallbackSearchPage(
 						normalizedKeyword,
@@ -157,7 +167,8 @@ public class DrugService {
 	}
 
 	/**
-	 * 품목기준코드(itemSeq)로 의약품 상세 정보(허가정보+e약은요+DUR 요약) 및 프로필 맞춤형 주의 배지를 조회한다.
+	 * 품목기준코드(itemSeq)로 의약품 상세 정보(허가정보·e약은요·DUR 요약)와 프로필 맞춤형 주의 경고를 조회한다.
+	 * {@code profileId}가 전달되면 뷰어 이상 접근 권한을 먼저 검증한 뒤 활성 복용 약물과의 교차 검증까지 수행한다.
 	 */
 	public DrugDetailResponse getDrugDetail(Long userId, String itemSeq, Long profileId) {
 		if (itemSeq == null || itemSeq.isBlank()) {
@@ -187,11 +198,14 @@ public class DrugService {
 	}
 
 	/**
-	 * Tier 3 의약품 상세 동기화 (GET /api/v1/drugs/{itemSeq}):
-	 * 로컬 DrugCache가 미존재하거나 Tier 1/2 경량 요약 상태일 때만 외부 API를 병렬 동기화해 상세 본문을 채우며,
-	 * 이미 상세 완결된 캐시가 TTL 만료된 경우에는 기존 캐시를 즉시 반환하고 백그라운드에서 비동기 갱신(SWR)한다.
+	 * Tier 3 의약품 상세 동기화를 수행한다 (GET /api/v1/drugs/{itemSeq}).
+	 *
+	 * <p>L2 로컬 캐시가 상세 완결 상태이면 만료 여부와 관계없이 즉시 반환하고, 만료된 항목만 백그라운드 SWR로
+	 * 비동기 갱신한다. 캐시가 없거나 Tier 1/2 경량 요약 상태일 때만 트랜잭션 밖에서 L3 식약처 3종 API를 병렬 호출해
+	 * 상세 본문을 채운 뒤 단일 짧은 쓰기 트랜잭션으로 영속화한다.
 	 */
 	public DrugCache getOrSyncDrugCacheByItemSeq(String itemSeq) {
+		// 1. L2 로컬 DrugCache·DrugDurCache 상태와 TTL 신선도를 확인한다.
 		String normalizedItemSeq = itemSeq.trim();
 		Optional<DrugCache> cachedDrugOpt = drugCachePersistenceService.findDrugCacheByItemSeq(normalizedItemSeq);
 		Optional<DrugDurCache> cachedDurOpt = drugCachePersistenceService.findDurCacheByItemSeq(normalizedItemSeq);
@@ -201,6 +215,7 @@ public class DrugService {
 		boolean durPresent = cachedDurOpt.isPresent();
 		boolean durFresh = durPresent && drugSyncOrchestrator.isDurFresh(cachedDurOpt.get());
 
+		// 2. 상세 본문이 이미 채워진 캐시라면 즉시 응답하고, 미적재 DUR만 동기 보완하거나 만료 항목은 SWR로 넘긴다.
 		if (detailComplete) {
 			if (drugFresh && durFresh) {
 				return cachedDrugOpt.get();
@@ -218,6 +233,7 @@ public class DrugService {
 			return cachedDrugOpt.get();
 		}
 
+		// 3. 상세 본문이 없는 경량 캐시·미캐시 품목은 트랜잭션 밖에서 L3 식약처 3종 API를 병렬 수집한다.
 		if (durPresent && !durFresh) {
 			drugSyncOrchestrator.triggerBackgroundSwrRefresh(normalizedItemSeq, false, true);
 		}
@@ -239,6 +255,7 @@ public class DrugService {
 			throw new BusinessException(ErrorCode.DRUG_NOT_FOUND);
 		}
 
+		// 4. 외부 I/O 완료 후 짧은 단일 쓰기 트랜잭션으로 병합·Upsert한다.
 		return drugCachePersistenceService.persistTier3SyncResult(
 				normalizedItemSeq,
 				permitOpt,
@@ -249,7 +266,7 @@ public class DrugService {
 	}
 
 	/**
-	 * Tier 2 경량 단건 동기화 (복용 약물 등록 및 단건 DUR 점검용).
+	 * 복용 약물 등록이나 단건 DUR 점검에 필요한 Tier 2 경량 의약품·DUR 캐시를 확보해 반환한다.
 	 */
 	public DrugCache getOrSyncLightweightDrugByItemSeq(String itemSeq) {
 		if (!hasText(itemSeq)) {
@@ -265,7 +282,9 @@ public class DrugService {
 	}
 
 	/**
-	 * Tier 2 다건 후보 일괄 경량·병렬 동기화 (POST .../medications/dur-check).
+	 * 다건 처방 후보 품목에 대한 Tier 2 일괄 경량·병렬 동기화를 수행한다 (POST .../medications/dur-check).
+	 * 이미 적재된 만료 캐시는 백그라운드 SWR로 위임하고, 의약품 또는 DUR 캐시가 누락된 품목만 추려
+	 * 트랜잭션 밖에서 병렬 수집한 뒤 단일 쓰기 트랜잭션으로 영속화한다.
 	 */
 	public Map<String, DrugCache> getOrSyncLightweightDrugsByItemSeqs(Collection<String> itemSeqs) {
 		if (itemSeqs == null || itemSeqs.isEmpty()) {
@@ -280,6 +299,7 @@ public class DrugService {
 			return Map.of();
 		}
 
+		// 1. 기존 의약품·DUR 캐시를 IN 배치 조회해 만료 항목은 SWR로 넘기고 미적재 품목만 추린다.
 		Map<String, DrugCache> existingDrugMap =
 				drugCachePersistenceService.findDrugCacheMapByItemSeqs(normalizedSeqs);
 		Map<String, DrugDurCache> existingDurMap =
@@ -303,6 +323,7 @@ public class DrugService {
 			}
 		}
 
+		// 2. 모든 품목이 이미 로컬에 있으면 외부 호출 없이 요청 순서를 유지해 즉시 반환한다.
 		if (seqsNeedingSync.isEmpty()) {
 			Map<String, DrugCache> orderedCachedResult = new LinkedHashMap<>(normalizedSeqs.size());
 			for (String seq : normalizedSeqs) {
@@ -311,6 +332,7 @@ public class DrugService {
 			return orderedCachedResult;
 		}
 
+		// 3. 미적재 품목만 트랜잭션 밖에서 병렬 수집한 뒤 단일 짧은 쓰기 트랜잭션으로 Upsert한다.
 		Map<String, Tier2FetchResult> fetchedBySeq = drugSyncOrchestrator.fetchTier2Batch(
 				seqsNeedingSync,
 				existingDrugMap.keySet(),
@@ -321,7 +343,8 @@ public class DrugService {
 	}
 
 	/**
-	 * 품목기준코드 단건 DUR 캐시를 조회하거나 만료 시 SWR 비동기 갱신(또는 미캐시 시 동기화)한다 (best-effort 폴백 포함).
+	 * 단건 품목기준코드의 DUR 캐시를 조회한다.
+	 * 캐시가 존재하면 만료 시 백그라운드 SWR만 트리거하고 즉시 반환하며, 미캐시일 때만 best-effort 동기화를 시도한다.
 	 */
 	public Optional<DrugDurCache> getOrSyncDurCacheByItemSeq(String itemSeq) {
 		if (!hasText(itemSeq)) {
@@ -403,6 +426,10 @@ public class DrugService {
 		return hasText(cancelName) && !"정상".equals(cancelName.trim());
 	}
 
+	/**
+	 * 식약처 API가 허가취소·전문/일반 필터링을 서버 측에서 지원하지 않아 애플리케이션 후처리로 탈락한 건수를 반영해
+	 * 총 건수 추정치를 보정한다. 첫 페이지 원본 건수가 페이지 크기 미만이면 전체가 한 페이지에 수렴하므로 필터링 결과를 그대로 쓴다.
+	 */
 	private long adjustFilteredTotalElements(
 			int page,
 			int size,

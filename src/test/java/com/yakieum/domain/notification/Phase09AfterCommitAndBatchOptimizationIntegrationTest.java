@@ -62,11 +62,16 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * TASK-P09-DEV-04 통합 테스트:
- * 1) AFTER_COMMIT 기반 Web Push 발송·인앱 알림 적재(REQUIRES_NEW) 및 Redis Refresh Token 삭제 롤백 격리
- * 2) 만료 구독(410 GONE) Self-Invocation 해소 및 @Modifying 벌크 UPDATE 실제 DB 반영
- * 3) 자정 배치 materializeDailyIntakeLogs N+1 제거(단일 배치 조회 + 다중 타임존)
- * 4) intake_logs.checked_by_user_id 인덱스 생성 확인
+ * TASK-P09-DEV-04 트랜잭션 경계 격리 및 배치 최적화 회귀 통합 테스트이다.
+ *
+ * <p>아래 4가지 핵심 불변식이 실제 Spring 트랜잭션 프록시와 DB 스키마 환경에서 동작하는지 검증한다.
+ * 1) {@code AFTER_COMMIT} 기반 Web Push 발송·{@code REQUIRES_NEW} 인앱 알림 적재와 Redis Refresh Token 삭제가
+ * 롤백 트랜잭션에서 완전히 격리되고 커밋 시에만 실행된다.
+ * 2) 만료 구독({@code 410 GONE}) 비활성화가 자기 호출(Self-Invocation) 없이 외부 빈의 {@code REQUIRES_NEW}
+ * {@code @Modifying} 벌크 UPDATE로 실제 DB에 반영된다.
+ * 3) 자정 배치 {@code materializeDailyIntakeLogs}가 다중 타임존 환경에서도 N+1 {@code existsBy} 호출 없이
+ * 단일 배치 조회로 누락분만 생성한다.
+ * 4) 회원탈퇴 참조 해제 최적화를 위한 {@code intake_logs.checked_by_user_id} 인덱스가 스키마에 생성되어 있다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -139,6 +144,10 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 				.thenAnswer(invocation -> PushSendResult.success(invocation.getArgument(0), 201));
 	}
 
+	/**
+	 * 보호자 대리 복약 완료 시 강제 롤백 트랜잭션에서는 Web Push 발송과 인앱 알림 적재가 실행되지 않고,
+	 * 정상 커밋 시에만 AFTER_COMMIT 발송과 REQUIRES_NEW 알림 이력 적재가 수행되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("트랜잭션 롤백 시 Web Push·인앱 알림 이력이 실행되지 않고, 커밋 시에만 발송 및 REQUIRES_NEW 이력 적재가 수행된다")
 	void afterCommitWebPushNotSentOnRollbackAndSentOnCommit() {
@@ -178,7 +187,7 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 				.status(IntakeStatus.PENDING)
 				.build());
 
-		// 1. 강제 롤백 트랜잭션 내에서 복약 완료 처리 -> DB 롤백 + AFTER_COMMIT 리스너 미실행
+		// 1. 강제 롤백 트랜잭션에서는 복약 상태가 되돌아가고 AFTER_COMMIT 리스너도 실행되지 않는다.
 		transactionTemplate.executeWithoutResult(status -> {
 			intakeLogService.updateIntakeStatus(
 					caregiver.getId(),
@@ -194,7 +203,7 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 		verify(webPushSender, never()).send(any(), any());
 		assertThat(notificationLogRepository.count()).isZero();
 
-		// 2. 정상 커밋 -> DB TAKEN 반영 + AFTER_COMMIT Web Push 발송 + REQUIRES_NEW 인앱 알림 적재
+		// 2. 정상 커밋 시에는 DB TAKEN 반영 이후 AFTER_COMMIT Web Push 발송과 REQUIRES_NEW 인앱 알림 적재가 수행된다.
 		intakeLogService.updateIntakeStatus(
 				caregiver.getId(),
 				profile.getId(),
@@ -208,6 +217,10 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 		assertThat(notificationLogRepository.countByRecipientUserIdAndReadFalse(owner.getId())).isEqualTo(1L);
 	}
 
+	/**
+	 * 비밀번호 변경 트랜잭션이 롤백되면 Redis Refresh Token 삭제가 호출되지 않고,
+	 * 커밋 시에만 삭제되어 DB와 Redis 간 인증 상태 불일치를 방지하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("비밀번호 변경 트랜잭션 롤백 시 Redis Refresh Token이 삭제되지 않고, 커밋 시에만 삭제된다")
 	void afterCommitRefreshTokenNotDeletedOnRollbackAndDeletedOnCommit() {
@@ -220,7 +233,7 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 				.timezone("Asia/Seoul")
 				.build());
 
-		// 1. 강제 롤백 시 Redis deleteByUserId 미호출
+		// 1. 강제 롤백 시에는 Redis Refresh Token 삭제가 호출되지 않고 기존 비밀번호 해시가 유지된다.
 		transactionTemplate.executeWithoutResult(status -> {
 			userService.changePassword(
 					user.getId(),
@@ -232,7 +245,7 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 		verify(refreshTokenRepository, never()).deleteByUserId(user.getId());
 		assertThat(userRepository.findById(user.getId()).orElseThrow().getPasswordHash()).isEqualTo(oldEncoded);
 
-		// 2. 정상 커밋 시 Redis deleteByUserId 1회 호출
+		// 2. 정상 커밋 시에만 Redis Refresh Token 삭제가 1회 호출되고 새 비밀번호 해시가 저장된다.
 		userService.changePassword(
 				user.getId(),
 				new UserPasswordChangeRequest("OldPassword123!", "NewPassword456!")
@@ -245,6 +258,10 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 		)).isTrue();
 	}
 
+	/**
+	 * 비동기 Web Push 발송 중 410 GONE 응답을 받은 만료 구독들이 외부 빈의 REQUIRES_NEW 벌크 UPDATE로
+	 * 실제 DB에서 비활성화되고, 정상(201) 응답 구독은 활성 상태를 유지하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("비동기 발송 중 410 GONE 응답 구독들은 외부 빈 REQUIRES_NEW 벌크 UPDATE로 실제 DB에서 비활성화된다")
 	void deactivateExpiredSubscriptionsExecutesBulkUpdateInRealTransaction() {
@@ -299,6 +316,10 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 		assertThat(pushSubscriptionRepository.findById(goneSecond.getId()).orElseThrow().isActive()).isFalse();
 	}
 
+	/**
+	 * 자정 배치 materializeDailyIntakeLogs가 서울(KST)과 뉴욕(EST) 다중 타임존 프로필을 각 로컬 일자 기준으로
+	 * 처리하면서도, N+1 existsBy 호출 대신 단일 배치 조회로 미생성 로그만 보충하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("자정 배치 materializeDailyIntakeLogs는 다중 타임존 환경에서도 N+1 existsBy 호출 없이 단일 배치 조회로 누락분만 생성한다")
 	void materializeDailyIntakeLogsEliminatesNPlusOneAndHandlesMultiTimezone() {
@@ -323,7 +344,7 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 		IntakeSchedule seoulNewSchedule = saveSchedule(seoulProfile, seoulMed, LocalTime.of(20, 0));
 		IntakeSchedule nyNewSchedule = saveSchedule(nyProfile, nyMed, LocalTime.of(9, 0));
 
-		// 2026-11-19 00:05 KST == 2026-11-18 10:05 EST (America/New_York)
+		// 기준 시각 2026-11-19 00:05 KST는 뉴욕 타임존(America/New_York)에서 2026-11-18 10:05 EST에 해당한다.
 		OffsetDateTime midnightKst = OffsetDateTime.parse("2026-11-19T00:05:00+09:00");
 		intakeLogRepository.save(IntakeLog.builder()
 				.schedule(seoulExistingSchedule)
@@ -334,6 +355,7 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 				.status(IntakeStatus.PENDING)
 				.build());
 
+		// 픽스처 적재 호출 이력을 비워 배치 실행 중 발생하는 리포지토리 쿼리 횟수만 정확히 계측한다.
 		reset(intakeLogRepository);
 
 		int createdCount = intakeNotificationBatchService.materializeDailyIntakeLogs(midnightKst);
@@ -348,6 +370,10 @@ class Phase09AfterCommitAndBatchOptimizationIntegrationTest {
 				nyNewSchedule.getId(), LocalDate.of(2026, 11, 18))).isPresent();
 	}
 
+	/**
+	 * 회원탈퇴 시 대리 체크 참조 해제(clearCheckedByUserId)의 풀 스캔을 방지하는
+	 * idx_intake_logs_checked_by_user_id 인덱스가 실제로 생성되어 있는지 검증한다.
+	 */
 	@Test
 	@DisplayName("intake_logs 테이블에 회원탈퇴 clearCheckedByUserId 최적화용 idx_intake_logs_checked_by_user_id 인덱스가 생성된다")
 	void intakeLogsTableHasCheckedByUserIdIndex() {

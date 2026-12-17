@@ -28,7 +28,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 일자별 복약 체크리스트 조회, 복약 상태 변경(TAKEN/SKIPPED/PENDING 롤백) 및 다시 알림(Snooze) 엔드포인트를 제공하는 컨트롤러 (API_SPEC.md 9.1~9.3절).
+ * 일자별 복약 체크리스트 조회, 단건·다건 복약 상태 변경({@code TAKEN}/{@code SKIPPED}/{@code PENDING} 롤백),
+ * 다시 알림(Snooze) 및 월간 캘린더 엔드포인트를 제공하는 컨트롤러이다 (API_SPEC.md 9.1~9.4절).
  */
 @RestController
 @RequestMapping("/api/v1/profiles/{profileId}/intake-logs")
@@ -39,7 +40,8 @@ public class IntakeLogController {
 	private final IntakeStatisticsService intakeStatisticsService;
 
 	/**
-	 * 일자별 복약 체크리스트 조회 (GET /api/v1/profiles/{profileId}/intake-logs?date=YYYY-MM-DD).
+	 * VIEWER 이상 권한으로 특정 일자(생략 시 프로필 소유자 타임존 기준 오늘)의 복약 체크리스트를 조회한다
+	 * ({@code GET /api/v1/profiles/{profileId}/intake-logs?date=YYYY-MM-DD}).
 	 */
 	@GetMapping
 	public ResponseEntity<ApiResponse<DailyIntakeChecklistResponse>> getDailyChecklist(
@@ -57,7 +59,8 @@ public class IntakeLogController {
 	}
 
 	/**
-	 * 복약 상태 체크 및 취소 롤백 (PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status).
+	 * EDITOR 이상 권한으로 단건 복약 상태를 변경({@code TAKEN}/{@code SKIPPED})하거나 체크 취소({@code PENDING} 롤백)한다
+	 * ({@code PATCH /api/v1/profiles/{profileId}/intake-logs/{logId}/status}).
 	 */
 	@PatchMapping("/{logId}/status")
 	public ResponseEntity<ApiResponse<IntakeStatusUpdateResponse>> updateIntakeStatus(
@@ -76,7 +79,8 @@ public class IntakeLogController {
 	}
 
 	/**
-	 * 다건 복약 상태 일괄 체크 및 취소 롤백 (PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status).
+	 * EDITOR 이상 권한으로 1~30건의 복약 상태를 단일 트랜잭션으로 일괄 변경한다
+	 * ({@code PATCH /api/v1/profiles/{profileId}/intake-logs/batch-status}).
 	 */
 	@PatchMapping("/batch-status")
 	public ResponseEntity<ApiResponse<IntakeBatchStatusUpdateResponse>> batchUpdateIntakeStatus(
@@ -93,7 +97,8 @@ public class IntakeLogController {
 	}
 
 	/**
-	 * 다시 알림(Snooze) 요청 (POST /api/v1/profiles/{profileId}/intake-logs/{logId}/snooze).
+	 * EDITOR 이상 권한으로 복약 기록에 다시 알림(Snooze: 10분/30분, 최대 3회)을 설정한다
+	 * ({@code POST /api/v1/profiles/{profileId}/intake-logs/{logId}/snooze}).
 	 */
 	@PostMapping("/{logId}/snooze")
 	public ResponseEntity<ApiResponse<IntakeSnoozeResponse>> snoozeIntakeLog(
@@ -113,7 +118,8 @@ public class IntakeLogController {
 	}
 
 	/**
-	 * 월간 복약 캘린더 달성 요약 조회 (GET /api/v1/profiles/{profileId}/intake-logs/calendar?year=...&month=...).
+	 * VIEWER 이상 권한으로 지정 연·월의 일자별 복약 달성 요약(캘린더)을 조회한다
+	 * ({@code GET /api/v1/profiles/{profileId}/intake-logs/calendar?year=...&month=...}).
 	 */
 	@GetMapping("/calendar")
 	public ResponseEntity<ApiResponse<MonthlyIntakeCalendarResponse>> getMonthlyCalendar(

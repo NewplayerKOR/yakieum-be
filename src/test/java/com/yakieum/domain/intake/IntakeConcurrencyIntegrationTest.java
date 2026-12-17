@@ -69,14 +69,23 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
- * TASK-P21-DEV-01 멀티스레드 동시성 통합 테스트:
- * 1) 동일 IntakeLog 20스레드 동시 TAKEN 요청 시 정확히 1건 성공 + 19건 INTAKE_INVALID_STATUS_TRANSITION, 알림 1건
- * 2) 동일 Medication 상이 10로그 10스레드 동시 TAKEN 요청 시 remainingQuantity Lost Update 오차 0.00
- * 3) 동일 5건 batch-status 20스레드(정순/역순 혼합) 동시 요청 시 updatedCount>0 정확히 1건, 알림 1건
- * 4) 교차 약물 순서 동시 batch-status 데드락 0건 및 잔여 수량 정합성 100% 검증
+ * TASK-P21-DEV-01 멀티스레드 동시성 회귀 통합 테스트이다.
+ *
+ * <p>{@link IntakeLogService}의 2단계 비관적 쓰기 잠금({@code IntakeLog.id ASC -> Medication.id ASC},
+ * {@code PESSIMISTIC_WRITE})이 다중 스레드 경합 환경에서 아래 4가지 불변식을 보장하는지 검증한다.
+ * 1) 동일 {@code IntakeLog}에 대한 20스레드 동시 {@code TAKEN} 요청 중 정확히 1건만 성공하고 나머지 19건은
+ * {@code INTAKE_INVALID_STATUS_TRANSITION}으로 거절되며 보호자 알림은 1건만 발송된다.
+ * 2) 동일 {@code Medication}을 공유하는 서로 다른 10개 로그의 동시 {@code TAKEN} 요청에서
+ * {@code remainingQuantity} Lost Update와 Hibernate 1차 캐시 Stale Read 오차가 0.00으로 유지된다.
+ * 3) 동일 5건 {@code batch-status}의 20스레드(정순·역순 혼합) 동시 요청에서 1건만 실제 갱신되고 나머지는
+ * 멱등 건너뜀 처리되며 보호자 알림이 1건만 발송된다.
+ * 4) 서로 역순의 약물을 참조하는 상이 로그 집합의 동시 {@code batch-status} 요청에서 AB-BA 데드락 없이
+ * 잔여 수량이 정확히 차감된다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
+// 전용 H2 DB에 LOCK_TIMEOUT=10000을 두어 20스레드 직렬 잠금 대기의 조기 오탐을 막고,
+// 운영 기본값(pool=5)과 발송 완료 대기(5000ms)를 적용하되 Smart Gate 캐시는 비활성화해 DB 잠금·재고 정합성만 격리 검증한다.
 @TestPropertySource(properties = {
 		"spring.datasource.url=jdbc:h2:mem:yakieum_intake_conc_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
 		"spring.datasource.hikari.maximum-pool-size=5",
@@ -132,6 +141,10 @@ class IntakeConcurrencyIntegrationTest {
 		cleanDatabase();
 	}
 
+	/**
+	 * 시나리오 A: 동일 복약 기록에 20개 스레드가 동시에 TAKEN 전환을 요청할 때
+	 * 1단계 IntakeLog 행 잠금으로 정확히 1건만 전이되고 수량 차감과 보호자 알림이 1회만 수행되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 A: 동일 intakeLogId에 20스레드 동시 TAKEN 요청 시 정확히 1건만 성공하고 19건은 400 전이 오류, 수량 오차 0.00, 알림 1건만 발송한다")
 	void concurrentSingleStatusUpdateAllowsExactlyOneTransition() throws Exception {
@@ -140,6 +153,7 @@ class IntakeConcurrencyIntegrationTest {
 		IntakeSchedule schedule = saveSchedule(fixture.profile(), medication, LocalTime.of(8, 0));
 		IntakeLog log = saveLog(schedule, fixture.profile(), medication, 0);
 
+		// CyclicBarrier로 20개 스레드의 진입 시점을 정렬해 동일 IntakeLog 행 잠금 경합을 극대화한다.
 		int threadCount = 20;
 		CyclicBarrier barrier = new CyclicBarrier(threadCount);
 		CountDownLatch doneLatch = new CountDownLatch(threadCount);
@@ -186,6 +200,10 @@ class IntakeConcurrencyIntegrationTest {
 		verify(webPushSender, times(1)).send(any(PushSubscription.class), any(WebPushPayload.class));
 	}
 
+	/**
+	 * 시나리오 B: 동일 약물을 참조하는 서로 다른 10개 복약 기록을 10개 스레드가 동시에 TAKEN 전환할 때
+	 * 2단계 Medication 행 잠금이 잔여 수량 Lost Update와 1차 캐시 Stale Read를 차단하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 B: 동일 Medication의 상이 10개 로그를 10스레드가 동시 TAKEN 체크해도 remainingQuantity Lost Update 오차가 0.00이다")
 	void concurrentDistinctLogsOfSameMedicationNeverLoseRemainingQuantity() throws Exception {
@@ -230,13 +248,17 @@ class IntakeConcurrencyIntegrationTest {
 		assertThat(unexpectedErrors).isEmpty();
 		Medication refreshedMed = medicationRepository.findById(medication.getId()).orElseThrow();
 		assertThat(refreshedMed.getRemainingQuantity()).isEqualByComparingTo("90.00");
-		// 모든 응답이 99..90의 서로 다른 직렬화된 잔여 수량을 관측해야 한다(Hibernate 1차 캐시 Stale Read 없음 검증).
+		// 각 트랜잭션이 99부터 90까지 서로 다른 직렬화 잔여 수량을 관측해야 하며, 이를 통해 Hibernate 1차 캐시 Stale Read가 없음을 확인한다.
 		assertThat(observedRemainingQuantities)
 				.containsExactlyInAnyOrder("99", "98", "97", "96", "95", "94", "93", "92", "91", "90");
 		assertThat(notificationLogRepository.countByRecipientUserIdAndReadFalse(fixture.owner().getId()))
 				.isEqualTo(threadCount);
 	}
 
+	/**
+	 * 시나리오 C: 동일 5건 로그 목록을 정순과 역순으로 섞어 20개 스레드가 동시 batch-status 요청할 때
+	 * 내부 id ASC 정규화 잠금으로 데드락 없이 1건만 갱신되고 나머지 19건은 멱등 건너뜀 처리되는지 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 C: 동일 5건 batch-status를 20스레드(정순/역순 ID 혼합)로 동시 요청 시 updatedCount>0은 정확히 1건, 수량 오차 0.00, 알림 1건이다")
 	void concurrentBatchStatusUpdateIsIdempotentAndDeadlockFree() throws Exception {
@@ -246,10 +268,12 @@ class IntakeConcurrencyIntegrationTest {
 
 		List<Long> logIds = new ArrayList<>();
 		for (int i = 0; i < 5; i++) {
-			Medication targetMed = (i % 2 == 0) ? med1 : med2; // med1 3건, med2 2건
+			// 짝수 인덱스는 med1(3건), 홀수 인덱스는 med2(2건)에 배정해 다중 약물 차감 정합성을 함께 검증한다.
+			Medication targetMed = (i % 2 == 0) ? med1 : med2;
 			IntakeSchedule schedule = saveSchedule(fixture.profile(), targetMed, LocalTime.of(8, i));
 			logIds.add(saveLog(schedule, fixture.profile(), targetMed, i).getId());
 		}
+		// 짝수·홀수 스레드에 정순과 역순 ID 목록을 교차 전달해 서버 정렬 잠금이 누락되면 즉시 AB-BA 데드락이 나도록 유도한다.
 		List<Long> reversedLogIds = new ArrayList<>(logIds);
 		Collections.reverse(reversedLogIds);
 
@@ -300,6 +324,10 @@ class IntakeConcurrencyIntegrationTest {
 		verify(webPushSender, times(1)).send(any(PushSubscription.class), any(WebPushPayload.class));
 	}
 
+	/**
+	 * 시나리오 D: 서로 다른 로그 집합이 (medA, medB)와 (medB, medA) 역순으로 동일 약물을 참조하는 동시 batch-status 요청에서
+	 * 2단계 Medication.id ASC 잠금 순서가 교차 데드락을 차단하고 잔여 수량을 정확히 차감하는지 검증한다.
+	 */
 	@Test
 	@DisplayName("시나리오 D: 상이 로그 집합이 서로 역순의 Medication을 참조하는 동시 batch-status 요청에서도 데드락 없이 잔여 수량이 정확히 차감된다")
 	void concurrentCrossedMedicationBatchesNeverDeadlock() throws Exception {
@@ -307,7 +335,7 @@ class IntakeConcurrencyIntegrationTest {
 		Medication medA = saveMedication(fixture.profile(), "약물A", new BigDecimal("50.00"));
 		Medication medB = saveMedication(fixture.profile(), "약물B", new BigDecimal("50.00"));
 
-		// 10개 배치가 각 (medA, medB) 또는 (medB, medA) 역순으로 참조하도록 상이 로그 쌍 생성
+		// 서로 다른 10개 로그 쌍을 (medA, medB)와 (medB, medA) 역순으로 배치해 2단계 약물 잠금 순서가 어긋나면 데드락이 발생하도록 구성한다.
 		int pairCount = 10;
 		List<List<Long>> batches = new ArrayList<>(pairCount);
 		for (int i = 0; i < pairCount; i++) {
